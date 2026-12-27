@@ -354,6 +354,12 @@ void CoopSample() {
 	if (!getenv("COOP_TEST") || gameLocal.numClients<2) return;
 	static int start=gameLocal.time, last=-1000, stage=0;
 	int t=gameLocal.time-start;
+	static idStr previous;
+	if (previous!=gameLocal.GetMapName()) {
+		previous=gameLocal.GetMapName();
+		start=gameLocal.time; t=0; last=-1000;
+		gameLocal.Printf("TEST_MAP %s\n",previous.c_str());
+	}
 	if (t-last<250) return;
 	last=t;
 	for (int i=0;i<2;++i) {
@@ -389,7 +395,22 @@ void CoopSample() {
 	}
 	if (!gameLocal.isServer) return;
 	if (!p || p->spectating) return;
-	if (stage==0 && t>8000) {gameLocal.mpGame.WantAddCheckpoint(0,false);stage++;}
+	if (stage==0 && t>8000) {
+		gameLocal.mpGame.WantAddCheckpoint(0,false);
+		gameLocal.Printf("TEST_CP %s\n",gameLocal.mpGame.playerCheckpoints[0].ToString());
+		stage++;
+	}
+	if (stage==3 && t>21500) {p->Kill(false,false);stage++;}
+	if (stage==4 && t>23000) {
+		stage++;
+		for (idEntity *e=gameLocal.spawnedEntities.Next();e;e=e->spawnNode.Next()) {
+			if (e->IsType(idTarget_EndLevel::Type) && e->spawnArgs.GetString("nextMap")[0]) {
+				gameLocal.Printf("TEST_EXIT %s\n",e->spawnArgs.GetString("nextMap"));
+				e->PostEventMS(&EV_Activate,0,p);
+				break;
+			}
+		}
+	}
 	if (stage==1 && t>10000) {stage++;}
 	if (stage==2 && t>12000) {p->Kill(false,false);stage++;}
 }

@@ -3799,7 +3799,9 @@ void idMultiplayerGame::WantAddCheckpoint( int clientNum , bool isGlobal) {
 	idVec3 pPos;
 	if ( ent && ent->IsType( idPlayer::Type ) ) {
 		p = static_cast<idPlayer *>( ent );
-		pPos = p->GetLocalCoordinates( p->GetPhysics()->GetOrigin() );
+		if (p->spectating || p->health <= 0 || !p->GetPhysics()->HasGroundContacts()) return;
+		// SpawnToPoint expects world coordinates, even on a moving platform.
+		pPos = p->GetPhysics()->GetOrigin();
 		if (isGlobal) {
 			int i;
 			for (i=0; i < MAX_CLIENTS; i++) {
@@ -3828,6 +3830,7 @@ void idMultiplayerGame::WantUseCheckpoint( int clientNum ) {
 	idPlayer *p; 
 	if ( ent && ent->IsType( idPlayer::Type ) ) {
 		p = static_cast<idPlayer *>( ent );
+		if (!playerUseCheckpoints[clientNum] || p->spectating || p->health <= 0) return;
 		p->Teleport(playerCheckpoints[clientNum], p->GetViewAngles()); 
 		common->Printf("Player %d used checkpoint\n", clientNum);
 	}

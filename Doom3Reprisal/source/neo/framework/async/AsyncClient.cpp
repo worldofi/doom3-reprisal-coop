@@ -686,8 +686,8 @@ void idAsyncClient::SendUsercmdsToServer( void ) {
 		usercmd_t &input=userCmds[index][clientNum];
 		static int start=gameTime;
 		int t=gameTime-start;
-		if (t>6500 && t<7200) input.forwardmove=127;
-		if (t>9400 && t<9900 && clientNum==0) input.forwardmove=-127;
+		if (t>5500 && t<(clientNum==0 ? 9800 : 7300)) input.forwardmove=127;
+		if (t>10500 && t<11300 && clientNum==0) input.forwardmove=-127;
 		if (t>8500 && t<9500) input.buttons|=BUTTON_ATTACK;
 		if (t>15500 && t<16500) input.buttons|=BUTTON_ATTACK;
 	}

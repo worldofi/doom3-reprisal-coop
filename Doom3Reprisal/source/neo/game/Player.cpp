@@ -3853,7 +3853,8 @@ void idPlayer::SavePersistantInfo( void ) {
 			playerInfo.SetInt( "maxhealth", inventory.maxHealth );
 		}
 	}
-	playerInfo.SetInt( "health", health );
+	// Never carry a corpse into the next cooperative map.
+	playerInfo.SetInt( "health", gameLocal.isServer && gameLocal.gameType == GAME_COOP && health <= 0 ? 100 : health );
 	playerInfo.SetInt( "current_weapon", currentWeapon );
 }
 
@@ -11153,6 +11154,9 @@ void idPlayer::Killed( idEntity *inflictor, idEntity *attacker, int damage, cons
 		maxRespawnTime = minRespawnTime + MAX_RESPAWN_TIME;
 	}
 
+	if (gameLocal.isServer && gameLocal.gameType == GAME_COOP) {
+		maxRespawnTime = minRespawnTime + 1500;
+	}
 	physicsObj.SetMovementType( PM_DEAD );
 	StartSound( "snd_death", SND_CHANNEL_VOICE, 0, false, NULL );
 	StopSound( SND_CHANNEL_BODY2, false );

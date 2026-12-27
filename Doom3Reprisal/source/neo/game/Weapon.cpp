@@ -4252,6 +4252,9 @@ void idWeapon::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	bool snapLight = msg.ReadBits( 1 ) != 0;
 	
 	isFiring = msg.ReadBits( 1 ) != 0;
+#ifdef COOP_TEST
+	if (isFiring && owner && getenv("COOP_TEST")) gameLocal.Printf("NET_FIRE p=%d\n",owner->entityNumber);
+#endif
 
 	// WEAPON_NETFIRING is only turned on for other clients we're predicting. not for local client
 	if ( owner && gameLocal.localClientNum != owner->entityNumber && WEAPON_NETFIRING.IsLinked() ) {
