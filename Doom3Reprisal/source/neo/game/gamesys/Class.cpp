@@ -444,10 +444,10 @@ idClass::new
 #endif
 
 void * idClass::operator new( size_t s ) {
-	intptr_t *p;
+	int *p;
 
-	s += sizeof( intptr_t );
-	p = (intptr_t *)Mem_Alloc( s );
+	s += sizeof( int );
+	p = (int *)Mem_Alloc( s );
 	*p = s;
 	memused += s;
 	numobjects++;
@@ -455,7 +455,7 @@ void * idClass::operator new( size_t s ) {
 #ifdef ID_DEBUG_UNINITIALIZED_MEMORY
 	unsigned int *ptr = (unsigned int *)p;
 	int size = s;
-	assert( ( size & (sizeof(intptr_t) - 1) ) == 0 );
+	assert( ( size & 3 ) == 0 );
 	size >>= 3;
 	for ( int i = 1; i < size; i++ ) {
 		ptr[i] = 0xcdcdcdcd;
@@ -466,10 +466,10 @@ void * idClass::operator new( size_t s ) {
 }
 
 void * idClass::operator new( size_t s, int, int, char *, int ) {
-	intptr_t *p;
+	int *p;
 
-	s += sizeof( intptr_t );
-	p = (intptr_t *)Mem_Alloc( s );
+	s += sizeof( int );
+	p = (int *)Mem_Alloc( s );
 	*p = s;
 	memused += s;
 	numobjects++;
@@ -477,7 +477,7 @@ void * idClass::operator new( size_t s, int, int, char *, int ) {
 #ifdef ID_DEBUG_UNINITIALIZED_MEMORY
 	unsigned int *ptr = (unsigned int *)p;
 	int size = s;
-	assert( ( size & (sizeof(intptr_t) - 1) ) == 0 );
+	assert( ( size & 3 ) == 0 );
 	size >>= 3;
 	for ( int i = 1; i < size; i++ ) {
 		ptr[i] = 0xcdcdcdcd;
@@ -497,10 +497,10 @@ idClass::delete
 ================
 */
 void idClass::operator delete( void *ptr ) {
-	intptr_t *p;
+	int *p;
 
 	if ( ptr ) {
-		p = ( ( intptr_t * )ptr ) - 1;
+		p = ( ( int * )ptr ) - 1;
 		memused -= *p;
 		numobjects--;
 		Mem_Free( p );
@@ -508,10 +508,10 @@ void idClass::operator delete( void *ptr ) {
 }
 
 void idClass::operator delete( void *ptr, int, int, char *, int ) {
-	intptr_t *p;
+	int *p;
 
 	if ( ptr ) {
-		p = ( ( intptr_t * )ptr ) - 1;
+		p = ( ( int * )ptr ) - 1;
 		memused -= *p;
 		numobjects--;
 		Mem_Free( p );
@@ -990,4 +990,77 @@ idClass::Event_SafeRemove
 void idClass::Event_SafeRemove( void ) {
 	// Forces the remove to be done at a safe time
 	PostEventMS( &EV_Remove, 0 );
+}
+
+/************
+	SPECIFIC COOP CLIENT-SIDE STUFF
+*************/
+
+
+/*
+================
+idClass::CS_PostEventArgs
+================
+*/
+bool idClass::CS_PostEventArgs( const idEventDef *ev, int time, int numargs, ... ) {
+	idTypeInfo	*c;
+	idEvent		*event;
+	va_list		args;
+
+	assert( ev );
+
+	if ( !idEvent::initialized ) {
+		return false;
+	}
+
+	c = GetType();
+	if ( !c->eventMap[ ev->GetEventNum() ] ) {
+		// we don't respond to this event, so ignore it
+		return false;
+	}
+
+	va_start( args, numargs );
+	event = idEvent::Alloc( ev, numargs, args );
+	va_end( args );
+
+	event->Schedule( this, c, time );
+
+	return true;
+}
+
+/*
+================
+idClass::CS_PostEventSec
+================
+*/
+bool idClass::CS_PostEventSec( const idEventDef *ev, float time ) {
+	return CS_PostEventArgs( ev, SEC2MS( time ), 0 );
+}
+
+/*
+================
+idClass::CS_PostEventSec
+================
+*/
+bool idClass::CS_PostEventSec( const idEventDef *ev, float time, idEventArg arg1 ) {
+	return CS_PostEventArgs( ev, SEC2MS( time ), 1, &arg1 );
+}
+
+
+/*
+================
+idClass::CS_PostEventMS
+================
+*/
+bool idClass::CS_PostEventMS( const idEventDef *ev, int time ) {
+	return CS_PostEventArgs( ev, time, 0 );
+}
+
+/*
+================
+idClass::CS_PostEventMS
+================
+*/
+bool idClass::CS_PostEventMS( const idEventDef *ev, int time, idEventArg arg1 ) {
+	return CS_PostEventArgs( ev, time, 1, &arg1 );
 }

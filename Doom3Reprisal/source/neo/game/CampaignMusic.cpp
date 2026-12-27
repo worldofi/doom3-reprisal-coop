@@ -10,6 +10,10 @@
 
 namespace {
 
+bool CompetitiveMultiplayer() {
+	return gameLocal.isMultiplayer && !gameLocal.mpGame.IsGametypeCoopBased();
+}
+
 enum Stage { OutsideCampaign, Arrival, Invasion, BeforeTrap, RecyclingTrap, AfterTrap };
 enum Cue { Silence, Build, Drive, Riff, Finale, Exploration };
 
@@ -268,7 +272,7 @@ bool StoryAudio( const idPlayer &player ) {
 void CampaignMusic::LoadMap( const char *mapName ) {
 	score = Score();
 	score.stage = StageForMap( mapName );
-	if ( score.stage == OutsideCampaign || gameLocal.isMultiplayer ) return;
+	if ( score.stage == OutsideCampaign || CompetitiveMultiplayer() ) return;
 	declManager->FindSound( cueNames[Riff] );
 	if ( score.stage == RecyclingTrap || score.stage == AfterTrap ||
 	     ( musicStartMode.GetInteger() == 1 && (score.stage == Invasion || score.stage == BeforeTrap) ) ) {
@@ -285,7 +289,7 @@ void CampaignMusic::Preview( const idCmdArgs &args ) {
 	idStr path=gameLocal.GetMapName();
 	path.BackSlashesToSlashes();
 	path.StripFileExtension();
-	if ( !gameSoundWorld || !gameLocal.world || gameLocal.isMultiplayer ||
+	if ( !gameSoundWorld || !gameLocal.world || CompetitiveMultiplayer() ||
 	     path.Icmp("maps/game/reprisal_module_range") ) {
 		gameLocal.Printf("Open the Module Test Range to preview combat music.\n");
 		return;
@@ -336,7 +340,7 @@ void CampaignMusic::Restore() {
 	score.channel = idMath::ClampInt( SCHANNEL_ONE, SCHANNEL_ONE + 1, saved.GetInt( "reprisal_score_channel" ) );
 	score.emitter->StopSound( score.channel == SCHANNEL_ONE ? SCHANNEL_ONE + 1 : SCHANNEL_ONE );
 	score.current = Cue( idMath::ClampInt( Silence, Exploration, saved.GetInt( "reprisal_score_cue" ) ) );
-	const bool enabled = score.stage != OutsideCampaign && !gameLocal.isMultiplayer && musicVolume.GetInteger() > 0 && ScoreUnlocked();
+	const bool enabled = score.stage != OutsideCampaign && !CompetitiveMultiplayer() && musicVolume.GetInteger() > 0 && ScoreUnlocked();
 	int left = 0;
 	const Cue savedRelease = static_cast<Cue>( idMath::ClampInt( Silence, Exploration, saved.GetInt( "reprisal_score_release" ) ) );
 	if ( enabled && (IsFight(score.current) || HasDrumEnding(savedRelease)) ) {
@@ -401,7 +405,7 @@ void CampaignMusic::Update( idPlayer *player ) {
 			score.emitter->FadeSound(SCHANNEL_ONE,Gain(),.18f);
 		}
 	}
-	if ( score.stage == OutsideCampaign || gameLocal.isMultiplayer || !gameLocal.world ) return;
+	if ( score.stage == OutsideCampaign || CompetitiveMultiplayer() || !gameLocal.world ) return;
 	if ( score.outgoing ) {
 		const int position = score.emitter->PlaybackMilliseconds( score.outgoing );
 		if ( position < 0 || position >= score.outgoingEnd ) StopOutgoing();

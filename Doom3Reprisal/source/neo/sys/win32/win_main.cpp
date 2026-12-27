@@ -413,6 +413,14 @@ extern "C" { // DG: I need this in SDL_win32_main.c
 		int len;
 		WCHAR profile[MAX_OSPATH];
 
+		// Keep early logs isolated too: fs_savepath is parsed only after redirect_output().
+		const DWORD coopHomeLength = GetEnvironmentVariableW(L"REPRISAL_COOP_HOME", profile, MAX_OSPATH);
+		if (coopHomeLength > 0 && coopHomeLength < MAX_OSPATH &&
+		    ((profile[0] && profile[1] == L':' && (profile[2] == L'\\' || profile[2] == L'/')) ||
+		     (profile[0] == L'\\' && profile[1] == L'\\'))) {
+			return WPath2A(dst, size, profile);
+		}
+
 		/* Get the path to "My Documents" directory */
 		if (FAILED(SHGetFolderPathW(NULL, CSIDL_PERSONAL, NULL, 0, profile))) {
 			// A redirected Documents folder can be unavailable on the first launch.

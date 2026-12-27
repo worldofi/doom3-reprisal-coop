@@ -366,6 +366,7 @@ const char *idAnim::AddFrameCommand( const idDeclModelDef *modelDef, int framenu
 			fc.string = new idStr( token );
 		} else {
 			fc.soundShader = declManager->FindSound( token );
+
 			if ( fc.soundShader->GetState() == DS_DEFAULTED ) {
 				gameLocal.Warning( "Sound '%s' not found", token.c_str() );
 			}
@@ -379,6 +380,7 @@ const char *idAnim::AddFrameCommand( const idDeclModelDef *modelDef, int framenu
 			fc.string = new idStr( token );
 		} else {
 			fc.soundShader = declManager->FindSound( token );
+
 			if ( fc.soundShader->GetState() == DS_DEFAULTED ) {
 				gameLocal.Warning( "Sound '%s' not found", token.c_str() );
 			}
@@ -548,6 +550,9 @@ const char *idAnim::AddFrameCommand( const idDeclModelDef *modelDef, int framenu
 		}
 		fc.type = FC_MUZZLEFLASH;
 		fc.string = new idStr( token );
+	} else if ( token == "muzzle_flash" ) {
+		fc.type = FC_MUZZLEFLASH;
+		fc.string = new idStr( "" );
 	} else if ( token == "create_missile" ) {
 		if( !src.ReadTokenOnLine( &token ) ) {
 			return "Unexpected end of line";
@@ -725,24 +730,50 @@ void idAnim::CallFrameCommands( idEntity *ent, int from, int to ) const {
 					break;
 				}
 				case FC_SOUND_VOICE: {
+					bool netSyncSound = false;
+					if (gameLocal.mpGame.IsGametypeCoopBased() && gameLocal.isNPC(ent)) {
+						if (gameLocal.isServer) {
+						netSyncSound = true;
+#ifdef _DEBUG
+						gameLocal.Printf("[COOP DEBUG] FC_SOUND_VOICE...\n");
+#endif
+						} else {
+							//don't play any sound because can lead to bug sometimes
+							break;
+						}
+					}
+
 					if ( !command.soundShader ) {
-						if ( !ent->StartSound( command.string->c_str(), SND_CHANNEL_VOICE, 0, false, NULL ) ) {
+						if ( !ent->StartSound( command.string->c_str(), SND_CHANNEL_VOICE, 0, netSyncSound, NULL ) ) {
 							gameLocal.Warning( "Framecommand 'sound_voice' on entity '%s', anim '%s', frame %d: Could not find sound '%s'",
 								ent->name.c_str(), FullName(), frame + 1, command.string->c_str() );
 						}
 					} else {
-						ent->StartSoundShader( command.soundShader, SND_CHANNEL_VOICE, 0, false, NULL );
+						ent->StartSoundShader( command.soundShader, SND_CHANNEL_VOICE, 0, netSyncSound, NULL );
 					}
 					break;
 				}
 				case FC_SOUND_VOICE2: {
+					bool netSyncSound = false;
+					if (gameLocal.mpGame.IsGametypeCoopBased() && gameLocal.isNPC(ent)) {
+						if (gameLocal.isServer) {
+						netSyncSound = true;
+#ifdef _DEBUG
+						gameLocal.Printf("[COOP DEBUG] FC_SOUND_VOICE...\n");
+#endif
+						} else {
+							//don't play any sound because can lead to bug sometimes
+							break;
+						}
+					}
+
 					if ( !command.soundShader ) {
-						if ( !ent->StartSound( command.string->c_str(), SND_CHANNEL_VOICE2, 0, false, NULL ) ) {
+						if ( !ent->StartSound( command.string->c_str(), SND_CHANNEL_VOICE2, 0, netSyncSound, NULL ) ) {
 							gameLocal.Warning( "Framecommand 'sound_voice2' on entity '%s', anim '%s', frame %d: Could not find sound '%s'",
 								ent->name.c_str(), FullName(), frame + 1, command.string->c_str() );
 						}
 					} else {
-						ent->StartSoundShader( command.soundShader, SND_CHANNEL_VOICE2, 0, false, NULL );
+						ent->StartSoundShader( command.soundShader, SND_CHANNEL_VOICE2, 0, netSyncSound, NULL );
 					}
 					break;
 				}
@@ -843,6 +874,7 @@ void idAnim::CallFrameCommands( idEntity *ent, int from, int to ) const {
 					break;
 				}
 				case FC_TRIGGER: {
+					//May would be better to avoid this in coop clientside
 					idEntity *target;
 
 					target = gameLocal.FindEntity( command.string->c_str() );
@@ -885,6 +917,13 @@ void idAnim::CallFrameCommands( idEntity *ent, int from, int to ) const {
 					break;
 				}
 				case FC_LAUNCHMISSILE: {
+					if (gameLocal.isClient && gameLocal.mpGame.IsGametypeCoopBased()) { //COOP, to force triggerweaponeffects in clients
+						//fake muzzleflash by force
+						if (ent && ent->IsType(idAI::Type) && !g_clientsideDamage.GetBool()){
+							idAI* tmpAI = static_cast<idAI*>(ent);
+							tmpAI->TriggerWeaponEffects(vec3_zero);
+						}
+					}
 					ent->ProcessEvent( &AI_AttackMissile, command.string->c_str() );
 					break;
 				}
@@ -1173,6 +1212,7 @@ void idAnimBlend::Reset( const idDeclModelDef *_modelDef ) {
 	allowMove	= true;
 	allowFrameCommands = true;
 	animNum		= 0;
+	frameRateMultiplier = 1.0f;
 
 	memset( animWeights, 0, sizeof( animWeights ) );
 
@@ -1388,6 +1428,7 @@ void idAnimBlend::CycleAnim( const idDeclModelDef *modelDef, int _animNum, int c
 	animWeights[ 0 ]	= 1.0f;
 	endtime				= -1;
 	cycle				= -1;
+
 	if ( _anim->GetAnimFlags().random_cycle_start ) {
 		// start the animation at a random time so that characters don't walk in sync
 		starttime = currentTime - gameLocal.random.RandomFloat() * _anim->Length();
@@ -1737,7 +1778,7 @@ int idAnimBlend::GetFrameNumber( int currentTime ) const {
 
 	md5anim = anim->MD5Anim( 0 );
 	animTime = AnimTime( currentTime );
-	md5anim->ConvertTimeToFrame( animTime, cycle, frameinfo );
+	md5anim->ConvertTimeToFrame(animTime, cycle, frameinfo, frameRateMultiplier);
 
 	return frameinfo.frame1 + 1;
 }
@@ -1776,8 +1817,8 @@ void idAnimBlend::CallFrameCommands( idEntity *ent, int fromtime, int totime ) c
 	}
 
 	md5anim = anim->MD5Anim( 0 );
-	md5anim->ConvertTimeToFrame( fromFrameTime, cycle, frame1 );
-	md5anim->ConvertTimeToFrame( toFrameTime, cycle, frame2 );
+	md5anim->ConvertTimeToFrame( fromFrameTime, cycle, frame1, frameRateMultiplier);
+	md5anim->ConvertTimeToFrame( toFrameTime, cycle, frame2, frameRateMultiplier);
 
 	if ( fromFrameTime <= 0 ) {
 		// make sure first frame is called
@@ -1838,7 +1879,7 @@ bool idAnimBlend::BlendAnim( int currentTime, int channel, int numJoints, idJoin
 		if ( frame ) {
 			md5anim->GetSingleFrame( frame - 1, jointFrame, modelDef->GetChannelJoints( channel ), modelDef->NumJointsOnChannel( channel ) );
 		} else {
-			md5anim->ConvertTimeToFrame( time, cycle, frametime );
+			md5anim->ConvertTimeToFrame( time, cycle, frametime, frameRateMultiplier);
 			md5anim->GetInterpolatedFrame( frametime, jointFrame, modelDef->GetChannelJoints( channel ), modelDef->NumJointsOnChannel( channel ) );
 		}
 	} else {
@@ -1849,7 +1890,7 @@ bool idAnimBlend::BlendAnim( int currentTime, int channel, int numJoints, idJoin
 		mixFrame = ( idJointQuat * )_alloca16( numJoints * sizeof( *jointFrame ) );
 
 		if ( !frame ) {
-			anim->MD5Anim( 0 )->ConvertTimeToFrame( time, cycle, frametime );
+			anim->MD5Anim( 0 )->ConvertTimeToFrame( time, cycle, frametime, frameRateMultiplier);
 		}
 
 		ptr = jointFrame;
@@ -3609,6 +3650,21 @@ void idAnimator::SetFrame( int channelNum, int animNum, int frame, int currentTi
 
 /*
 =====================
+idAnimator::UpdateFrameRateMultiplier
+=====================
+*/
+void idAnimator::UpdateFrameRateMultiplier(float new_framerate_multiplier) {
+	int i, j;
+	for (i = ANIMCHANNEL_ALL; i < ANIM_NumAnimChannels; i++) {
+		for (j = 0; j < ANIM_MaxAnimsPerChannel; j++) {
+			channels[i][j].frameRateMultiplier = new_framerate_multiplier;
+		}
+	}
+}
+
+
+/*
+=====================
 idAnimator::CycleAnim
 =====================
 */
@@ -3677,6 +3733,34 @@ void idAnimator::SyncAnimChannels( int channelNum, int fromChannelNum, int curre
 	if ( entity ) {
 		entity->BecomeActive( TH_ANIMATE );
 	}
+}
+
+/*
+=====================
+idAnimator::GetAllowFrameCommands
+=====================
+*/
+bool idAnimator::GetAllowFrameCommands(int channelNum) const {
+	if ( ( channelNum < 0 ) || ( channelNum >= ANIM_NumAnimChannels ) ) {
+		gameLocal.Error( "idAnimator::GetAllowFrameCommands : channel out of range" );
+		return false;
+	}
+
+	return channels[ channelNum ][ 0 ].allowFrameCommands;
+}
+
+/*
+=====================
+idAnimator::SetAllowFrameCommands
+=====================
+*/
+void idAnimator::SetAllowFrameCommands( int channelNum, bool allow) {
+	if ( ( channelNum < 0 ) || ( channelNum >= ANIM_NumAnimChannels ) ) {
+		gameLocal.Error( "idAnimator::GetAllowFrameCommands : channel out of range" );
+		return;
+	}
+
+	channels[ channelNum ][ 0 ].allowFrameCommands = allow;
 }
 
 /*
@@ -4200,6 +4284,7 @@ void idAnimator::ServiceAnims( int fromtime, int totime ) {
 	}
 
 	if ( modelDef->ModelHandle() ) {
+
 		blend = channels[ 0 ];
 		for( i = 0; i < ANIM_NumAnimChannels; i++ ) {
 			for( j = 0; j < ANIM_MaxAnimsPerChannel; j++, blend++ ) {
@@ -6626,7 +6711,7 @@ void idGameEdit::ANIM_CreateAnimFrame( const idRenderModel *model, const idMD5An
 	}
 
 	// create the frame
-	anim->ConvertTimeToFrame( time, 1, frame );
+	anim->ConvertTimeToFrame( time, 1, frame);
 	idJointQuat *jointFrame = ( idJointQuat * )_alloca16( numJoints * sizeof( *jointFrame ) );
 	anim->GetInterpolatedFrame( frame, jointFrame, index, numJoints );
 

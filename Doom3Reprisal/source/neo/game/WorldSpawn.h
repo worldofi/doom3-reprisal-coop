@@ -150,6 +150,9 @@ static void CacheAftermath();
 	void StainGuard( idPlayer &player );
 
 
+	// added for coop
+	void			InitializateMapScript( void );
+
 private:
 	// Disposable indices. Entity spawn arguments already persist the death
 	// time, so neither the save layout nor the user's preference is serialized.

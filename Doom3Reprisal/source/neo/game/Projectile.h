@@ -79,6 +79,7 @@ public :
 	float					ParryDamageScale( const idEntity *target ) const;
 	void					PresentBlastImpact( idEntity *target, const idVec3 &source, const idVec3 &aim, float bfgScorchSize = 0.0f, bool beam = false );
 
+	virtual void			SpawnDebris( void ); //added for COOP Clientside code
 	virtual void			Think( void );
 	virtual void			Killed( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location );
 	virtual bool			Collide( const trace_t &collision, const idVec3 &velocity );
@@ -92,6 +93,8 @@ public :
 		EVENT_DAMAGE_EFFECT = idEntity::EVENT_MAXEVENTS,
 		EVENT_MAXEVENTS
 	};
+
+	bool					selfClientside; //if this projectile should be allowed to be self Clientside
 
 	static void				DefaultDamageEffect( idEntity *soundEnt, const idDict &projectileDef, const trace_t &collision, const idVec3 &velocity );
 	static bool				ClientPredictionCollide( idEntity *soundEnt, const idDict &projectileDef, const trace_t &collision, const idVec3 &velocity, bool addDamageEffect );
@@ -180,6 +183,9 @@ public :
 	void					Spawn( void );
 	virtual void			Think( void );
 	virtual void			Launch( const idVec3 &start, const idVec3 &dir, const idVec3 &pushVelocity, const float timeSinceFire = 0.0f, const float launchPower = 1.0f, const float dmgPower = 1.0f );
+	virtual void			ClientPredictionThink( void ); //added for Coop
+	virtual void			WriteToSnapshot( idBitMsgDelta &msg ) const; //added for Coop
+	virtual void			ReadFromSnapshot( const idBitMsgDelta &msg ); //added for Coop
 
 protected:
 	float					speed;
@@ -209,6 +215,9 @@ public:
 	void					Spawn( void );
 	virtual void			Think( void );
 	virtual void			Launch( const idVec3 &start, const idVec3 &dir, const idVec3 &pushVelocity, const float timeSinceFire = 0.0f, const float power = 1.0f, const float dmgPower = 1.0f );
+	virtual void			ClientPredictionThink( void ); //added for Coop
+	virtual void			WriteToSnapshot( idBitMsgDelta &msg ) const; //added for Coop
+	virtual void			ReadFromSnapshot( const idBitMsgDelta &msg ); //added for Coop
 
 protected:
 	virtual void			GetSeekPos( idVec3 &out );
@@ -296,7 +305,7 @@ public :
 	void					Explode( void );
 	void					Fizzle( void );
 	virtual bool			Collide( const trace_t &collision, const idVec3 &velocity );
-
+	virtual void			ClientPredictionThink( void ); //added for Coop
 
 private:
 	idEntityPtr<idEntity>	owner;

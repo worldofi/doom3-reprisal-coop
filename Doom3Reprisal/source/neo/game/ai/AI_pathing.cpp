@@ -907,11 +907,7 @@ bool FindOptimalPath( const pathNode_t *root, const obstacle_t *obstacles, int n
 	}
 
 	if ( !pathToGoalExists ) {
-		if ( root->children[0] != NULL ) {
-			seekPos.ToVec2() = root->children[0]->pos;
-		} else {
-			seekPos.ToVec2() = root->pos;
-		}
+		seekPos.ToVec2() = root->children[0]->pos;
 	} else if ( !optimizedPathCalculated ) {
 		OptimizePath( root, bestNode, obstacles, numObstacles, optimizedPath );
 		seekPos.ToVec2() = optimizedPath[1];
@@ -1468,7 +1464,16 @@ bool idAI::PredictTrajectory( const idVec3 &firePos, const idVec3 &target, float
 	idVec3 velocity;
 	idVec3 lastPos, pos;
 
-	assert( targetEntity );
+	if (gameLocal.mpGame.IsGametypeCoopBased()) { //avoid VERY RARE crash in coop
+		if (!targetEntity) {
+			return false;
+		}
+	}
+	else {
+		assert(targetEntity);
+	}
+
+
 
 	// check if the projectile starts inside the target
 	if ( targetEntity->GetPhysics()->GetAbsBounds().IntersectsBounds( clip->GetBounds().Translate( firePos ) ) ) {

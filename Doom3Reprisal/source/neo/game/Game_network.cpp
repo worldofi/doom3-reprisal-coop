@@ -35,6 +35,16 @@ If you have questions concerning this license or the applicable additional terms
 #include "Entity.h"
 #include "Player.h"
 
+#include "Sound.h"
+#include "Mover.h"
+#include "Misc.h" 
+#include "Trigger.h"
+#include "gamesys/SysCvar.h" //added for netcode optimization stuff
+#include "Camera.h"
+#include "ai/AI.h"
+#include "WorldSpawn.h"
+#include "CampaignMusic.h"
+
 #include "Game_local.h"
 
 /*
@@ -59,6 +69,8 @@ idCVar net_clientSmoothing( "net_clientSmoothing", "0.8", CVAR_GAME | CVAR_FLOAT
 idCVar net_clientSelfSmoothing( "net_clientSelfSmoothing", "0.6", CVAR_GAME | CVAR_FLOAT, "smooth self position if network causes prediction error.", 0.0f, 0.95f );
 idCVar net_clientMaxPrediction( "net_clientMaxPrediction", "1000", CVAR_SYSTEM | CVAR_INTEGER | CVAR_NOCHEAT, "maximum number of milliseconds a client can predict ahead of server." );
 idCVar net_clientLagOMeter( "net_clientLagOMeter", "1", CVAR_GAME | CVAR_BOOL | CVAR_NOCHEAT | CVAR_ARCHIVE, "draw prediction graph" );
+idCVar net_clientCoopDebug( "net_clientCoopDebug", "0", CVAR_GAME | CVAR_BOOL | CVAR_NOCHEAT | CVAR_ARCHIVE, "TMP Cvar for debug" );
+idCVar net_clientShowSnapshotType( "net_clientShowSnapshotType", "0", CVAR_GAME | CVAR_INTEGER, "0: All entities, 1: Mover entities, 2: Static Entties, 3:Team master only", 0, 3, idCmdSystem::ArgCompletion_Integer<0,3>);
 
 /*
 ================
@@ -157,7 +169,7 @@ void idGameLocal::ServerSendDeclRemapToClient( int clientNum, declType_t type, i
 	byte		msgBuf[MAX_GAME_MESSAGE_SIZE];
 
 	// if no client connected for this spot
-	if ( entities[clientNum] == NULL ) {
+	if ( (entities[clientNum] == NULL && !mpGame.IsGametypeCoopBased()) || (coopentities[clientNum] == NULL && mpGame.IsGametypeCoopBased())) {
 		return;
 	}
 	// increase size of list if required
@@ -227,17 +239,28 @@ int idGameLocal::ClientRemapDecl( declType_t type, int index ) {
 		return index;
 	}
 
+	//add some assert here to debug a crash by: ERROR: client received unmapped sound decl index 2314 from server
+	//assert( !((clientDeclRemap[localClientNum][(int)type].Num() == 0) || ( index >= clientDeclRemap[localClientNum][(int)type].Num() ) || ( clientDeclRemap[localClientNum][(int)type][index] == -1 ))  ); 
+	
 	// make sure the index is valid
 	if ( clientDeclRemap[localClientNum][(int)type].Num() == 0 ) {
 		gameLocal.Error( "client received decl index %d before %s decl remap was initialized", index, declManager->GetDeclNameFromType( type ) );
 		return -1;
 	}
 	if ( index >= clientDeclRemap[localClientNum][(int)type].Num() ) {
-		gameLocal.Error( "client received unmapped %s decl index %d from server", declManager->GetDeclNameFromType( type ), index );
+		if (mpGame.IsGametypeCoopBased()) { //fixme later, avoid crash in coop
+			gameLocal.Warning( "client received unmapped %s decl index %d from server", declManager->GetDeclNameFromType( type ), index );
+		} else {
+			gameLocal.Error( "client received unmapped %s decl index %d from server", declManager->GetDeclNameFromType( type ), index );
+		}
 		return -1;
 	}
 	if ( clientDeclRemap[localClientNum][(int)type][index] == -1 ) {
-		gameLocal.Error( "client received unmapped %s decl index %d from server", declManager->GetDeclNameFromType( type ), index );
+		if (mpGame.IsGametypeCoopBased()) { //fixme later, avoid crash in coop
+			gameLocal.Warning( "client received unmapped %s decl index %d from server", declManager->GetDeclNameFromType( type ), index );
+		} else {
+			gameLocal.Error( "client received unmapped %s decl index %d from server", declManager->GetDeclNameFromType( type ), index );
+		}
 		return -1;
 	}
 	return clientDeclRemap[localClientNum][type][index];
@@ -295,12 +318,29 @@ idGameLocal::ServerClientConnect
 */
 void idGameLocal::ServerClientConnect( int clientNum, const char *guid ) {
 	// make sure no parasite entity is left
-	if ( entities[ clientNum ] ) {
-		common->DPrintf( "ServerClientConnect: remove old player entity\n" );
-		delete entities[ clientNum ];
+	if (mpGame.IsGametypeCoopBased()) {
+		if ( coopentities[ clientNum ] ) {
+			common->DPrintf( "ServerClientConnect: remove old player entity\n" );
+			delete coopentities[ clientNum ];
+		}
+	} else {
+		if ( entities[ clientNum ] ) {
+			common->DPrintf( "ServerClientConnect: remove old player entity\n" );
+			delete entities[ clientNum ];
+		}
 	}
+	//COOP: Reset entity snapshot priority info
+	int i;
+	for (i = 0; i < MAX_GENTITIES; i++) {
+		if (mpGame.IsGametypeCoopBased() && coopentities[i]) {
+			coopentities[i]->firstTimeInClientPVS[clientNum] = true;
+		}
+	}
+
 	userInfo[ clientNum ].Clear();
 	mpGame.ServerClientConnect( clientNum );
+	//sync cvars here
+
 	Printf( "client %d connected.\n", clientNum );
 }
 
@@ -333,7 +373,12 @@ void idGameLocal::ServerClientBegin( int clientNum ) {
 	outMsg.BeginWriting();
 	outMsg.WriteByte( GAME_RELIABLE_MESSAGE_SPAWN_PLAYER );
 	outMsg.WriteByte( clientNum );
+
+	if (mpGame.IsGametypeCoopBased()) {
+		outMsg.WriteInt( coopIds[ clientNum ] );
+	} 
 	outMsg.WriteInt( spawnIds[ clientNum ] );
+	
 	networkSystem->ServerSendReliableMessage( -1, outMsg );
 }
 
@@ -350,7 +395,11 @@ void idGameLocal::ServerClientDisconnect( int clientNum ) {
 	outMsg.Init( msgBuf, sizeof( msgBuf ) );
 	outMsg.BeginWriting();
 	outMsg.WriteByte( GAME_RELIABLE_MESSAGE_DELETE_ENT );
+	if (mpGame.IsGametypeCoopBased()) {
+		outMsg.WriteBits((coopIds[clientNum] << GENTITYNUM_BITS) | clientNum, 32);
+	}
 	outMsg.WriteBits( ( spawnIds[ clientNum ] << GENTITYNUM_BITS ) | clientNum, 32 ); // see GetSpawnId
+	
 	networkSystem->ServerSendReliableMessage( -1, outMsg );
 
 	// free snapshots stored for this client
@@ -358,6 +407,13 @@ void idGameLocal::ServerClientDisconnect( int clientNum ) {
 
 	// free entity states stored for this client
 	for ( i = 0; i < MAX_GENTITIES; i++ ) {
+
+		if (mpGame.IsGametypeCoopBased() && coopentities[i]) { //COOP: Reset entity snapshot priority info
+			coopentities[i]->firstTimeInClientPVS[clientNum] = true;
+			coopentities[i]->inSnapshotQueue[clientNum] = 0;
+			coopentities[i]->snapshotMissingCount[clientNum] = 0; 
+		}
+
 		if ( clientEntityStates[ clientNum ][ i ] ) {
 			entityStateAllocator.Free( clientEntityStates[ clientNum ][ i ] );
 			clientEntityStates[ clientNum ][ i ] = NULL;
@@ -368,7 +424,12 @@ void idGameLocal::ServerClientDisconnect( int clientNum ) {
 	memset( clientPVS[ clientNum ], 0, sizeof( clientPVS[ clientNum ] ) );
 
 	// delete the player entity
-	delete entities[ clientNum ];
+	if (mpGame.IsGametypeCoopBased()) {
+		delete coopentities[ clientNum ];
+	} else {
+		delete entities[ clientNum ];
+	}
+	
 
 	mpGame.DisconnectClient( clientNum );
 
@@ -387,6 +448,14 @@ void idGameLocal::ServerWriteInitialReliableMessages( int clientNum ) {
 	byte		msgBuf[MAX_GAME_MESSAGE_SIZE];
 	entityNetEvent_t *event;
 
+	// dhewm3: Client-Server SDK Check
+
+	outMsg.Init(msgBuf, sizeof(msgBuf));
+	outMsg.BeginWriting();
+	outMsg.WriteByte(GAME_RELIABLE_MESSAGE_SDK_CHECK);
+	outMsg.WriteString(g_mod_version.GetString());
+	networkSystem->ServerSendReliableMessage(clientNum, outMsg);
+
 	// spawn players
 	for ( i = 0; i < MAX_CLIENTS; i++ ) {
 		if ( entities[i] == NULL || i == clientNum ) {
@@ -396,16 +465,33 @@ void idGameLocal::ServerWriteInitialReliableMessages( int clientNum ) {
 		outMsg.BeginWriting( );
 		outMsg.WriteByte( GAME_RELIABLE_MESSAGE_SPAWN_PLAYER );
 		outMsg.WriteByte( i );
+
+		if (mpGame.IsGametypeCoopBased()) {
+			outMsg.WriteInt( coopIds[ i ] );
+		}
 		outMsg.WriteInt( spawnIds[ i ] );
+		
 		networkSystem->ServerSendReliableMessage( clientNum, outMsg );
 	}
 
 	// send all saved events
 	for ( event = savedEventQueue.Start(); event; event = event->next ) {
+
+		if ((serverEventsCount >= MAX_SERVER_EVENTS_PER_FRAME) && gameLocal.mpGame.IsGametypeCoopBased()) {
+			addToServerEventOverFlowList(event, clientNum); //Avoid serverSendEvent overflow in coop
+			continue;
+		}
+
 		outMsg.Init( msgBuf, sizeof( msgBuf ) );
 		outMsg.BeginWriting();
 		outMsg.WriteByte( GAME_RELIABLE_MESSAGE_EVENT );
-		outMsg.WriteBits( event->spawnId, 32 );
+		if (mpGame.IsGametypeCoopBased()) {
+			outMsg.WriteBits( event->coopId, 32 );
+			outMsg.WriteBits( event->spawnId, 32 ); 
+		} else {
+			outMsg.WriteBits( event->spawnId, 32 );
+		}
+		
 		outMsg.WriteByte( event->event );
 		outMsg.WriteInt( event->time );
 		outMsg.WriteBits( event->paramsSize, idMath::BitsForInteger( MAX_EVENT_PARAM_SIZE ) );
@@ -414,6 +500,8 @@ void idGameLocal::ServerWriteInitialReliableMessages( int clientNum ) {
 		}
 
 		networkSystem->ServerSendReliableMessage( clientNum, outMsg );
+
+		serverEventsCount++; //added for coop to avoid server Reliable Message overflow
 	}
 
 	// update portals for opened doors
@@ -427,6 +515,16 @@ void idGameLocal::ServerWriteInitialReliableMessages( int clientNum ) {
 	}
 	networkSystem->ServerSendReliableMessage( clientNum, outMsg );
 
+	// Sync deleted map entities with client (NEW COOP)
+	if (gameLocal.mpGame.IsGametypeCoopBased()) {
+		outMsg.Init(msgBuf, sizeof(msgBuf));
+		outMsg.BeginWriting();
+		outMsg.WriteByte(GAME_RELIABLE_MESSAGE_REMOVED_ENTITIES);
+		WriteRemovedEntitiesToEvent(outMsg);
+
+		networkSystem->ServerSendReliableMessage(clientNum, outMsg);
+	}
+
 	mpGame.ServerWriteInitialReliableMessages( clientNum );
 }
 
@@ -435,21 +533,51 @@ void idGameLocal::ServerWriteInitialReliableMessages( int clientNum ) {
 idGameLocal::SaveEntityNetworkEvent
 ================
 */
-void idGameLocal::SaveEntityNetworkEvent( const idEntity *ent, int eventId, const idBitMsg *msg ) {
+void idGameLocal::SaveEntityNetworkEvent( const idEntity *ent, int eventId, const idBitMsg *msg , bool saveLastOnly) {
 	entityNetEvent_t *event;
 
-	event = savedEventQueue.Alloc();
-	event->spawnId = GetSpawnId( ent );
-	event->event = eventId;
-	event->time = time;
-	if ( msg ) {
-		event->paramsSize = msg->GetSize();
-		memcpy( event->paramsBuf, msg->GetData(), msg->GetSize() );
-	} else {
-		event->paramsSize = 0;
+	if (mpGame.IsGametypeCoopBased() && saveLastOnly) { //used in  coop to avoid overflow of saved events in some entities
+		// send all saved events
+		int eventCoopId = GetCoopId( ent );
+		int eventSpawnId = GetSpawnId( ent );
+		for ( event = savedEventQueue.Start(); event; event = event->next ) {
+			if ((event->coopId != eventCoopId) || (event->spawnId != eventSpawnId)) {
+				continue;
+			}
+			SetEntityNetEventData(event, eventId, msg, time);
+			return;
+		}
+		event = NULL; //stradex: is this necessary of I'm just retarded?
 	}
 
+	event = savedEventQueue.Alloc();
+	
+	if (mpGame.IsGametypeCoopBased()) {
+		event->coopId = GetCoopId( ent );
+		event->spawnId = GetSpawnId( ent );
+	} else {
+		event->spawnId = GetSpawnId( ent );
+	}
+	SetEntityNetEventData(event, eventId, msg, time);
+
 	savedEventQueue.Enqueue( event, idEventQueue::OUTOFORDER_IGNORE );
+}
+
+/*
+================
+idGameLocal::SetEntityNetEventData
+================
+*/
+void idGameLocal::SetEntityNetEventData(entityNetEvent_t* event, int eventId, const idBitMsg* msg, int eventTime) {
+	event->event = eventId;
+	event->time = eventTime;
+	if (msg) {
+		event->paramsSize = msg->GetSize();
+		memcpy(event->paramsBuf, msg->GetData(), msg->GetSize());
+	}
+	else {
+		event->paramsSize = 0;
+	}
 }
 
 /*
@@ -495,10 +623,18 @@ bool idGameLocal::ApplySnapshot( int clientNum, int sequence ) {
 		nextSnapshot = snapshot->next;
 		if ( snapshot->sequence == sequence ) {
 			for ( state = snapshot->firstEntityState; state; state = state->next ) {
-				if ( clientEntityStates[clientNum][state->entityNumber] ) {
-					entityStateAllocator.Free( clientEntityStates[clientNum][state->entityNumber] );
+				if (mpGame.IsGametypeCoopBased()) { //testing new netcode sync for coop
+					if ( clientEntityStates[clientNum][state->entityCoopNumber] ) {
+						entityStateAllocator.Free( clientEntityStates[clientNum][state->entityCoopNumber] );
+					}
+					clientEntityStates[clientNum][state->entityCoopNumber] = state;
+				} else {
+					if ( clientEntityStates[clientNum][state->entityNumber] ) {
+						entityStateAllocator.Free( clientEntityStates[clientNum][state->entityNumber] );
+					}
+					clientEntityStates[clientNum][state->entityNumber] = state;
 				}
-				clientEntityStates[clientNum][state->entityNumber] = state;
+
 			}
 			memcpy( clientPVS[clientNum], snapshot->pvs, sizeof( snapshot->pvs ) );
 			if ( lastSnapshot ) {
@@ -554,6 +690,11 @@ idGameLocal::ServerWriteSnapshot
 ================
 */
 void idGameLocal::ServerWriteSnapshot( int clientNum, int sequence, idBitMsg &msg, byte *clientInPVS, int numPVSClients ) {
+
+	if (mpGame.IsGametypeCoopBased()) { //added for COOP
+		return ServerWriteSnapshotCoop(clientNum, sequence, msg, clientInPVS, numPVSClients);
+	}
+
 	int i, msgSize, msgWriteBit;
 	idPlayer *player, *spectated = NULL;
 	idEntity *ent;
@@ -597,6 +738,20 @@ void idGameLocal::ServerWriteSnapshot( int clientNum, int sequence, idBitMsg &ms
 
 	// create the snapshot
 	for( ent = spawnedEntities.Next(); ent != NULL; ent = ent->spawnNode.Next() ) {
+
+		//Clientside projectiles start
+		if (ent->clientsideNode.InList()) { //Stradex: ignore clientside only entities to avoid weird shit
+			continue;
+		}
+
+		if (ent->IsType(idProjectile::Type) && gameLocal.userInfo[ clientNum ].GetBool( "net_clientUnlagged", "1")) {
+			idEntity* tmpOwner = static_cast<idProjectile*>(ent)->GetOwner();
+			if (tmpOwner && tmpOwner->entityNumber == clientNum) { //projectiles created by current player
+				continue;
+			}
+
+		}
+		//Clientside projectiles end
 
 		// if the entity is not in the player PVS
 		if ( !ent->PhysicsTeamInPVS( pvsHandle ) && ent->entityNumber != clientNum ) {
@@ -742,17 +897,19 @@ void idGameLocal::ServerProcessEntityNetworkEventQueue( void ) {
 
 		idEntityPtr< idEntity > entPtr;
 
-		if( !entPtr.SetSpawnId( event->spawnId ) ) {
-			NetworkEventWarning( event, "Entity does not exist any longer, or has not been spawned yet." );
+		if (mpGame.IsGametypeCoopBased() && (event->coopId >= 0)) {
+			if( !entPtr.SetCoopId( event->coopId ) ) {
+				NetworkEventWarning( event, "Entity does not exist any longer, or has not been spawned yet." );
+			}  else {
+				ent = entPtr.GetCoopEntity();
+				ProcessEntityReceiveEvent(ent, eventMsg, event, false);
+			}
 		} else {
-			ent = entPtr.GetEntity();
-			assert( ent );
-
-			eventMsg.Init( event->paramsBuf, sizeof( event->paramsBuf ) );
-			eventMsg.SetSize( event->paramsSize );
-			eventMsg.BeginReading();
-			if ( !ent->ServerReceiveEvent( event->event, event->time, eventMsg ) ) {
-				NetworkEventWarning( event, "unknown event" );
+			if( !entPtr.SetSpawnId( event->spawnId ) ) {
+				NetworkEventWarning( event, "Entity does not exist any longer, or has not been spawned yet." );
+			} else {
+				ent = entPtr.GetEntity();
+				ProcessEntityReceiveEvent(ent, eventMsg, event, false);
 			}
 		}
 
@@ -842,7 +999,13 @@ void idGameLocal::ServerProcessReliableMessage( int clientNum, const idBitMsg &m
 			event = eventQueue.Alloc();
 			eventQueue.Enqueue( event, idEventQueue::OUTOFORDER_DROP );
 
-			event->spawnId = msg.ReadBits( 32 );
+			if (mpGame.IsGametypeCoopBased()) {
+				event->coopId = msg.ReadBits( 32 );
+				event->spawnId = msg.ReadBits( 32 );
+			} else {
+				event->spawnId = msg.ReadBits( 32 );
+			}
+			
 			event->event = msg.ReadByte();
 			event->time = msg.ReadInt();
 
@@ -857,6 +1020,24 @@ void idGameLocal::ServerProcessReliableMessage( int clientNum, const idBitMsg &m
 			}
 			break;
 		}
+		//coop only specific stuff
+		case GAME_RELIABLE_MESSAGE_ADDCHECKPOINT: {
+			mpGame.WantAddCheckpoint(clientNum);
+			break;
+		}
+		case GAME_RELIABLE_MESSAGE_GOTOCHECKPOINT: {
+			mpGame.WantUseCheckpoint(clientNum);
+			break;
+		}
+		case GAME_RELIABLE_MESSAGE_GLOBALCHECKPOINT: {
+			mpGame.WantAddCheckpoint(clientNum, true);
+			break;
+		}
+		case GAME_RELIABLE_MESSAGE_NOCLIP: {
+			mpGame.WantNoClip(clientNum);
+			break;
+		}
+
 		default: {
 			Warning( "Unknown client->server reliable message: %d", id );
 			break;
@@ -881,7 +1062,13 @@ void idGameLocal::ClientShowSnapshot( int clientNum ) const {
 		return;
 	}
 
-	player = static_cast<idPlayer *>( entities[clientNum] );
+	if (mpGame.IsGametypeCoopBased()) {
+		player = static_cast<idPlayer *>( coopentities[clientNum] );
+	} else {
+		player = static_cast<idPlayer *>( entities[clientNum] );
+	}
+
+	
 	if ( !player ) {
 		return;
 	}
@@ -895,13 +1082,26 @@ void idGameLocal::ClientShowSnapshot( int clientNum ) const {
 			continue;
 		}
 
+		if (net_clientShowSnapshotType.GetInteger() == 1 && !ent->IsType(idMover::Type))
+			continue;
+
+		if (net_clientShowSnapshotType.GetInteger() == 2 && !ent->IsType(idStaticEntity::Type))
+			continue;
+
+		if (net_clientShowSnapshotType.GetInteger() == 3 && ent->GetTeamMaster() != ent) { //testing
+			continue;
+		}
 		const idBounds &entBounds = ent->GetPhysics()->GetAbsBounds();
 
 		if ( !entBounds.IntersectsBounds( viewBounds ) ) {
 			continue;
 		}
-
-		base = clientEntityStates[clientNum][ent->entityNumber];
+		if (mpGame.IsGametypeCoopBased()) { //added to test new netcode sync coop
+			base = clientEntityStates[clientNum][ent->entityCoopNumber];
+		} else {
+			base = clientEntityStates[clientNum][ent->entityNumber];
+		}
+		
 		if ( base ) {
 			baseBits = base->state.GetNumBitsWritten();
 		} else {
@@ -961,6 +1161,12 @@ idGameLocal::ClientReadSnapshot
 ================
 */
 void idGameLocal::ClientReadSnapshot( int clientNum, int sequence, const int gameFrame, const int gameTime, const int dupeUsercmds, const int aheadOfServer, const idBitMsg &msg ) {
+
+
+	if (mpGame.IsGametypeCoopBased()) { //Extra for coop
+		return ClientReadSnapshotCoop(clientNum, sequence, gameFrame, gameTime, dupeUsercmds, aheadOfServer, msg); //specific coop method for this to avoid breaking original D3 Netcode
+	}
+
 	int				i, typeNum, entityDefNumber, numBitsRead;
 	idTypeInfo		*typeInfo;
 	idEntity		*ent;
@@ -1150,6 +1356,10 @@ void idGameLocal::ClientReadSnapshot( int clientNum, int sequence, const int gam
 	// add entities in the PVS that haven't changed since the last applied snapshot
 	for( ent = spawnedEntities.Next(); ent != NULL; ent = ent->spawnNode.Next() ) {
 
+		if (ent->clientsideNode.InList()) { //Stradex: ignore clientside only entities to avoid weird shit
+			continue;
+		}
+
 		// if the entity is already in the snapshot
 		if ( ent->snapshotSequence == sequence ) {
 			continue;
@@ -1238,6 +1448,7 @@ void idGameLocal::ClientReadSnapshot( int clientNum, int sequence, const int gam
 
 	// process entity events
 	ClientProcessEntityNetworkEventQueue();
+
 }
 
 /*
@@ -1269,26 +1480,58 @@ void idGameLocal::ClientProcessEntityNetworkEventQueue( void ) {
 
 		idEntityPtr< idEntity > entPtr;
 
-		if( !entPtr.SetSpawnId( event->spawnId ) ) {
-			if( !gameLocal.entities[ event->spawnId & ( ( 1 << GENTITYNUM_BITS ) - 1 ) ] ) {
-				// if new entity exists in this position, silently ignore
-				NetworkEventWarning( event, "Entity does not exist any longer, or has not been spawned yet." );
+		if (mpGame.IsGametypeCoopBased() && (event->coopId >= 0)) {
+			if( !entPtr.SetCoopId( event->coopId ) ) {
+				if( !gameLocal.coopentities[ event->coopId & ( ( 1 << GENTITYNUM_BITS ) - 1 ) ] ) {
+					// if new entity exists in this position, silently ignore
+					NetworkEventWarning( event, "Entity does not exist any longer, or has not been spawned yet." );
+				}
+			} else {
+				ent = entPtr.GetCoopEntity();
+				ProcessEntityReceiveEvent(ent, eventMsg, event, true);
 			}
 		} else {
-			ent = entPtr.GetEntity();
-			assert( ent );
-
-			eventMsg.Init( event->paramsBuf, sizeof( event->paramsBuf ) );
-			eventMsg.SetSize( event->paramsSize );
-			eventMsg.BeginReading();
-			if ( !ent->ClientReceiveEvent( event->event, event->time, eventMsg ) ) {
-				NetworkEventWarning( event, "unknown event" );
+			if( !entPtr.SetSpawnId( event->spawnId ) ) {
+				if( !gameLocal.entities[ event->spawnId & ( ( 1 << GENTITYNUM_BITS ) - 1 ) ] ) {
+					NetworkEventWarning( event, "Entity does not exist any longer, or has not been spawned yet." );
+				}
+			} else {
+				ent = entPtr.GetEntity();
+				ProcessEntityReceiveEvent(ent, eventMsg, event, true);
 			}
 		}
 
 		entityNetEvent_t* freedEvent id_attribute((unused)) = eventQueue.Dequeue();
 		assert( freedEvent == event );
 		eventQueue.Free( event );
+	}
+}
+
+/*
+================
+idGameLocal::NetworkProcessReceiveEvent
+================
+*/
+void idGameLocal::ProcessEntityReceiveEvent(idEntity* ent, idBitMsg &eventMsg, entityNetEvent_t* event, bool isClientEvent) {
+	if (!ent && mpGame.IsGametypeCoopBased()) { //FIXME: This should never happen, later I should disable this and DEBUG whenever the assert(ent) happens to see what's going on wrong.
+		gameLocal.Warning("[COOP] Trying to read unkwown entity\n");
+	}
+	else {
+		assert(ent);
+
+		eventMsg.Init(event->paramsBuf, sizeof(event->paramsBuf));
+		eventMsg.SetSize(event->paramsSize);
+		eventMsg.BeginReading();
+		if (isClientEvent) {
+			if (!ent->ClientReceiveEvent(event->event, event->time, eventMsg)) {
+				NetworkEventWarning(event, "unknown event");
+			}
+		} else {
+			if (!ent->ServerReceiveEvent(event->event, event->time, eventMsg)) {
+				NetworkEventWarning(event, "unknown event");
+			}
+		}
+
 	}
 }
 
@@ -1328,24 +1571,57 @@ void idGameLocal::ClientProcessReliableMessage( int clientNum, const idBitMsg &m
 			break;
 		}
 		case GAME_RELIABLE_MESSAGE_SPAWN_PLAYER: {
+			int coopId, spawnId;
 			int client = msg.ReadByte();
-			int spawnId = msg.ReadInt();
-			if ( !entities[ client ] ) {
-				SpawnPlayer( client );
-				entities[ client ]->FreeModelDef();
+			if (mpGame.IsGametypeCoopBased()) { //net netcode sync for coop
+				coopId = msg.ReadInt();
+				spawnId = msg.ReadInt();
+				if ( !coopentities[ client ] ) {
+					SpawnPlayer( client );
+					entities[ client ]->FreeModelDef();
+				}
+				coopIds[ client ] = coopId;
+				spawnIds[ client ] = spawnId;
+			} else {
+				spawnId = msg.ReadInt();
+				if ( !entities[ client ] ) {
+					SpawnPlayer( client );
+					entities[ client ]->FreeModelDef();
+				}
+				spawnIds[ client ] = spawnId;
 			}
+
 			// fix up the spawnId to match what the server says
 			// otherwise there is going to be a bogus delete/new of the client entity in the first ClientReadFromSnapshot
-			spawnIds[ client ] = spawnId;
+
 			break;
 		}
 		case GAME_RELIABLE_MESSAGE_DELETE_ENT: {
-			int spawnId = msg.ReadBits( 32 );
 			idEntityPtr< idEntity > entPtr;
-			if( !entPtr.SetSpawnId( spawnId ) ) {
-				break;
+
+			int coopId, spawnId;
+			coopId=-1;
+			if (mpGame.IsGametypeCoopBased()) {
+				coopId = msg.ReadBits(32);
 			}
-			delete entPtr.GetEntity();
+			spawnId = msg.ReadBits( 32 );
+			
+
+
+			if (coopId >= 0) { //testing new netcode sync for coop
+
+				if( !entPtr.SetCoopId( coopId ) ) {
+					break;
+				}
+				delete entPtr.GetCoopEntity();
+			} else {
+
+				if( !entPtr.SetSpawnId( spawnId ) ) {
+					break;
+				}
+				delete entPtr.GetEntity();
+			}
+
 			break;
 		}
 		case GAME_RELIABLE_MESSAGE_CHAT:
@@ -1385,7 +1661,13 @@ void idGameLocal::ClientProcessReliableMessage( int clientNum, const idBitMsg &m
 			event = eventQueue.Alloc();
 			eventQueue.Enqueue( event, idEventQueue::OUTOFORDER_IGNORE );
 
-			event->spawnId = msg.ReadBits( 32 );
+			if (mpGame.IsGametypeCoopBased()) {
+				event->coopId = msg.ReadBits( 32 ); //new netcode sync for coop
+				event->spawnId = msg.ReadBits( 32 ); //added for coop
+			} else {
+				event->spawnId = msg.ReadBits( 32 );
+			}
+			
 			event->event = msg.ReadByte();
 			event->time = msg.ReadInt();
 
@@ -1444,7 +1726,14 @@ void idGameLocal::ClientProcessReliableMessage( int clientNum, const idBitMsg &m
 		case GAME_RELIABLE_MESSAGE_PORTAL: {
 			qhandle_t portal = msg.ReadInt();
 			int blockingBits = msg.ReadBits( NUM_RENDER_PORTAL_BITS );
-			assert( portal > 0 && portal <= gameRenderWorld->NumPortals() );
+			if (gameLocal.mpGame.IsGametypeCoopBased()) {
+				if (portal <= 0 || portal > gameRenderWorld->NumPortals()) {
+					gameLocal.Warning("[FATAL] assertion avoided at GAME_RELIABLE_MESSAGE_PORTAL\n");
+					return;
+				}
+			} else {
+				assert( portal > 0 && portal <= gameRenderWorld->NumPortals() );
+			}
 			gameRenderWorld->SetPortalState( portal, blockingBits );
 			break;
 		}
@@ -1454,6 +1743,40 @@ void idGameLocal::ClientProcessReliableMessage( int clientNum, const idBitMsg &m
 		}
 		case GAME_RELIABLE_MESSAGE_WARMUPTIME: {
 			mpGame.ClientReadWarmupTime( msg );
+			break;
+		}
+		case GAME_RELIABLE_MESSAGE_FADE: {
+			idVec4		fadeColor;
+			idPlayer*	player;
+			idVec3		color;
+			float		alpha, fadeTime;
+			color[0] = msg.ReadFloat();
+			color[1] = msg.ReadFloat();
+			color[2] = msg.ReadFloat();
+			alpha = msg.ReadFloat();
+			fadeTime = msg.ReadFloat();
+
+			player = GetLocalPlayer();
+			if (player) {
+				fadeColor.Set(color[0], color[1], color[2], alpha);
+				player->playerView.Fade(fadeColor, SEC2MS(fadeTime));
+			}
+
+			common->Printf("[COOP] Receive fade...\n");
+			break;
+		}
+		case GAME_RELIABLE_MESSAGE_REMOVED_ENTITIES: {
+			common->Printf("[COOP] Syncing map entities with server\n");
+			ReadRemovedEntitiesFromEvent(msg);
+			break;
+		}
+		case GAME_RELIABLE_MESSAGE_SDK_CHECK: {
+			char serverSDK[128];
+			msg.ReadString(serverSDK, sizeof(serverSDK));
+
+			if (idStr::Icmp(serverSDK, g_mod_version.GetString())) { //invalid SDK VERSIONS
+				Error("Server is using a different mod.\nClient mod: %s - Server mod: %s\n", g_mod_version.GetString(), serverSDK);
+			}
 			break;
 		}
 		default: {
@@ -1474,8 +1797,12 @@ gameReturn_t idGameLocal::ClientPrediction( int clientNum, const usercmd_t *clie
 	gameReturn_t ret;
 
 	ret.sessionCommand[ 0 ] = '\0';
-
-	player = static_cast<idPlayer *>( entities[clientNum] );
+	if (mpGame.IsGametypeCoopBased()) {
+		player = static_cast<idPlayer *>( coopentities[clientNum] );
+	} else {
+		player = static_cast<idPlayer *>( entities[clientNum] );
+	}
+	
 	if ( !player ) {
 		return ret;
 	}
@@ -1498,6 +1825,8 @@ gameReturn_t idGameLocal::ClientPrediction( int clientNum, const usercmd_t *clie
 	if ( time > realClientTime ) {
 		realClientTime = time;
 		isNewFrame = true;
+		previousClientsideTime = clientsideTime;
+		clientsideTime += msec; //added for clientside movement code and events
 	} else {
 		isNewFrame = false;
 	}
@@ -1506,10 +1835,44 @@ gameReturn_t idGameLocal::ClientPrediction( int clientNum, const usercmd_t *clie
 	memcpy( usercmds, clientCmds, numClients * sizeof( usercmds[ 0 ] ) );
 
 	// run prediction on all entities from the last snapshot
-	for( ent = snapshotEntities.Next(); ent != NULL; ent = ent->snapshotNode.Next() ) {
-		ent->thinkFlags |= TH_PHYSICS;
-		ent->ClientPredictionThink();
+	if (!mpGame.IsGametypeCoopBased()) { //non-coop original netcode
+		if (isNewFrame) {
+			for( ent = clientsideEntities.Next(); ent != NULL; ent = ent->clientsideNode.Next() ) {
+				ent->thinkFlags |= TH_PHYSICS;
+				ent->ClientPredictionThink();
+			}
+		}
+		for( ent = snapshotEntities.Next(); ent != NULL; ent = ent->snapshotNode.Next() ) {
+			ent->thinkFlags |= TH_PHYSICS;
+			ent->ClientPredictionThink();
+		}
+	} else { //COOP netcode
+
+	if (isNewFrame) {
+		RunClientSideFrame(player, clientCmds);
+	} else { //old netcode entities (mover entities mostly)
+		for( ent = snapshotEntities.Next(); ent != NULL; ent = ent->snapshotNode.Next() ) {
+			if ((ent->entityCoopNumber == player->entityCoopNumber) || (!ent->IsBoundToMover() && !ent->MasterUseOldNetcode())) { //maybe the entity doesn't use oldnetcode but the masters does so do this shit then
+				continue;
+			}
+
+			ent->thinkFlags |= TH_PHYSICS;
+			ent->ClientPredictionThink();
+		}
+		for( ent = activeEntities.Next(); ent != NULL; ent = ent->activeNode.Next() ) {
+			if (isSnapshotEntity(ent) || (ent->entityCoopNumber ==  player->entityCoopNumber) || (!ent->IsBoundToMover() && !ent->MasterUseOldNetcode())) {
+				continue;
+			}
+
+			ent->thinkFlags |= TH_PHYSICS;
+			ent->ClientPredictionThink();
+		}
 	}
+		//Predict only local player multiple times per frame if necessary
+		player->thinkFlags  |= TH_PHYSICS;
+		player->ClientPredictionThink();
+	}
+
 
 	// service any pending events
 	idEvent::ServiceEvents();
@@ -1523,6 +1886,8 @@ gameReturn_t idGameLocal::ClientPrediction( int clientNum, const usercmd_t *clie
 	if ( sessionCommand.Length() ) {
 		idStr::Copynz( ret.sessionCommand, sessionCommand, sizeof( ret.sessionCommand ) );
 	}
+	// Each coop client mixes its own local soundtrack from the replicated encounter state.
+	if ( lastPredictFrame && mpGame.IsGametypeCoopBased() ) CampaignMusic::Update(player);
 	return ret;
 }
 
@@ -1613,6 +1978,7 @@ bool idGameLocal::DownloadRequest( const char *IP, const char *guid, const char 
 	idStr::Copynz( urls, reply, MAX_STRING_CHARS );
 	return true;
 }
+
 
 /*
 ===============
@@ -1755,4 +2121,1024 @@ void idEventQueue::Enqueue( entityNetEvent_t *event, outOfOrderBehaviour_t behav
 		start = event;
 	}
 	end = event;
+}
+
+
+/*
+==========================
+SPECIFIC COOP METHODS
+==========================
+*/
+
+/*
+================
+idGameLocal::RunClientSideFrame
+All specific COOP player clientside logic happens here
+================
+*/
+void	idGameLocal::RunClientSideFrame(idPlayer	*clientPlayer, const usercmd_t *clientCmds )
+{
+	idEntity *ent;
+	int			num;
+	clientEventsCount=0; //COOP DEBUG ONLY
+
+	SetupPlayerPVS();
+
+	for( ent = snapshotEntities.Next(); ent != NULL; ent = ent->snapshotNode.Next() ) {
+		if (ent->entityCoopNumber == clientPlayer->entityCoopNumber) {
+			continue;
+		}
+		ent->clientSideEntity = false; //this entity is not clientside
+		ent->thinkFlags |= TH_PHYSICS;
+		if (ent->allowClientsideThink) {
+			ent->clientSideEntity = true; //HACK!
+			ent->Think();
+			ent->clientSideEntity = false; //HACK!
+		}
+		else {
+			ent->ClientPredictionThink();
+		}
+	}
+
+	SortActiveEntityList();
+
+	//Non-sync clientside think
+	for( ent = activeEntities.Next(); ent != NULL; ent = ent->activeNode.Next() ) {
+		if (isSnapshotEntity(ent)) {
+			continue;
+		}
+		if (ent->entityCoopNumber == clientPlayer->entityCoopNumber) {
+			//common->Printf("Ignoring player clientside\n");
+			continue;
+		}
+
+		if (ent->forceNetworkSync && (ent->snapshotMissingCount[gameLocal.localClientNum] >= MAX_MISSING_SNAPSHOTS)) {
+			ent->snapshotMissingCount[gameLocal.localClientNum] = MAX_MISSING_SNAPSHOTS;
+			continue; //don't touch these entities here
+		}
+
+		if (!ent->fl.coopNetworkSync) {
+			ent->clientSideEntity = true; //this entity is now clientside
+		}
+		ent->thinkFlags |= TH_PHYSICS;
+		if (ent->allowClientsideThink && !ent->fl.coopNetworkSync) {
+			ent->Think(); //this is maybe a mistake, but who knows
+		} else {
+			ent->ClientPredictionThink();
+		}
+		
+	}
+
+	// remove any entities that have stopped thinking
+	if ( numEntitiesToDeactivate ) {
+		idEntity *next_ent;
+		int c = 0;
+		for( ent = activeEntities.Next(); ent != NULL; ent = next_ent ) {
+			next_ent = ent->activeNode.Next();
+			if ( !ent->thinkFlags ) {
+				ent->activeNode.Remove();
+				c++;
+			}
+		}
+		//assert( numEntitiesToDeactivate == c );
+		numEntitiesToDeactivate = 0;
+	}
+
+	FreePlayerPVS();
+
+	//COOP DEBUG
+	if (clientEventsCount > 10) {
+		common->Printf("Client sending events: %d\n", serverEventsCount);
+	}
+	//END COOP DEBU
+}
+
+
+/*
+=============
+idGameLocal::isSnapshotEntity
+=============
+*/
+
+bool idGameLocal::isSnapshotEntity(idEntity* ent){
+	return ent->snapshotNode.InList();
+}
+
+idEntity* idGameLocal::getEntityBySpawnId(int spawnId){
+	idEntity *ent;
+
+	for( ent = spawnedEntities.Next(); ent != NULL; ent = ent->spawnNode.Next() ) {
+		if (this->GetSpawnId(ent) == spawnId) {
+			return ent;
+		}
+	}
+
+	return NULL;
+}
+
+
+/*
+================
+idGameLocal::ClientReadSnapshotCoop
+================
+*/
+void idGameLocal::ClientReadSnapshotCoop( int clientNum, int sequence, const int gameFrame, const int gameTime, const int dupeUsercmds, const int aheadOfServer, const idBitMsg &msg ) {
+	int				i, typeNum, entityDefNumber, numBitsRead;
+	idTypeInfo		*typeInfo;
+	idEntity		*ent;
+	idPlayer		*player, *spectated;
+	pvsHandle_t		pvsHandle;
+	idDict			args;
+	const char		*classname;
+	idBitMsgDelta	deltaMsg;
+	snapshot_t		*snapshot;
+	entityState_t	*base, *newBase;
+	int				spawnId, coopId;
+	int				numSourceAreas, sourceAreas[ idEntity::MAX_PVS_AREAS ];
+	idWeapon		*weap;
+
+	if ( net_clientLagOMeter.GetBool() && renderSystem ) {
+		UpdateLagometer( aheadOfServer, dupeUsercmds );
+		if ( !renderSystem->UploadImage( LAGO_IMAGE, (byte *)lagometer, LAGO_IMG_WIDTH, LAGO_IMG_HEIGHT ) ) {
+			common->Printf( "lagometer: UploadImage failed. turning off net_clientLagOMeter\n" );
+			net_clientLagOMeter.SetBool( false );
+		}
+	}
+
+	InitLocalClient( clientNum );
+
+	// clear any debug lines from a previous frame
+	gameRenderWorld->DebugClearLines( time );
+
+	// clear any debug polygons from a previous frame
+	gameRenderWorld->DebugClearPolygons( time );
+
+	// update the game time
+	framenum = gameFrame;
+	time = gameTime;
+	previousTime = time - msec;
+	//clientsideTime += msec;
+
+	// so that StartSound/StopSound doesn't risk skipping
+	isNewFrame = true;
+
+	// clear the snapshot entity list
+	snapshotEntities.Clear();
+
+	// allocate new snapshot
+	snapshot = snapshotAllocator.Alloc();
+	snapshot->sequence = sequence;
+	snapshot->firstEntityState = NULL;
+	snapshot->next = clientSnapshots[clientNum];
+	clientSnapshots[clientNum] = snapshot;
+
+#if ASYNC_WRITE_TAGS
+	idRandom tagRandom;
+	tagRandom.SetSeed( msg.ReadInt() );
+#endif
+
+	// read all entities from the snapshot
+	for ( i = msg.ReadBits( GENTITYNUM_BITS ); i != ENTITYNUM_NONE; i = msg.ReadBits( GENTITYNUM_BITS ) ) {
+
+		base = clientEntityStates[clientNum][i]; //
+		if ( base ) {
+			base->state.BeginReading();
+		}
+		newBase = entityStateAllocator.Alloc();
+		newBase->entityNumber = i; //test
+		newBase->entityCoopNumber = i;
+		
+		newBase->next = snapshot->firstEntityState;
+		snapshot->firstEntityState = newBase;
+		newBase->state.Init( newBase->stateBuf, sizeof( newBase->stateBuf ) );
+		newBase->state.BeginWriting();
+
+		numBitsRead = msg.GetNumBitsRead();
+
+		deltaMsg.Init( base ? &base->state : NULL, &newBase->state, &msg );
+
+		coopId = deltaMsg.ReadBits( 32 - GENTITYNUM_BITS ); //test new netsync for coop
+		
+		typeNum = deltaMsg.ReadBits( idClass::GetTypeNumBits() );
+		entityDefNumber = ClientRemapDecl( DECL_ENTITYDEF, deltaMsg.ReadBits( entityDefBits ) );
+
+		typeInfo = idClass::GetType( typeNum );
+		if ( !typeInfo ) {
+			Error( "Unknown type number %d for entity %d with class number %d", typeNum, i, entityDefNumber );
+		}
+
+		ent = coopentities[i];
+		
+		
+		// if there is no entity or an entity of the wrong type
+		if ( !ent || ent->GetType()->typeNum != typeNum || ent->entityDefNumber != entityDefNumber || coopId != coopIds[ i ]) {
+
+			if ( i < MAX_CLIENTS && ent ) {
+				// SPAWN_PLAYER should be taking care of spawning the entity with the right spawnId
+				common->Warning( "ClientReadSnapshot: recycling client entity %d\n", i );
+			}
+
+			delete ent;
+
+			coopCount = coopId;
+
+			args.Clear();
+			args.SetInt( "coop_entnum", i );
+			args.Set( "name", va( "entity%d", i ) );
+
+			if ( entityDefNumber >= 0 ) {
+				if ( entityDefNumber >= declManager->GetNumDecls( DECL_ENTITYDEF ) ) {
+					Error( "server has %d entityDefs instead of %d", entityDefNumber, declManager->GetNumDecls( DECL_ENTITYDEF ) );
+				}
+				classname = declManager->DeclByIndex( DECL_ENTITYDEF, entityDefNumber, false )->GetName();
+				args.Set( "classname", classname );
+				if ( !SpawnEntityDef( args, &ent, true, true ) || !coopentities[i] || coopentities[i]->GetType()->typeNum != typeNum ) {
+					Error( "Failed to spawn entity with classname '%s' of type '%s'", classname, typeInfo->classname );
+				}
+			} else {
+				ent = SpawnEntityType( *typeInfo, &args, true );
+				if ( !coopentities[i] || coopentities[i]->GetType()->typeNum != typeNum ) {
+					Error( "Failed to spawn entity of type '%s'", typeInfo->classname );
+				}
+			}
+			
+			if ( i < MAX_CLIENTS && i >= numClients ) {
+				numClients = i + 1;
+			}
+
+			ent->spawnedByServer = true; //Added  by Stradex for Coop
+		}
+
+		ent->snapshotMissingCount[clientNum] = 0;  //Added  by Stradex for Coop
+
+		// add the entity to the snapshot list
+		ent->snapshotNode.AddToEnd( snapshotEntities );
+		ent->snapshotSequence = sequence;
+
+		// read the class specific data from the snapshot
+		ent->ReadFromSnapshot( deltaMsg );
+
+		ent->snapshotBits = msg.GetNumBitsRead() - numBitsRead;
+
+#if ASYNC_WRITE_TAGS
+		if ( msg.ReadInt() != tagRandom.RandomInt() ) {
+			cmdSystem->BufferCommandText( CMD_EXEC_NOW, "writeGameState" );
+			if ( entityDefNumber >= 0 && entityDefNumber < declManager->GetNumDecls( DECL_ENTITYDEF ) ) {
+				classname = declManager->DeclByIndex( DECL_ENTITYDEF, entityDefNumber, false )->GetName();
+				Error( "write to and read from snapshot out of sync for classname '%s' of type '%s'", classname, typeInfo->classname );
+			} else {
+				Error( "write to and read from snapshot out of sync for type '%s'", typeInfo->classname );
+			}
+		}
+#endif
+	}
+
+	player = static_cast<idPlayer *>( coopentities[clientNum] );
+	
+	if ( !player ) {
+		return;
+	}
+
+	// if prediction is off, enable local client smoothing
+	player->SetSelfSmooth( dupeUsercmds > 2 );
+
+	if ( player->spectating && player->spectator != clientNum && entities[ player->spectator ] ) {
+		spectated = static_cast< idPlayer * >( entities[ player->spectator ] );
+	} else {
+		spectated = player;
+	}
+
+
+	// get PVS for this player
+	// don't use PVSAreas for networking - PVSAreas depends on animations (and md5 bounds), which are not synchronized
+	numSourceAreas = gameRenderWorld->BoundsInAreas( spectated->GetPlayerPhysics()->GetAbsBounds(), sourceAreas, idEntity::MAX_PVS_AREAS );
+	pvsHandle = gameLocal.pvs.SetupCurrentPVS( sourceAreas, numSourceAreas, PVS_NORMAL );
+
+	// read the PVS from the snapshot
+#if ASYNC_WRITE_PVS
+	int serverPVS[idEntity::MAX_PVS_AREAS];
+	i = numSourceAreas;
+	while ( i < idEntity::MAX_PVS_AREAS ) {
+		sourceAreas[ i++ ] = 0;
+	}
+	for ( i = 0; i < idEntity::MAX_PVS_AREAS; i++ ) {
+		serverPVS[ i ] = msg.ReadInt();
+	}
+	if ( memcmp( sourceAreas, serverPVS, idEntity::MAX_PVS_AREAS * sizeof( int ) ) ) {
+		common->Warning( "client PVS areas != server PVS areas, sequence 0x%x", sequence );
+		for ( i = 0; i < idEntity::MAX_PVS_AREAS; i++ ) {
+			common->DPrintf( "%3d ", sourceAreas[ i ] );
+		}
+		common->DPrintf( "\n" );
+		for ( i = 0; i < idEntity::MAX_PVS_AREAS; i++ ) {
+			common->DPrintf( "%3d ", serverPVS[ i ] );
+		}
+		common->DPrintf( "\n" );
+	}
+	gameLocal.pvs.ReadPVS( pvsHandle, msg );
+#endif
+	for ( i = 0; i < ENTITY_PVS_SIZE; i++ ) {
+		snapshot->pvs[i] = msg.ReadDeltaInt( clientPVS[clientNum][i] );
+	}
+
+	// add entities in the PVS that haven't changed since the last applied snapshot
+	//for( ent = spawnedEntities.Next(); ent != NULL; ent = ent->spawnNode.Next() ) {
+	for( ent = coopSyncEntities.Next(); ent != NULL; ent = ent->coopNode.Next() ) { //test for coop
+
+		if (ent->clientsideNode.InList()) { //Stradex: ignore clientside only entities to avoid weird shit
+			continue;
+		}
+
+		// if the entity is already in the snapshot
+		if (!ent->forceNetworkSync) { //avoid crash related to idEntity::FindTargets coop entities
+			continue; //is this really necessary for coop?
+		}
+		if ( ent->snapshotSequence == sequence ) {
+			continue;
+		}
+		if (!ent->fl.coopNetworkSync) {
+			continue; //ignore client-side entities in coop (IMPORTANT TO AVOID CRASHES IN COOP)
+		}
+
+		// if the entity is not in the snapshot PVS
+		//is this really necessary?
+		
+		if ( !( snapshot->pvs[ent->entityNumber >> 5] & ( 1 << ( ent->entityNumber & 31 ) ) ) ) {
+			if ( ent->PhysicsTeamInPVS( pvsHandle ) ) { //causing a fatal crash in COOP
+				if ( ent->entityNumber >= MAX_CLIENTS && ent->entityNumber < mapSpawnCount ) {
+					// server says it's not in PVS, client says it's in PVS
+					// if that happens on map entities, most likely something is wrong
+					// I can see that moving pieces along several PVS could be a legit situation though
+					// this is a band aid, which means something is not done right elsewhere
+					common->DWarning( "client thinks map entity 0x%x (%s) is stale, sequence 0x%x", ent->entityNumber, ent->name.c_str(), sequence );
+					if (clientEntityStates[clientNum][ent->entityNumber]) {
+						ent->Hide();
+					}
+				} else {
+					ent->FreeModelDef();
+					ent->UpdateVisuals();
+					ent->GetPhysics()->UnlinkClip();
+				}
+			}
+			continue;
+		}
+		
+
+		// add the entity to the snapshot list
+		ent->snapshotNode.AddToEnd( snapshotEntities );
+		ent->snapshotSequence = sequence;
+		ent->snapshotBits = 0;
+
+		base = clientEntityStates[clientNum][ent->entityCoopNumber]; //added to test new netcode sync for coop
+		
+		if ( !base ) {
+			// entity has probably fl.networkSync set to false
+			continue;
+		}
+
+		base->state.BeginReading();
+
+		deltaMsg.Init( &base->state, NULL, (const idBitMsg *)NULL );
+
+		if (mpGame.IsGametypeCoopBased()) {
+			coopId = deltaMsg.ReadBits( 32 - GENTITYNUM_BITS ); //new netcode sync for coop
+		} else {
+			spawnId = deltaMsg.ReadBits( 32 - GENTITYNUM_BITS );
+		}
+		
+		typeNum = deltaMsg.ReadBits( idClass::GetTypeNumBits() );
+		entityDefNumber = deltaMsg.ReadBits( entityDefBits );
+
+		typeInfo = idClass::GetType( typeNum );
+
+		// if the entity is not the right type
+		if ( !typeInfo || ent->GetType()->typeNum != typeNum || ent->entityDefNumber != entityDefNumber ) {
+			// should never happen - it does though. with != entityDefNumber only?
+			common->DWarning( "entity '%s' is not the right type %p 0x%d 0x%x 0x%x 0x%x", ent->GetName(), typeInfo, ent->GetType()->typeNum, typeNum, ent->entityDefNumber, entityDefNumber );
+			continue;
+		}
+
+		// read the class specific data from the base state
+		ent->ReadFromSnapshot( deltaMsg );
+	}
+
+	// free the PVS
+	pvs.FreeCurrentPVS( pvsHandle );
+
+	//Read the cinematic data from snapshot coop
+	bool serverIsInCinematic = (msg.ReadBits(1) == 1); //not used yet
+	bool serverWorldNoWeapons = (msg.ReadBits(1) == 1);
+	gameLocal.world->spawnArgs.SetBool("no_Weapons", serverWorldNoWeapons);
+	int serverCameraEntityNumber = msg.ReadShort();
+	int currentCameraEntityNumber = -1;
+	if (gameLocal.GetCamera()) {
+		currentCameraEntityNumber = GetCamera()->entityNumber;
+	}
+	if (currentCameraEntityNumber != serverCameraEntityNumber) {
+		if (serverCameraEntityNumber >= MAX_CLIENTS && gameLocal.entities[serverCameraEntityNumber]->IsType(idCamera::Type)) {
+			SetClientCamera(static_cast<idCamera*>(gameLocal.entities[serverCameraEntityNumber]));
+		}
+		else {
+			SetClientCamera(NULL);
+		}
+	}
+
+	// read the game and player state from the snapshot
+	base = clientEntityStates[clientNum][ENTITYNUM_NONE];	// ENTITYNUM_NONE is used for the game and player state
+	if ( base ) {
+		base->state.BeginReading();
+	}
+	newBase = entityStateAllocator.Alloc();
+	newBase->entityNumber = ENTITYNUM_NONE;
+	newBase->entityCoopNumber = ENTITYNUM_NONE; //added for coop
+	newBase->next = snapshot->firstEntityState;
+	snapshot->firstEntityState = newBase;
+	newBase->state.Init( newBase->stateBuf, sizeof( newBase->stateBuf ) );
+	newBase->state.BeginWriting();
+	deltaMsg.Init( base ? &base->state : NULL, &newBase->state, &msg );
+
+	if ( player->spectating && player->spectator != player->entityNumber && gameLocal.entities[ player->spectator ] && gameLocal.entities[ player->spectator ]->IsType( idPlayer::Type ) ) {
+		static_cast< idPlayer * >( gameLocal.entities[ player->spectator ] )->ReadPlayerStateFromSnapshot( deltaMsg );
+		weap = static_cast< idPlayer * >( gameLocal.entities[ player->spectator ] )->weapon.GetEntity();
+		if ( weap && ( weap->GetRenderEntity()->bounds[0] == weap->GetRenderEntity()->bounds[1] ) ) {
+			// update the weapon's viewmodel bounds so that the model doesn't flicker in the spectator's view
+			weap->GetAnimator()->GetBounds( gameLocal.time, weap->GetRenderEntity()->bounds );
+			weap->UpdateVisuals();
+		}
+	} else {
+		player->ReadPlayerStateFromSnapshot( deltaMsg );
+	}
+	ReadGameStateFromSnapshot( deltaMsg );
+
+	// visualize the snapshot
+	ClientShowSnapshot( clientNum );
+
+	// process entity events
+	ClientProcessEntityNetworkEventQueue();
+
+	//extra by stradex for coop optimization
+	for( ent = coopSyncEntities.Next(); ent != NULL; ent = ent->coopNode.Next() ) { //test for coop
+		if (!ent->snapshotNode.InList()) {
+			ent->snapshotMissingCount[clientNum]++; //you're not part of the snapshot so let the magic begin
+		}
+	}
+}
+
+// swap elements in array
+void idGameLocal::snapshotsort_swap(idEntity* entities[], int lhs, int rhs) {
+	idEntity* tmp;
+	tmp = entities[lhs];
+	entities[lhs] = entities[rhs];
+	entities[rhs] = tmp;
+	tmp = NULL;
+};
+
+// entities in snapshot queue <-- lower snapshot priority <-- first time in PVS <-- everything else
+bool idGameLocal::snapshotsort_notInOrder(const snapshotsort_context_s &context, idEntity* lhs, idEntity* rhs) {
+
+	//1 - inRemoteCameraPVS: optimization for idSecurityCamera
+	if (!lhs->inRemoteCameraPVS[context.clientNum] && rhs->inRemoteCameraPVS[context.clientNum]) {
+		return true;
+	}
+	else if (lhs->inRemoteCameraPVS[context.clientNum] && !rhs->inRemoteCameraPVS[context.clientNum]) {
+		return false;
+	}
+
+	// 2 - elements in snapshot queue should be left
+	if (lhs->inSnapshotQueue[context.clientNum] < rhs->inSnapshotQueue[context.clientNum]) {
+		return true;
+	} else if (lhs->inSnapshotQueue[context.clientNum] > rhs->inSnapshotQueue[context.clientNum]) {
+		return false;
+	}
+
+	// either both are in snapshot queue or both are not in snapshot queue
+	// 3 - lower priority should be left
+	if (lhs->snapshotPriority > rhs->snapshotPriority) {
+		return true;
+	} else if (lhs->snapshotPriority < rhs->snapshotPriority) {
+		return false;
+	}
+
+	// both are same priority
+	// 4 - first time in PVS should be left
+	if (!lhs->firstTimeInClientPVS[context.clientNum] && rhs->firstTimeInClientPVS[context.clientNum]) {
+		return true;
+	}
+
+	// either left or both are in client PVS for first time
+	return false;
+}
+
+// partition for quicksort with median-of-three pivot selection
+int idGameLocal::snapshotsort_partition(const snapshotsort_context_s &context, idEntity* entities[], int low, int high) {
+	int mid = idMath::Rint((low + high) / 2);
+	if (snapshotsort_notInOrder(context, entities[low], entities[mid])) {
+		snapshotsort_swap(entities, low, mid);
+	}
+	if (snapshotsort_notInOrder(context, entities[low], entities[high])) {
+		snapshotsort_swap(entities, low, high);
+	}
+	if (snapshotsort_notInOrder(context, entities[high], entities[mid])) {
+		snapshotsort_swap(entities, high, mid);
+	}
+	idEntity* pivot = entities[high];
+	int i = low;
+	for (int j = low; j < high; j++) {
+		if (snapshotsort_notInOrder(context, pivot, entities[j])) {
+			snapshotsort_swap(entities, i, j);
+			i++;
+		}
+	}
+	snapshotsort_swap(entities, i, high);
+	return i;
+};
+
+// recursive quicksort
+void idGameLocal::snapshotsort(const snapshotsort_context_s &context, idEntity* entities[], int low, int high) {
+	if (low < high) {
+		int p = snapshotsort_partition(context, entities, low, high);
+		snapshotsort(context, entities, low, p - 1);
+		snapshotsort(context, entities, p + 1, high);
+	}
+};
+
+/*
+================
+idGameLocal::ServerWriteSnapshotCoop
+
+  Write a snapshot of the current game state for the given client.
+================
+*/
+void idGameLocal::ServerWriteSnapshotCoop(int clientNum, int sequence, idBitMsg& msg, byte* clientInPVS, int numPVSClients) {
+	int i, j, msgSize, msgWriteBit;
+	idPlayer* player, * spectated = NULL;
+	idEntity* ent;
+	idCamera* serverGameCamera = GetCamera();
+	pvsHandle_t pvsHandle;
+	pvsHandle_t remoteCameraPvsHandle[idEntity::MAX_PVS_AREAS]; //for idSecurityCamera
+	idBitMsgDelta deltaMsg;
+	snapshot_t* snapshot;
+	entityState_t* base, * newBase;
+	int numSourceAreas, sourceAreas[idEntity::MAX_PVS_AREAS];
+	int remoteCameraPVSCount = 0;
+
+	//Used by stradex for netcode optimization
+	int serverSendEntitiesCount = 0;
+	int serverEntitiesLimit = net_serverSnapshotLimit.GetInteger();
+
+	player = static_cast<idPlayer*>(coopentities[clientNum]);
+
+	if (!player) {
+		return;
+	}
+
+	if (player->spectating && player->spectator != clientNum && entities[player->spectator]) {
+		spectated = static_cast<idPlayer*>(entities[player->spectator]);
+	}
+	else {
+		spectated = player;
+	}
+
+	// free too old snapshots
+	FreeSnapshotsOlderThanSequence(clientNum, sequence - 64);
+
+	// allocate new snapshot
+	snapshot = snapshotAllocator.Alloc();
+	snapshot->sequence = sequence;
+	snapshot->firstEntityState = NULL;
+	snapshot->next = clientSnapshots[clientNum];
+	clientSnapshots[clientNum] = snapshot;
+	memset(snapshot->pvs, 0, sizeof(snapshot->pvs));
+
+  // get PVS for this player
+  // don't use PVSAreas for networking - PVSAreas depends on animations (and md5 bounds), which are not synchronized
+	if (gameLocal.inCinematic && gameLocal.GetCamera()) {
+		numSourceAreas = gameRenderWorld->BoundsInAreas(gameLocal.GetCamera()->GetPhysics()->GetAbsBounds(), sourceAreas, idEntity::MAX_PVS_AREAS);
+	}
+	else {
+		numSourceAreas = gameRenderWorld->BoundsInAreas(spectated->GetPlayerPhysics()->GetAbsBounds(), sourceAreas, idEntity::MAX_PVS_AREAS);
+	}
+
+	pvsHandle = gameLocal.pvs.SetupCurrentPVS(sourceAreas, numSourceAreas, PVS_NORMAL);
+
+	// Prepare remoteCameraPvsHandle to send snapshots about entities in securities cameras
+	for (i = 0; i < MAX_GENTITIES; i++) {
+		ent = entities[i];
+		if (ent && ent->cameraTarget && ent->PhysicsTeamInPVS(pvsHandle)) {
+			//remoteCameraPvsHandle
+			for (j = 0; j < 4; j++) { //is this necessary?
+				sourceAreas[j] = 0;
+			}
+			numSourceAreas = gameRenderWorld->BoundsInAreas(ent->cameraTarget->GetPhysics()->GetAbsBounds(), sourceAreas, idEntity::MAX_PVS_AREAS);
+			remoteCameraPvsHandle[remoteCameraPVSCount] = gameLocal.pvs.SetupCurrentPVS(sourceAreas, numSourceAreas, PVS_NORMAL);
+			remoteCameraPVSCount++;
+
+			if (remoteCameraPVSCount >= idEntity::MAX_PVS_AREAS) {
+				break;
+			}
+		}
+	}
+
+#if ASYNC_WRITE_TAGS
+	idRandom tagRandom;
+	tagRandom.SetSeed( random.RandomInt() );
+	msg.WriteInt( tagRandom.GetSeed() );
+#endif
+
+
+	//Added by Stradex for netcode optimization (SORT LIST)
+
+	//Clear the list first
+	for (j=0; j < MAX_GENTITIES; j++) {
+		sortsnapshotentities[j] = NULL;
+	}
+
+	int sortSnapCount=1;
+	sortsnapshotentities[0] = coopentities[ clientNum ]; //ensure to always send info about our own player
+
+	//Filtering the snapshots that are going to be processed
+	for( ent = coopSyncEntities.Next(); ent != NULL; ent = ent->coopNode.Next() ) {
+		ent->readByServer = false;
+
+		if ((ent->entityCoopNumber == clientNum) || ent->clientsideNode.InList() || !ent->fl.coopNetworkSync) { //Stradex: ignore clientside only entities to avoid weird shit
+			continue;
+		}
+
+		if (ent->IsType(idProjectile::Type) && static_cast<idProjectile*>(ent)->selfClientside) { //clientside self projectiles
+			idEntity* tmpOwner = static_cast<idProjectile*>(ent)->GetOwner();
+			if (tmpOwner && tmpOwner->entityNumber == clientNum) { //projectiles created by current player
+				continue;
+			}
+		}
+
+		if (gameLocal.inCinematic && ent->forceNetworkSync && ent->IsType(idAI::Type) && ent->IsActive()) {
+			//dirty hack for cinematic and worldSpawn
+			sortsnapshotentities[sortSnapCount++] = ent;
+			continue;
+		}
+
+		if ( !ent->PhysicsTeamInPVS( pvsHandle ) ) {
+			if (!ent->forceSnapshotUpdateOrigin && ent->PhysicsTeamInPVS_snapshot( pvsHandle, clientNum )) {
+				//ent->ClearPVSAreas_snapshot(clientNum);
+				//ent->lastSnapshotOrigin[clientNum] = ent->GetRenderEntity()->origin;
+				ent->inSnapshotQueue[clientNum]++; //hack?
+				ent->forceSnapshotUpdateOrigin = true;
+				ent->inRemoteCameraPVS[clientNum] = false; // hack?
+			} else {
+				bool isInRemoteCameraPVS = false;
+				for (i = 0; i < remoteCameraPVSCount; i++) {
+					if (ent->PhysicsTeamInPVS(remoteCameraPvsHandle[i])) {
+						ent->inRemoteCameraPVS[clientNum] = true; //Ensure that this entity is low priority in case of snapshotoverflow
+						isInRemoteCameraPVS = true;
+						break;
+					}
+				}
+				if (!isInRemoteCameraPVS) {
+					continue;
+				}
+			}
+		} else {
+			ent->inRemoteCameraPVS[clientNum] = false;
+		}
+
+		if (ent->firstTimeInClientPVS[clientNum] && !ent->forceSnapshotUpdateOrigin) {
+			ent->forceSnapshotUpdateOrigin = true;
+		}
+
+		if (!ent->IsActive() && !ent->IsMasterActive() && !ent->firstTimeInClientPVS[clientNum] && !ent->forceNetworkSync && !ent->inSnapshotQueue[clientNum] && !ent->MasterUseOldNetcode()) { //ignore inactive entities that the player already saw before
+			continue;
+		}
+		if (ent->IsHidden() && !ent->firstTimeInClientPVS[clientNum] && !ent->inSnapshotQueue[clientNum] && !gameLocal.inCinematic ) { //this shit is really important to improve server netcode
+			continue;
+		}
+		//Since sorting it's a pretty expensive stuff, let's try to have this list the less filled with entities possible
+		sortsnapshotentities[sortSnapCount++] = ent;
+	}
+
+	snapshotsort_context_s context; // this is to keep sorting signatures clean if isInOrder requires more game state information
+	context.clientNum = clientNum;
+	snapshotsort(context, sortsnapshotentities, 1, sortSnapCount - 1);
+
+	// create the snapshot
+	for (j=0, ent = sortsnapshotentities[j]; ent != NULL; ent = sortsnapshotentities[++j]) {
+		
+		snapshot->pvs[ ent->entityNumber >> 5 ] |= 1 << ( ent->entityNumber & 31 ); //COOP add entities to the snapshot pvs only to netsync entities STRADEX
+		
+		// save the write state to which we can revert when the entity didn't change at all
+		msg.SaveWriteState( msgSize, msgWriteBit );
+	
+		msg.WriteBits( ent->entityCoopNumber, GENTITYNUM_BITS ); //test new netcode coop sync
+
+
+		base = clientEntityStates[clientNum][ent->entityCoopNumber];
+	
+		if ( base ) {
+			base->state.BeginReading();
+		}
+		newBase = entityStateAllocator.Alloc();
+		newBase->entityCoopNumber = ent->entityCoopNumber;
+
+		newBase->state.Init( newBase->stateBuf, sizeof( newBase->stateBuf ) );
+		newBase->state.BeginWriting();
+
+		deltaMsg.Init( base ? &base->state : NULL, &newBase->state, &msg );
+		deltaMsg.WriteBits( coopIds[ ent->entityCoopNumber ], 32 - GENTITYNUM_BITS ); //testing netsync coop
+		
+		deltaMsg.WriteBits( ent->GetType()->typeNum, idClass::GetTypeNumBits() );
+		deltaMsg.WriteBits( ServerRemapDecl( -1, DECL_ENTITYDEF, ent->entityDefNumber ), entityDefBits );
+
+		// write the class specific data to the snapshot
+		ent->WriteToSnapshot( deltaMsg );
+
+		if ( !deltaMsg.HasChanged() && !ent->inSnapshotQueue[clientNum] ) { //if inSnapshotQueue, send data anyways
+			msg.RestoreWriteState( msgSize, msgWriteBit );
+			entityStateAllocator.Free( newBase );
+		} else if (serverSendEntitiesCount >= serverEntitiesLimit) {
+			msg.RestoreWriteState( msgSize, msgWriteBit );
+			entityStateAllocator.Free( newBase );
+			if (ent->forceSnapshotUpdateOrigin) { //Stradex: little hack
+				ent->firstTimeInClientPVS[clientNum] = true; 
+			}
+			ent->inSnapshotQueue[clientNum]++;
+		} else {
+			newBase->next = snapshot->firstEntityState;
+			snapshot->firstEntityState = newBase;
+
+			//Coop specific stuff
+			ent->inSnapshotQueue[clientNum] = 0;
+			serverSendEntitiesCount++;
+			ent->firstTimeInClientPVS[clientNum] = false; //Let the server know that this client already saw this entity for atleast one time
+			ent->forceSnapshotUpdateOrigin = false;
+			ent->ClearPVSAreas_snapshot(clientNum);
+			ent->lastSnapshotOrigin[clientNum] = ent->GetRenderEntity()->origin;
+#if ASYNC_WRITE_TAGS
+			msg.WriteInt( tagRandom.RandomInt() );
+#endif
+		}
+	}
+
+	msg.WriteBits( ENTITYNUM_NONE, GENTITYNUM_BITS );
+
+	// write the PVS to the snapshot
+#if ASYNC_WRITE_PVS
+	for ( i = 0; i < idEntity::MAX_PVS_AREAS; i++ ) {
+		if ( i < numSourceAreas ) {
+			msg.WriteInt( sourceAreas[ i ] );
+		} else {
+			msg.WriteInt( 0 );
+		}
+	}
+	gameLocal.pvs.WritePVS( pvsHandle, msg );
+#endif
+	for ( i = 0; i < ENTITY_PVS_SIZE; i++ ) {
+		msg.WriteDeltaInt( clientPVS[clientNum][i], snapshot->pvs[i] );
+	}
+
+	// free the PVS
+	pvs.FreeCurrentPVS( pvsHandle );
+	for (i = 0; i < remoteCameraPVSCount; i++) {
+		pvs.FreeCurrentPVS(remoteCameraPvsHandle[i]);
+	}
+
+	//Write the cinematics and world info to the client
+	msg.WriteBits(inCinematic, 1);
+	msg.WriteBits(gameLocal.world->spawnArgs.GetBool("no_Weapons"), 1);
+
+	if (serverGameCamera && serverGameCamera->isMapEntity) {
+		msg.WriteShort(serverGameCamera->entityNumber);
+		}
+	else {
+		msg.WriteShort(-1);
+	}
+
+	//Write worldspawn info to the client
+
+	// write the game and player state to the snapshot
+	base = clientEntityStates[clientNum][ENTITYNUM_NONE];	// ENTITYNUM_NONE is used for the game and player state
+	if ( base ) {
+		base->state.BeginReading();
+	}
+	newBase = entityStateAllocator.Alloc();
+	newBase->entityNumber = ENTITYNUM_NONE;
+	newBase->entityCoopNumber = ENTITYNUM_NONE; //added for coop
+	newBase->next = snapshot->firstEntityState;
+	snapshot->firstEntityState = newBase;
+	newBase->state.Init( newBase->stateBuf, sizeof( newBase->stateBuf ) );
+	newBase->state.BeginWriting();
+	deltaMsg.Init( base ? &base->state : NULL, &newBase->state, &msg );
+
+	if ( player->spectating && player->spectator != player->entityNumber && gameLocal.entities[ player->spectator ] && gameLocal.entities[ player->spectator ]->IsType( idPlayer::Type ) ) {
+		static_cast< idPlayer * >( gameLocal.entities[ player->spectator ] )->WritePlayerStateToSnapshot( deltaMsg );
+	} else {
+		player->WritePlayerStateToSnapshot( deltaMsg );
+	}
+
+	WriteGameStateToSnapshot( deltaMsg );
+
+	// copy the client PVS string
+	memcpy( clientInPVS, snapshot->pvs, ( numPVSClients + 7 ) >> 3 );
+	LittleRevBytes( clientInPVS, sizeof( int ), sizeof( clientInPVS ) / sizeof ( int ) );
+
+}
+
+/*
+===============
+idGameLocal::addToServerEventOverFlowList
+===============
+*/
+void idGameLocal::addToServerEventOverFlowList(entityNetEvent_t* event, int clientNum)
+{
+
+	for (int i=0; i < SERVER_EVENTS_QUEUE_SIZE; i++) {
+		if (serverOverflowEvents[i].eventId == SERVER_EVENT_NONE) {
+			serverOverflowEvents[i].event = event;
+			serverOverflowEvents[i].eventId = event->event;
+			serverOverflowEvents[i].isEventType = true;
+			serverOverflowEvents[i].excludeClient = clientNum; //FIXME Wrong var name: THIS IS NOT excludeClient when the entity is from saved queue
+			return;
+		}
+	}
+	common->DWarning("[COOP] No free slot for serverOverflowEvents\n");
+}
+
+
+/*
+===============
+idGameLocal::addToServerEventOverFlowList
+===============
+*/
+void idGameLocal::addToServerEventOverFlowList(int eventId, const idBitMsg *msg, bool saveEvent, int excludeClient, int eventTime, idEntity* ent, bool saveLastOnly)
+{
+
+	if (!ent) {
+		common->DWarning("[COOP FATAL] Trying to add an event from an unknown entity\n");
+		return;
+	}
+
+	for (int i=0; i < SERVER_EVENTS_QUEUE_SIZE; i++) {
+		if (serverOverflowEvents[i].eventId == SERVER_EVENT_NONE) {
+			serverOverflowEvents[i].eventEnt = ent;
+			serverOverflowEvents[i].eventId = eventId;
+			if ( msg ) {
+				serverOverflowEvents[i].paramsSize = msg->GetSize();
+				memcpy( serverOverflowEvents[i].paramsBuf, msg->GetData(), msg->GetSize() );
+			} else {
+				serverOverflowEvents[i].paramsSize = 0;
+			}
+			serverOverflowEvents[i].saveEvent = saveEvent;
+			serverOverflowEvents[i].excludeClient = excludeClient;
+			serverOverflowEvents[i].saveLastOnly = saveLastOnly;
+			serverOverflowEvents[i].eventTime = eventTime;
+			serverOverflowEvents[i].isEventType = false;
+			return;
+		}
+	}
+
+	common->DWarning("[COOP] No free slot for serverOverflowEvents\n");
+}
+
+/*
+===============
+idGameLocal::sendServerOverflowEvents
+===============
+*/
+void idGameLocal::sendServerOverflowEvents( void )
+{
+	serverEventsCount=0;
+
+	if (overflowEventCountdown > 0) overflowEventCountdown--;
+
+	for (int i=0; i < SERVER_EVENTS_QUEUE_SIZE; i++) {
+		if (serverOverflowEvents[i].eventId == SERVER_EVENT_NONE) {
+			continue;
+		}
+		if (!serverOverflowEvents[i].eventEnt && !serverOverflowEvents[i].isEventType) {
+			serverOverflowEvents[i].eventId = SERVER_EVENT_NONE;
+			serverOverflowEvents[i].isEventType = false;
+			continue;
+		}
+		if (serverOverflowEvents[i].isEventType && !getEntityBySpawnId(serverOverflowEvents[i].event->spawnId)) {
+			serverOverflowEvents[i].eventId = SERVER_EVENT_NONE;
+			serverOverflowEvents[i].isEventType = false;
+			continue;
+		}
+		if ((serverEventsCount > MAX_SERVER_EVENTS_PER_FRAME) || (overflowEventCountdown > 0)) {
+			continue; //don't return, continue just in case it's necessary to clean the serverOverflowEvents array
+		}
+
+		idBitMsg	outMsg;
+		byte		msgBuf[MAX_GAME_MESSAGE_SIZE];
+
+		//event send
+
+		if (serverOverflowEvents[i].isEventType) { //client joins and read savedqueue events
+
+		outMsg.Init( msgBuf, sizeof( msgBuf ) );
+		outMsg.BeginWriting();
+		outMsg.WriteByte( GAME_RELIABLE_MESSAGE_EVENT );
+		if (mpGame.IsGametypeCoopBased()) {
+			outMsg.WriteBits( serverOverflowEvents[i].event->coopId, 32 ); //testing coop netsync
+			outMsg.WriteBits( serverOverflowEvents[i].event->spawnId, 32 ); //added for coop
+		} else {
+			outMsg.WriteBits( serverOverflowEvents[i].event->spawnId, 32 );
+		}
+		
+		outMsg.WriteByte( serverOverflowEvents[i].event->event );
+		outMsg.WriteInt( serverOverflowEvents[i].event->time );
+		outMsg.WriteBits( serverOverflowEvents[i].event->paramsSize, idMath::BitsForInteger( MAX_EVENT_PARAM_SIZE ) );
+		if ( serverOverflowEvents[i].event->paramsSize ) {
+			outMsg.WriteData( serverOverflowEvents[i].event->paramsBuf, serverOverflowEvents[i].event->paramsSize );
+		}
+
+		networkSystem->ServerSendReliableMessage( serverOverflowEvents[i].excludeClient, outMsg ); //FIXME: Here excludeClient == clientNum
+
+
+		} else { //from Entity method: ServerSendEvent
+
+		outMsg.Init( msgBuf, sizeof( msgBuf ) );
+		outMsg.BeginWriting();
+		outMsg.WriteByte( GAME_RELIABLE_MESSAGE_EVENT );
+		if (gameLocal.mpGame.IsGametypeCoopBased()) {
+			outMsg.WriteBits( gameLocal.GetCoopId( serverOverflowEvents[i].eventEnt ), 32 );
+			outMsg.WriteBits( gameLocal.GetSpawnId( serverOverflowEvents[i].eventEnt ), 32 ); //added for coop
+		} else {
+			outMsg.WriteBits( gameLocal.GetSpawnId( serverOverflowEvents[i].eventEnt ), 32 );
+		}
+	
+		outMsg.WriteByte( serverOverflowEvents[i].eventId );
+		outMsg.WriteInt( gameLocal.time );
+		outMsg.WriteBits( serverOverflowEvents[i].paramsSize, idMath::BitsForInteger( MAX_EVENT_PARAM_SIZE ) );
+		if ( serverOverflowEvents[i].paramsSize ) {
+			outMsg.WriteData( serverOverflowEvents[i].paramsBuf, serverOverflowEvents[i].paramsSize );
+		}
+
+		if ( serverOverflowEvents[i].excludeClient != -1 ) {
+			networkSystem->ServerSendReliableMessageExcluding( serverOverflowEvents[i].excludeClient, outMsg );
+		} else {
+			networkSystem->ServerSendReliableMessage( -1, outMsg );
+		}
+		
+		if ( serverOverflowEvents[i].saveEvent ) {
+			idBitMsg	saveMsg;
+			byte		tmpBuf[MAX_GAME_MESSAGE_SIZE];
+			saveMsg.Init( tmpBuf, sizeof( tmpBuf ) );
+			saveMsg.BeginWriting();
+			saveMsg.WriteData( serverOverflowEvents[i].paramsBuf, serverOverflowEvents[i].paramsSize );
+			gameLocal.SaveEntityNetworkEvent( serverOverflowEvents[i].eventEnt, serverOverflowEvents[i].eventId, &saveMsg , serverOverflowEvents[i].saveLastOnly);
+		}
+
+		}
+
+		//Remove event from the overflow queue list
+		serverOverflowEvents[i].eventId = SERVER_EVENT_NONE;
+		serverOverflowEvents[i].eventEnt = NULL;
+		serverOverflowEvents[i].event = NULL;
+		serverOverflowEvents[i].isEventType = false;
+		serverEventsCount++;
+	}
+	if (serverEventsCount > 0) {
+		common->DWarning("[COOP] Server Events overflow!, using serverOverflowEvents queue list to avoid the crash for clients\n");
+		overflowEventCountdown=SERVER_EVENT_OVERFLOW_WAIT;
+	}
+	if (overflowEventCountdown > 0) {
+		serverEventsCount=MAX_SERVER_EVENTS_PER_FRAME; //FIXME: Ugly way for doing this.  Not pretty
+	}
+}
+
+/*
+===============
+idGameLocal::WriteRemovedEntitiesToEvent
+===============
+*/
+
+void idGameLocal::WriteRemovedEntitiesToEvent(idBitMsg& msg) {
+	int count = 0;
+	int removedCount = CountMapSyncEntitiesRemoved(); //safe way to send data, in case another entity is deleted while writing the message
+	msg.WriteInt(removedCount);
+	for (int i = 0; i < num_removeSyncEntities; i++) {
+		if (count >= removedCount) {
+			break;
+		}
+		if (!removeSyncEntities[i]) {
+			msg.WriteShort(i);
+			count++;
+		}
+	}
+
+}
+
+/*
+===============
+idGameLocal::ReadRemovedEntitiesFromEvent
+===============
+*/
+void idGameLocal::ReadRemovedEntitiesFromEvent(const idBitMsg& msg) {
+	int entitiesToRemove = msg.ReadInt();
+	for (int i = 0; i < entitiesToRemove; i++) {
+		int entityRemoveId = msg.ReadShort();
+		if (removeSyncEntities[entityRemoveId] && removeSyncEntities[entityRemoveId]->isMapEntity && removeSyncEntities[entityRemoveId]->allowRemoveSync) {
+			removeSyncEntities[entityRemoveId]->CS_PostEventMS(&EV_Remove, 0);
+		}
+
+	}
 }
