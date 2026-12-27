@@ -2246,6 +2246,17 @@ idEntity* idGameLocal::getEntityBySpawnId(int spawnId){
 idGameLocal::ClientReadSnapshotCoop
 ================
 */
+#ifdef COOP_TEST
+// Sample the exact same network sequence at serialization and after decoding.
+static void ProbeSnapshot(int client, int sequence) {
+	if (sequence%10 || !getenv("COOP_TEST") || gameLocal.numClients<2) return;
+	for (int i=0;i<2;++i) {
+		idPlayer *p=gameLocal.GetClientByNum(i);
+		if (p && !p->spectating)
+			gameLocal.Printf("PAIR map=%s c=%d seq=%d p=%d hp=%d pos=%s\n",gameLocal.GetMapName(),client,sequence,i,p->health,p->GetPhysics()->GetOrigin().ToString());
+	}
+}
+#endif
 void idGameLocal::ClientReadSnapshotCoop( int clientNum, int sequence, const int gameFrame, const int gameTime, const int dupeUsercmds, const int aheadOfServer, const idBitMsg &msg ) {
 	int				i, typeNum, entityDefNumber, numBitsRead;
 	idTypeInfo		*typeInfo;
@@ -2580,6 +2591,9 @@ void idGameLocal::ClientReadSnapshotCoop( int clientNum, int sequence, const int
 	// process entity events
 	ClientProcessEntityNetworkEventQueue();
 
+#ifdef COOP_TEST
+ ProbeSnapshot(clientNum,sequence);
+#endif
 	//extra by stradex for coop optimization
 	for( ent = coopSyncEntities.Next(); ent != NULL; ent = ent->coopNode.Next() ) { //test for coop
 		if (!ent->snapshotNode.InList()) {
@@ -2674,6 +2688,9 @@ idGameLocal::ServerWriteSnapshotCoop
 ================
 */
 void idGameLocal::ServerWriteSnapshotCoop(int clientNum, int sequence, idBitMsg& msg, byte* clientInPVS, int numPVSClients) {
+#ifdef COOP_TEST
+ ProbeSnapshot(clientNum,sequence);
+#endif
 	int i, j, msgSize, msgWriteBit;
 	idPlayer* player, * spectated = NULL;
 	idEntity* ent;
