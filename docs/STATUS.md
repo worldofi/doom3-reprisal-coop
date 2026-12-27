@@ -1,0 +1,94 @@
+# Doom 3 Reprisal COOP 0.2-dev
+
+Aktuální výsledky vývoje 0.2-dev jsou ve druhé části tohoto dokumentu. Verze je experimentální. Protokol 1.1044 vyžaduje stejnou verzi obou klientů i serveru.
+
+## Archiv 0.1-dev
+
+Tento záznam popisuje experimentální build 0.1-dev, nikoli dokončení všech požadavků. Integrovaný herní kód se sestavuje přímo do x64 EXE. Samostatná LibreCoop DLL byla z testů vyřazena po pádu; hotový balíček ji nepoužívá.
+
+## Zjištěné podklady
+
+- GOG Doom 3 je v `E:\DOOM 3`. Binární text původního `Doom3.exe` obsahuje `DOOM 1.3.1`; přítomny jsou GOG metadata, CHANGES pro 1.3.1 a všech devět retail PK4. Windows metadata EXE mají obecné `1,0,0,1`, proto samotná vlastnost FileVersion nebyla použita jako důkaz verze.
+- Živé ModDB odkazy obsahovaly Reprisal 2.0.0 a odpovídající kit 2.0.0. Zadavatel jejich použití výslovně schválil. Oba stažené archivy odpovídaly MD5 zveřejněnému na ModDB; SHA256 a revize jsou v SOURCES.json.
+- Reprisal 2.0 je odvozen z dhewm3 1.5.5. Engine a herní C++ kód mají GPLv3 s dodatky id Software. Licence herních médií tím nejsou nahrazeny; distribuční ZIP herní média neobsahuje.
+- LibreCoop mění správu entit, kooperativní ID, síťové zprávy, snapshoty, predikci, mapové skripty, spawn a checkpointy. Není to pouze konfigurace pro původní deathmatch.
+- Referenční třícestné porovnání proti současnému dhewm3-sdk našlo po normalizaci řádků 73 změněných souborů a 138 konfliktních úseků v 21 souborech. SDK HEAD je srovnávací reference, nikoli doložený původní společný předek. `integration-decisions.json` zachycuje počáteční provizorní volby; následné opravy jsou v Git historii a patchi. Všechny sémantické konflikty dosud nebyly úplně revidovány.
+
+## Provedené změny
+
+- Přenesení kooperativní evidence entit, snapshotů, zpráv, AI a podpůrných tříd z LibreCoop do herního kódu Reprisalu.
+- Opravy kolizí deklarací a chybějících metod. Náhrada původního snapshot formátu hráče úplným párem čtení/zápisu z LibreCoop a jeho predikcí.
+- Oprava registrace entit: oddělené přidělování běžných a klientských indexů, zachování počtu Reprisal entit, ochrana obsazených indexů a povolení rezervovaného worldspawn slotu.
+- Oddělený protokol 1.1043 a název vývojového modu, aby původní Reprisal/LibreCoop nečetly jiný formát snapshotů.
+- Hostitelská obtížnost v serverinfo/networksync. Serverové vyhodnocování poškození je výchozí; experimentální clientside damage a clientside movement jsou ve spouštěči vypnuté.
+- `REPRISAL_COOP_HOME` umožňuje oddělit časné Windows logy ještě před zpracováním `fs_savepath`. Hostitel a každý klient mají vlastní profil.
+- `coopStatus` poskytuje místní diagnostiku. Server ji vypíše také po spawnu připojeného hráče.
+- Původní CampaignMusic je v kooperaci zpřístupněna a volána také na klientovi; používá jeho lokální média a replikovaný stav střetu. Zvuk a časová shoda u více hráčů zatím nebyly ověřeny.
+- Příprava soukromých dat ze správného originálního `doom_main.script`, lokálního importéru a přídavných coop definic; žádné herní skripty extrahované z retail PK4 se nedistribuují.
+- Instalační skript a spouštěče host/join fungují i ve Windows PowerShell 5.1. Spouštěč kontroluje privátní IPv4, používá LAN režim a zakazuje síťové stahování balíčků. Firewall, router a původní hra se nemění.
+
+## Ověření a jeho meze
+
+| Oblast | Důkaz / výsledek |
+|---|---|
+| Nezměněný LibreCoop | Release x64 DLL sestavena MSVC; nevyužívá se ve výsledné distribuci. |
+| Nezměněný dhewm3 | Klient, server a base DLL sestaveny pro x64. |
+| Nezměněný Reprisal | HARDLINK_GAME Release x64 sestaven; načten a vizuálně zkontrolován úvod Mars City. Log zaznamenal dokončení načítání mapy. |
+| Integrovaný build | Klient i dedikovaný server prošly MSVC kompilací a linkováním. PE hlavičky obou EXE mají AMD64 (0x8664). Přetrvávají varování překladače o nepoužitých proměnných. |
+| Dva hráči | Testy se třemi procesy na jednom PC: dedikovaný loopback server + dva klienti. Server zaznamenal vstup obou hráčů; oba klienti načetli `game/mars_city2`, vykreslili pistoli a HUD. |
+| AI | Na všech stranách byla načtena stejná bojová mapa a desítky živých AI. To nedokládá korektní boj všech nepřátel, bossů ani celý průchod. |
+| Checkpoint | Server zaznamenal vytvoření počátečního checkpointu pro hráče 0 a 1. Obnovení po smrti a po restartu není ověřeno. |
+| Grafika | Klientský gfxInfo: NVIDIA GeForce RTX 3070/PCIe/SSE2, OpenGL 4.6.0 NVIDIA 617.42. Mesa není přibalena do vývojové distribuce. Testovací rozlišení bylo nízké, nikoli měření výkonu ve 1440p/4K. |
+| Windows | Testovací systém Windows 10 10.0.19045, SDK 10.0.26100.0, MSVC 19.44. Windows 11 nebyl k dispozici. |
+| Instalátor | Čistý distribuční instalátor byl skutečně spuštěn přes Windows PowerShell; z vlastních retail dat vytvořil `.local/game` a `reprisal_local.pk4`. |
+| Síťové omezení | Ve spouštěči ověřeno odmítnutí veřejné IPv4 a konfliktu portů před spuštěním procesu. Nejde o bezpečnostní audit Doom 3. |
+| Distribuce | Kontrolována absence retail PK4, lokálních PK4, `.local`, klíčů a hudby. Odpovídající engine source a licence jsou součástí. |
+
+Původní první odhady počtu hráčů v diagnostice byly opraveny: upstream `GetClientByNum` pro index mimo `numClients` vrací hráče 0. Aktuální diagnostika iteruje pouze `numClients`.
+
+## Konkrétní nedokončené části
+
+1. `DualWield.cpp` stále odmítá multiplayer v mapování spouští a při tasení druhé zbraně. Nestačí odstranit podmínku: je třeba synchronizovat druhou weapon entitu, oba zásobníky, reload fáze a vlastnictví modifikací.
+2. Štít, parry, Glory Kills, sekání a gore Reprisalu přidávají stav, který původní snapshoty LibreCoop neznají. Část kódu je omezena na singleplayer. Chybí dokončený protokol, autoritativní rezervace oběti Glory Killu a klientská prezentace výsledku.
+3. Upgrady, vlastnictví modulů a persistující data v `spawnArgs` vyžadují samostatný návrh replikace a testování při připojení uprostřed mapy, respawnu a změně mapy. Zachování všech existujících polí v C++ samo o sobě takovou podporu nedokládá.
+4. Bossové a hordy Reprisalu často používají lokálního hráče nebo singleplayer podmínky. Neproběhl test všech fází a cílů pro dva hráče.
+5. Kampaní se neprošlo od začátku do konce; přechody, úvodní scény, společné cíle a save/load zatím nejsou ověřené. Staré savy mohou mít nekompatibilní rozložení.
+6. Existují runtime varování o kolizním modelu vzdáleného hráče a `sound_lightsout_shutter`. Při startu bez coop spawnů se hráči mohou překrývat. Tyto problémy zůstávají otevřené.
+7. Neproběhl fyzický LAN/VPN test mezi dvěma PC, měření latence, dlouhý zátěžový test ani ověření Windows 11. V tomto prostředí byl k dispozici jen jeden Windows 10 počítač s RTX 3070.
+8. Hudba není v distribučním balíčku. Přidaná kooperativní cesta nebyla ověřena poslechem; při automatických grafických testech byl zvuk vypnutý.
+
+Je tedy doložen skutečný sestavený a spuštěný základ kooperace, nikoli požadovaný hotový funkčně úplný Reprisal COOP. Žádné tvrzení o průchodu celé kampaně, kompletní synchronizaci schopností či odstranění síťových zranitelností se tímto výsledkem nedělá.
+
+## 0.2-dev / první test mars_city2
+
+Záloha 0.1-dev je v dist a v tagu backup-0.1-dev. Větev development/0.2-dev používá protokol 1.1044. Test run-20261228-001640 na loopbacku měřil skutečný stav po 250 ms. Všude byly pozice (-224,-2236,16.25) a (-224,-2192,16.25), fyzická těla, modely bez hidden, změny animace nohou a pohyb o více než 90 jednotek. Žádné varování idClipModel::Handle. Jde o kontrolu modelů, nikoli viditelnosti pixelů. Pokud se nenajde volné místo na startu ani kolem něj, zůstává původní fallback.
+Oba klienti i server zaznamenali pokles munice, u hráče 1 pokles zdraví ze 100 na 34 a hráče 0 po vynucené smrti z -999 na 100. Zdroj každého zásahu neurčen. Checkpoint na startu ještě neprokazuje správnou volbu místa.
+
+### AI, dveře a návrat po smrti
+
+V run-20261228-001840 přešel monster_zsec_pistol_2 z cíle 0 na 1. Server a klienti viděli změnu cíle i smrt z 37 na -999 po testovacím poškození od serveru. func_door_240 změnily otevření z 0 na 1 a X z -224 na -266. Checkpoint uložený serverem v 8192 ms měl Y -2239.22 a oběma klientům se hráč vrátil na Y -2239.22. Byl ale blízko startu. První automatická kontrola neprošla, protože odhadla checkpoint z jiného snímku, požadovala větší dráhu a kontrolovala i vstup vzdáleného hráče. ClientPredictionThink záměrně maže jeho BUTTON_ATTACK. Pro další test sledujeme přímo stav zbraně.
+
+### Přechod do Administration
+
+V run-20261228-002025 oba klienti přijali NET_FIRE pro hráče 0 i 1. Test spustil skutečný idTarget_EndLevel mapy přes EV_Activate. Server i oba klienti načetli game/admin, ale přenesli zdraví -999 u mrtvého hráče. Ragdoll se rozcházel mezi klienty. Tento test přechodu selhal. Změny pro další běh omezují čekání po animaci smrti na 1,5 s v GAME_COOP a ukládají mrtvému hráči pro další mapu 100 HP. Nový checkpoint vyžaduje živého hráče na zemi.
+
+### Opakování přechodu a kontroly stavu
+
+Run-20261228-002241 na revizi cff5767 dokončil server i oba klienti bez pádu. Dřívější běh 002025 skončil po Reliable messages overflow pádem dedikovaného serveru s 0xC0000005. Výpis Windows nemá odpovídající symboly z tehdejší Release kompilace. Oprava přenosu zdraví odstranila pozorovanou chybu stavu. Příčina samotného pádu zůstává nepotvrzená.
+
+Hráč 0 uložil checkpoint (-224,-2055.03,16.25). Při návratu hráč 1 blokoval místo a všechny tři procesy změřily (-268,-2055.03,16.34). Kontrola akceptuje osový posun o 44 jednotek pouze při obsazení původního místa. Po druhé smrti těsně před koncem mapy oba hráči vstoupili živí do game/admin. Po scéně se obnovily oba modely a shodovalo se zdraví 92 a 14. Test aktivoval existující cíl konce mapy, neprocházel k němu celou úroveň. Testovací server přidal checkpoint stejnou metodou jako obsluha příkazu. Cesta přes konzoli nebyla ověřena.
+
+Výpis docs/run-002241.txt zachycuje kontrolu. Nová kontrola původních 138 konfliktních úseků vyhledává normalizované bloky v kódu. U 102 chybí přesná varianta LibreCoop. To není počet chyb. Zvláště 87 úseků v Player.cpp vyžaduje ruční rozbor. Test navíc odhalil zastaralý cíl mrtvého vojáka na obou klientech, který původní kontrola zdraví nezachytila.
+
+### Zrušení cíle AI
+
+Run-20261228-002621 po opravě 42049a8 potvrdil mrtvému vojákovi hp=-999 a target=-1 na serveru i u obou klientů. Po smrti hráče na jiné pozici se všechny procesy shodly po dosednutí na (-232.46,-1969.44,16.34), checkpoint měl Z 16.25. Při porovnání v lokálním čase 10,5 s byly rozdíly v pozici i zdraví. Měřicí body neměly společný počátek a nemohly prokázat shodu ve stejném snímku. Výstup se dvěma selháními je v run-002621.txt. Revize 25f7268 místo lokálních hodin páruje každou desátou zprávu podle mapy, klienta, pořadí a hráče. Ověřuje přenos pozic živých hráčů a zdraví včetně mrtvých. Nekontroluje pohyb ragdollu ani vizuální interpolaci.
+
+
+### 0.2-dev / revize 25f7268 / run-20261228-002835
+
+Test trval 132 s po spuštění klientů. Všechny procesy zůstaly živé do řízeného ukončení. Kontrola tools/check-coop.cjs skončila kódem 0. V docs/run-002835.txt je 916 spárovaných záznamů zdraví hráče (458 snímků na obou spojeních dohromady). Všechny souhlasily. U 880 záznamů živých hráčů souhlasily i pozice v přesnosti výpisu. Po scéně se obnovily oba modely. Na game/admin server zaznamenal zabití spoluhráče a následný návrat s pouhými 14 HP z počátku mapy. Friendly fire je tedy reálné riziko. Checkpoint v tomto běhu ležel blízko místa smrti v rovině XY. Návrat z větší vzdálenosti doložil předchozí běh 002621.
+
+Build pro hraní nemá COOP_TEST. Hraní bylo testováno v instrumentované kompilaci stejné revize na Windows 10 přes loopback. Distribuční ZIP prošel kontrolou obsahu (30 položek), samotný nový ZIP nebyl znovu instalován na druhém PC. SHA256 C001DAF2382429349091AC26B4DB17A3E18F87C03FEF51891BE8C67EAD4E5A01.
+
+Otevřené problémy zahrnují příčinu dřívějšího pádu po přetečení fronty, interakce se skutečnými výtahy, PDA a terminály, zbývající skripty, bossy, dual wielding, štít, Glory Kills, gore, upgrady, ukládání a další mapy. Chybí úplná ruční revize konfliktů. Zkouška replikace neprokazuje plynulost vykreslení, shodu pixelů ani stabilitu při ztrátě paketů. Pouze pro důvěryhodnou privátní síť.

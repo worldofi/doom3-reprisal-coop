@@ -1,0 +1,968 @@
+[
+  {
+    "file": "Actor.cpp",
+    "index": 1,
+    "reprisal": true,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Actor.cpp",
+    "index": 2,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Actor.cpp",
+    "index": 3,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "ai\\AI.cpp",
+    "index": 1,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "ai\\AI.cpp",
+    "index": 2,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "ai\\AI.cpp",
+    "index": 3,
+    "reprisal": true,
+    "librecoop": null,
+    "review": "manual review needed"
+  },
+  {
+    "file": "ai\\AI.cpp",
+    "index": 4,
+    "reprisal": true,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "ai\\AI.cpp",
+    "index": 5,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "ai\\AI.cpp",
+    "index": 6,
+    "reprisal": true,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "ai\\AI.cpp",
+    "index": 7,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "ai\\AI.cpp",
+    "index": 8,
+    "reprisal": true,
+    "librecoop": null,
+    "review": "manual review needed"
+  },
+  {
+    "file": "ai\\AI.cpp",
+    "index": 9,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "ai\\AI.cpp",
+    "index": 10,
+    "reprisal": true,
+    "librecoop": null,
+    "review": "manual review needed"
+  },
+  {
+    "file": "ai\\AI.cpp",
+    "index": 11,
+    "reprisal": false,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "ai\\AI.cpp",
+    "index": 12,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "ai\\AI.cpp",
+    "index": 13,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "ai\\AI.cpp",
+    "index": 14,
+    "reprisal": true,
+    "librecoop": null,
+    "review": "manual review needed"
+  },
+  {
+    "file": "ai\\AI.h",
+    "index": 1,
+    "reprisal": false,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "ai\\AI.h",
+    "index": 2,
+    "reprisal": false,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "ai\\AI_events.cpp",
+    "index": 1,
+    "reprisal": false,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "ai\\AI_events.cpp",
+    "index": 2,
+    "reprisal": true,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "ai\\AI_events.cpp",
+    "index": 3,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Entity.cpp",
+    "index": 1,
+    "reprisal": true,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "gamesys\\SysCvar.cpp",
+    "index": 1,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "gamesys\\SysCvar.cpp",
+    "index": 2,
+    "reprisal": false,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "gamesys\\SysCvar.cpp",
+    "index": 3,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Game_local.cpp",
+    "index": 1,
+    "reprisal": false,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Game_local.cpp",
+    "index": 2,
+    "reprisal": false,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Game_local.cpp",
+    "index": 3,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Game_local.cpp",
+    "index": 4,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Game_local.cpp",
+    "index": 5,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Item.cpp",
+    "index": 1,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Misc.cpp",
+    "index": 1,
+    "reprisal": null,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Misc.cpp",
+    "index": 2,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Moveable.cpp",
+    "index": 1,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Moveable.h",
+    "index": 1,
+    "reprisal": true,
+    "librecoop": null,
+    "review": "manual review needed"
+  },
+  {
+    "file": "physics\\Physics_RigidBody.cpp",
+    "index": 1,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 1,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 2,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 3,
+    "reprisal": true,
+    "librecoop": null,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 4,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 5,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 6,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 7,
+    "reprisal": null,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 8,
+    "reprisal": null,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 9,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 10,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 11,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 12,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 13,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 14,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 15,
+    "reprisal": true,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 16,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 17,
+    "reprisal": true,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 18,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 19,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 20,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 21,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 22,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 23,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 24,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 25,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 26,
+    "reprisal": true,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 27,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 28,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 29,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 30,
+    "reprisal": null,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 31,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 32,
+    "reprisal": true,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 33,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 34,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 35,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 36,
+    "reprisal": true,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 37,
+    "reprisal": false,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 38,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 39,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 40,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 41,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 42,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 43,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 44,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 45,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 46,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 47,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 48,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 49,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 50,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 51,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 52,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 53,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 54,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 55,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 56,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 57,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 58,
+    "reprisal": false,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 59,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 60,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 61,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 62,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 63,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 64,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 65,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 66,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 67,
+    "reprisal": true,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 68,
+    "reprisal": true,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 69,
+    "reprisal": true,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 70,
+    "reprisal": true,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 71,
+    "reprisal": true,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 72,
+    "reprisal": true,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 73,
+    "reprisal": true,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 74,
+    "reprisal": true,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 75,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 76,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 77,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 78,
+    "reprisal": true,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 79,
+    "reprisal": true,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 80,
+    "reprisal": true,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 81,
+    "reprisal": true,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 82,
+    "reprisal": true,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 83,
+    "reprisal": true,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 84,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 85,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 86,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.cpp",
+    "index": 87,
+    "reprisal": null,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.h",
+    "index": 1,
+    "reprisal": false,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.h",
+    "index": 2,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Player.h",
+    "index": 3,
+    "reprisal": false,
+    "librecoop": true,
+    "review": "manual review needed"
+  },
+  {
+    "file": "PlayerView.cpp",
+    "index": 1,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Projectile.cpp",
+    "index": 1,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "script\\Script_Thread.cpp",
+    "index": 1,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "script\\Script_Thread.cpp",
+    "index": 2,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Target.cpp",
+    "index": 1,
+    "reprisal": true,
+    "librecoop": null,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Trigger.cpp",
+    "index": 1,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Weapon.cpp",
+    "index": 1,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Weapon.cpp",
+    "index": 2,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "Weapon.cpp",
+    "index": 3,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  },
+  {
+    "file": "WorldSpawn.cpp",
+    "index": 1,
+    "reprisal": true,
+    "librecoop": null,
+    "review": "manual review needed"
+  },
+  {
+    "file": "WorldSpawn.cpp",
+    "index": 2,
+    "reprisal": true,
+    "librecoop": false,
+    "review": "manual review needed"
+  }
+]

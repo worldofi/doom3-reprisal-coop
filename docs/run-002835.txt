@@ -1,0 +1,56 @@
+PASS transition diagnostics
+PASS both alive in admin
+PASS AI death and target release
+PASS models restored after scene
+AI targets seen [ '1' ]
+PASS door travel
+server 181
+PASS diagnostics
+PASS separation
+PASS movement & animation 0
+PASS fire 0
+PASS movement & animation 1
+PASS fire 1
+PASS damage
+checkpoint / death / respawn [ -224, -2159.29, 16.25 ] [ -223.95, -2160.09, 60.69 ] [ -224, -2159.29, 16.34 ]
+PASS checkpoint respawn
+PASS transition diagnostics
+PASS both alive in admin
+PASS AI death and target release
+PASS models restored after scene
+AI targets seen [ '1' ]
+PASS door travel
+one 191
+PASS diagnostics
+PASS separation
+PASS movement & animation 0
+PASS fire 0
+PASS movement & animation 1
+PASS fire 1
+PASS damage
+checkpoint / death / respawn [ -224, -2159.29, 16.25 ] [ -224.16, -2159.27, 63.62 ] [ -224, -2159.29, 16.34 ]
+PASS checkpoint respawn
+PASS transition diagnostics
+PASS both alive in admin
+PASS AI death and target release
+PASS models restored after scene
+AI targets seen [ '1' ]
+PASS door travel
+two 191
+PASS diagnostics
+PASS separation
+PASS movement & animation 0
+PASS fire 0
+PASS movement & animation 1
+PASS fire 1
+PASS damage
+checkpoint / death / respawn [ -224, -2159.29, 16.25 ] [ -223.86, -2159.94, 64.58 ] [ -224, -2159.29, 16.34 ]
+PASS checkpoint respawn
+one mars_city2 0 { n: 44, h: 0, dead: 12, missing: 0, bad: 0, max: 0 }
+one mars_city2 1 { n: 44, h: 0, dead: 0, missing: 0, bad: 0, max: 0 }
+one admin 0 { n: 185, h: 0, dead: 0, missing: 0, bad: 0, max: 0 }
+one admin 1 { n: 185, h: 0, dead: 6, missing: 0, bad: 0, max: 0 }
+two mars_city2 0 { n: 43, h: 0, dead: 12, missing: 0, bad: 0, max: 0 }
+two mars_city2 1 { n: 43, h: 0, dead: 0, missing: 0, bad: 0, max: 0 }
+two admin 0 { n: 186, h: 0, dead: 0, missing: 0, bad: 0, max: 0 }
+two admin 1 { n: 186, h: 0, dead: 6, missing: 0, bad: 0, max: 0 }

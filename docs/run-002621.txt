@@ -1,0 +1,50 @@
+PASS transition diagnostics
+PASS both alive in admin
+PASS AI death and target release
+PASS models restored after scene
+AI targets seen [ '1' ]
+PASS door travel
+server 178
+PASS diagnostics
+PASS separation
+PASS movement & animation 0
+PASS fire 0
+PASS movement & animation 1
+PASS fire 1
+PASS damage
+checkpoint / death / respawn [ -232.46, -1969.44, 16.25 ] [ -224, -2074.11, 63.82 ] [ -232.46, -1969.44, 16.34 ]
+PASS checkpoint respawn
+PASS transition diagnostics
+PASS both alive in admin
+PASS AI death and target release
+PASS models restored after scene
+AI targets seen [ '1' ]
+PASS door travel
+one 180
+PASS diagnostics
+PASS separation
+PASS movement & animation 0
+PASS fire 0
+PASS movement & animation 1
+PASS fire 1
+PASS damage
+checkpoint / death / respawn [ -232.46, -1969.44, 16.25 ] [ -228.03, -2069.02, 56.29 ] [ -232.46, -1969.44, 16.34 ]
+PASS checkpoint respawn
+FAIL server agreement at 10.5s
+PASS transition diagnostics
+PASS both alive in admin
+PASS AI death and target release
+PASS models restored after scene
+AI targets seen [ '1' ]
+PASS door travel
+two 182
+PASS diagnostics
+PASS separation
+PASS movement & animation 0
+PASS fire 0
+PASS movement & animation 1
+PASS fire 1
+PASS damage
+checkpoint / death / respawn [ -232.46, -1969.44, 16.25 ] [ -231.12, -2065.65, 57.65 ] [ -232.46, -1969.44, 16.34 ]
+PASS checkpoint respawn
+FAIL server agreement at 10.5s

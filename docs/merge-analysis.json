@@ -1,0 +1,373 @@
+{
+  "base": "dhewm3-sdk HEAD (comparison reference; not asserted to be the original common ancestor)",
+  "files": 73,
+  "conflictingFiles": 21,
+  "conflictHunks": 138,
+  "rows": [
+    {
+      "file": "Actor.cpp",
+      "status": "conflict",
+      "conflicts": 3
+    },
+    {
+      "file": "Actor.h",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "AFEntity.cpp",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "AFEntity.h",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "ai\\AI.cpp",
+      "status": "conflict",
+      "conflicts": 14
+    },
+    {
+      "file": "ai\\AI.h",
+      "status": "conflict",
+      "conflicts": 2
+    },
+    {
+      "file": "ai\\AI_events.cpp",
+      "status": "conflict",
+      "conflicts": 3
+    },
+    {
+      "file": "ai\\AI_pathing.cpp",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "ai\\AI_Vagary.cpp",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "anim\\Anim.cpp",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "anim\\Anim.h",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "anim\\Anim_Blend.cpp",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "BrittleFracture.cpp",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "Camera.cpp",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "Camera.h",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "Entity.cpp",
+      "status": "conflict",
+      "conflicts": 1
+    },
+    {
+      "file": "Entity.h",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "Fx.cpp",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "GameBase.h",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "gamesys\\Class.cpp",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "gamesys\\Class.h",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "gamesys\\SysCmds.cpp",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "gamesys\\SysCmds.h",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "gamesys\\SysCvar.cpp",
+      "status": "conflict",
+      "conflicts": 3
+    },
+    {
+      "file": "gamesys\\SysCvar.h",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "gamesys\\TypeInfo.cpp",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "Game_local.cpp",
+      "status": "conflict",
+      "conflicts": 5
+    },
+    {
+      "file": "Game_local.h",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "Game_network.cpp",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "IK.cpp",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "Item.cpp",
+      "status": "conflict",
+      "conflicts": 1
+    },
+    {
+      "file": "Item.h",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "Light.cpp",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "Light.h",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "Misc.cpp",
+      "status": "conflict",
+      "conflicts": 2
+    },
+    {
+      "file": "Misc.h",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "Moveable.cpp",
+      "status": "conflict",
+      "conflicts": 1
+    },
+    {
+      "file": "Moveable.h",
+      "status": "conflict",
+      "conflicts": 1
+    },
+    {
+      "file": "Mover.cpp",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "Mover.h",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "MultiplayerGame.cpp",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "MultiplayerGame.h",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "physics\\Clip.cpp",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "physics\\Force_Spring.cpp",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "physics\\Force_Spring.h",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "physics\\Physics_AF.cpp",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "physics\\Physics_Parametric.cpp",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "physics\\Physics_Parametric.h",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "physics\\Physics_Player.cpp",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "physics\\Physics_Player.h",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "physics\\Physics_RigidBody.cpp",
+      "status": "conflict",
+      "conflicts": 1
+    },
+    {
+      "file": "Player.cpp",
+      "status": "conflict",
+      "conflicts": 87
+    },
+    {
+      "file": "Player.h",
+      "status": "conflict",
+      "conflicts": 3
+    },
+    {
+      "file": "PlayerView.cpp",
+      "status": "conflict",
+      "conflicts": 1
+    },
+    {
+      "file": "Projectile.cpp",
+      "status": "conflict",
+      "conflicts": 1
+    },
+    {
+      "file": "Projectile.h",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "Pvs.cpp",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "script\\Script_Interpreter.cpp",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "script\\Script_Interpreter.h",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "script\\Script_Program.cpp",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "script\\Script_Thread.cpp",
+      "status": "conflict",
+      "conflicts": 2
+    },
+    {
+      "file": "script\\Script_Thread.h",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "SecurityCamera.cpp",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "SecurityCamera.h",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "Sound.cpp",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "Target.cpp",
+      "status": "conflict",
+      "conflicts": 1
+    },
+    {
+      "file": "Target.h",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "Trigger.cpp",
+      "status": "conflict",
+      "conflicts": 1
+    },
+    {
+      "file": "Trigger.h",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "Weapon.cpp",
+      "status": "conflict",
+      "conflicts": 3
+    },
+    {
+      "file": "Weapon.h",
+      "status": "automatic",
+      "conflicts": 0
+    },
+    {
+      "file": "WorldSpawn.cpp",
+      "status": "conflict",
+      "conflicts": 2
+    },
+    {
+      "file": "WorldSpawn.h",
+      "status": "automatic",
+      "conflicts": 0
+    }
+  ]
+}
