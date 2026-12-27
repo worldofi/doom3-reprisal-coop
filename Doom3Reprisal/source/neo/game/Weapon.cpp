@@ -2248,7 +2248,7 @@ idWeapon::Raise
 void idWeapon::Raise( void ) {
 	if ( quickDraw == QD_LOWERING ) quickDraw = QD_NONE;
 	if ( isLinked ) {
-		if ( !gameLocal.isMultiplayer ) ApplyWeaponModuleModel();
+		if ( !gameLocal.isMultiplayer || gameLocal.gameType==GAME_COOP ) ApplyWeaponModuleModel();
 		WEAPON_RAISEWEAPON = true;
 	}
 }
@@ -5115,7 +5115,7 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 	}
 
 	const bool cubeInHand = owner->SoulCubeOffhandPresented() && !owner->soulCubeProjectile.GetEntity();
-	if ( !gameLocal.isMultiplayer && (owner->HasSecurityShieldEquipped() || cubeInHand || owner->DualWielding()) && weaponDef->dict.FindKey( "shieldSpread" ) ) {
+	if ( (!gameLocal.isMultiplayer || gameLocal.gameType==GAME_COOP) && (owner->HasSecurityShieldEquipped() || cubeInHand || owner->DualWielding()) && weaponDef->dict.FindKey( "shieldSpread" ) ) {
 		spread = weaponDef->dict.GetFloat( "shieldSpread" );
 	}
 

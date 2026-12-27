@@ -3182,11 +3182,7 @@ idPlayer::SpawnFromSpawnSpot
 Chooses a spawn location and spawns the player
 ============
 */
-void idPlayer::SpawnFromSpawnSpot( void ) {
-	idVec3		spawn_origin;
-	idAngles	spawn_angles;
-
-	SelectInitialSpawnPoint( spawn_origin, spawn_angles );
+bool idPlayer::FindCoopSpawn(idVec3 &spawn_origin) {
 	// Shared single-player starts and global checkpoints may already be occupied.
 	if (gameLocal.isServer && !spectating && gameLocal.mpGame.IsGametypeCoopBased()) {
 		const float half = pm_bboxwidth.GetFloat() * 0.5f;
@@ -3206,9 +3202,18 @@ void idPlayer::SpawnFromSpawnSpot( void ) {
 			if (gameLocal.clip.TraceBounds(tr,candidate,candidate,box,MASK_PLAYERSOLID,this)) continue;
 			if (k && (!gameLocal.clip.TraceBounds(tr,candidate,candidate-idVec3(0,0,24),box,MASK_PLAYERSOLID,this) || tr.c.normal.z<0.7f)) continue;
 			spawn_origin=candidate;
-			break;
+			return true;
 		}
 	}
+	return false;
+}
+
+void idPlayer::SpawnFromSpawnSpot( void ) {
+	idVec3		spawn_origin;
+	idAngles	spawn_angles;
+
+	SelectInitialSpawnPoint( spawn_origin, spawn_angles );
+	FindCoopSpawn(spawn_origin);
 	SpawnToPoint( spawn_origin, spawn_angles );
 
 	if (gameLocal.isServer && gameLocal.mpGame.IsGametypeCoopBased() && firstTimeSpawnedInMap && entityNumber != gameLocal.localClientNum) { //Give all pdas, keys and security stuff that the server already stores
@@ -3403,13 +3408,13 @@ static int SuitArmorLimit( int level ) {
 }
 
 static bool HasSteroid( const idPlayer &player, medSteroid_t steroid ) {
-	return !gameLocal.isMultiplayer && ( player.spawnArgs.GetInt( MED_STEROID_FLAGS ) & medSteroids[steroid].ownershipBit ) != 0;
+	return (!gameLocal.isMultiplayer || gameLocal.gameType==GAME_COOP) && ( player.spawnArgs.GetInt( MED_STEROID_FLAGS ) & medSteroids[steroid].ownershipBit ) != 0;
 }
 
 // The standalone training map can demonstrate every move. Do not write
 // ownership bits or award credits for practice.
 static bool CombatSteroid( const idPlayer &player, medSteroid_t item ) {
-	if ( gameLocal.isMultiplayer ) return false;
+	if ( gameLocal.isMultiplayer ) return gameLocal.gameType==GAME_COOP && HasSteroid(player,item);
 	if ( HasSteroid(player,item) ) return true;
 	const char *map=gameLocal.GetMapName();
 	return !idStr::IcmpPath(map,"maps/game/reprisal_module_range.map") ||
@@ -3454,7 +3459,7 @@ float idPlayer::MeleeAttackRate() const {
 static void FundRemainingMedUpgrades( idPlayer &player );
 
 void idPlayer::ApplyCampaignVitals( bool restoreSavedStamina ) {
-	if ( !gameLocal.isMultiplayer ) {
+	if ( !gameLocal.isMultiplayer || (gameLocal.gameType==GAME_COOP && gameLocal.isServer) ) {
 		bool fundRemaining = false;
 		// Funding is a lifetime entitlement. Reloads and return visits cannot pay it twice.
 		const idDict *rules = gameLocal.FindEntityDefDict( "healthstation_upgrades", false );
@@ -3781,10 +3786,55 @@ Saves any inventory and player stats when changing levels.
 static const char *const PISTOL_MODULE_OWNED = "remake_pistol_impact_owned";
 static const char *const SMG_MAGAZINE_OWNED = "reprisal_smg_magazine_owned";
 
+// Stable bit order within this protocol. Never accept arbitrary dictionary keys.
+static const char *const coopModules[] = {
+	SHIELD_COIL_OWNER,
+	PISTOL_MODULE_OWNED,
+	SMG_MAGAZINE_OWNED,
+	"reprisal_shotgun_piercing_owned",
+	"reprisal_shotgun_optic_owned",
+	"reprisal_grenade_suction_owned",
+	"reprisal_spin_motor_owned",
+	"reprisal_twin_chain_owned",
+	"reprisal_doomstick_brake_owned",
+	"reprisal_doomstick_hook_owned",
+	"reprisal_shotgun_dragon_owned",
+	"reprisal_bfg_dispersal_owned",
+	"reprisal_bfg_epd_owned",
+	"reprisal_plasma_gauss_owned",
+	"reprisal_plasma_ricochet_owned",
+	"reprisal_rocket_guidance_owned",
+	"reprisal_rocket_feeder_owned",
+	"reprisal_reaper_launcher_owned",
+	"reprisal_cluster_owned",
+	"reprisal_pistol_lamp_owned","reprisal_smg_lamp_owned"
+};
+static_assert(sizeof(coopModules)/sizeof(*coopModules)<=32,"module mask capacity");
+static unsigned CoopModuleMask(const idDict &args) {
+	unsigned mask=0;
+	for(unsigned i=0;i<sizeof(coopModules)/sizeof(*coopModules);++i)
+		if(args.GetBool(coopModules[i])) mask|=1u<<i;
+	return mask;
+}
 void idPlayer::SavePersistantInfo( void ) {
 	idDict &playerInfo = gameLocal.persistentPlayerInfo[entityNumber];
 	playerInfo.Clear();
 	inventory.GetPersistantData( playerInfo );
+	if (gameLocal.isServer && gameLocal.gameType==GAME_COOP) {
+		for (const char *key:coopModules) playerInfo.SetBool(key,spawnArgs.GetBool(key));
+		playerInfo.SetBool("has_zsec_shield",ownsSecurityShield);
+		playerInfo.SetBool("shield_stowed",shieldStowed);
+		playerInfo.SetInt("reprisal_dual_owned",dualOwned);
+		playerInfo.SetInt(MED_LEVEL,MedLevel(*this));
+		playerInfo.SetInt(MED_STEROID_FLAGS,spawnArgs.GetInt(MED_STEROID_FLAGS));
+		playerInfo.SetInt(MED_KILLS,spawnArgs.GetInt(MED_KILLS));
+		playerInfo.SetInt(MED_SPENT,MedSpent(*this,MedLevel(*this)));
+		playerInfo.SetInt(MED_ALLOWANCE,spawnArgs.GetInt(MED_ALLOWANCE));
+		playerInfo.SetInt(MED_SUIT_LEVEL,SuitLevel(*this));
+		playerInfo.SetInt(MED_SUIT_VERSION,1);
+		playerInfo.SetInt("maxhealth",inventory.maxHealth);
+		playerInfo.SetInt("maxarmor",inventory.maxarmor);
+	}
 	if ( !gameLocal.isMultiplayer ) {
 		playerInfo.SetBool( "rp_ng_plus", spawnArgs.GetBool( "rp_ng_plus" ) );
 		playerInfo.SetBool( "remake_campaign_complete", gameLocal.world && gameLocal.world->spawnArgs.GetBool( "remake_campaign_complete" ) );
@@ -4261,18 +4311,18 @@ idUserInterface *idPlayer::DrawHUD( idUserInterface *_hud, const renderView_t &v
 		weapon.GetEntity()->UpdateGUI();
 	}
 
-	const bool showPair = !gameLocal.isMultiplayer && DualWielding() && currentWeapon == dualSlot && dualWeapon.GetEntity() &&
+	const bool showPair = (!gameLocal.isMultiplayer || gameLocal.gameType==GAME_COOP) && DualWielding() && currentWeapon == dualSlot && dualWeapon.GetEntity() &&
 	                      health > 0 && !objectiveSystemOpen && !gameLocal.inCinematic && !spectating;
 	const bool pairedRifles = showPair && currentWeapon == REAPER_SLOT && !idStr::Icmp( spawnArgs.GetString("def_weapon15"), "weapon_reaper" );
 	const bool showDual = showPair && ( currentWeapon == shieldPistolSlot || pairedRifles );
 	const int iconSlot = showPair ? currentWeapon : -1;
-	if ( !gameLocal.isMultiplayer && ( hudChanged || _hud->GetStateInt( "reprisal_dual_icon_slot", "-2" ) != iconSlot ) ) {
+	if ( (!gameLocal.isMultiplayer || gameLocal.gameType==GAME_COOP) && ( hudChanged || _hud->GetStateInt( "reprisal_dual_icon_slot", "-2" ) != iconSlot ) ) {
 		// The rifle uses the pistol's counter, but each outline occupies a 64-wide SMG slot.
 		const float iconSpacing = pairedRifles ? 64.0f : ( showDual ? 36.0f : 60.0f );
 		idUserInterface::SetWindowDrawCopy( _hud, showPair ? va( "WeapIcon%d", pairedRifles ? 3 : currentWeapon ) : NULL, -iconSpacing );
 		_hud->SetStateInt( "reprisal_dual_icon_slot", iconSlot );
 	}
-	if ( !gameLocal.isMultiplayer && ( hudChanged || _hud->GetStateInt( "reprisal_dual_layout", "-1" ) != int( showDual ) ) ) {
+	if ( (!gameLocal.isMultiplayer || gameLocal.gameType==GAME_COOP) && ( hudChanged || _hud->GetStateInt( "reprisal_dual_layout", "-1" ) != int( showDual ) ) ) {
 		idUserInterface::SetWindowRect( _hud, "CubePulse", showDual ? "389 437 32 32" : "470 437 32 32" );
 		idUserInterface::SetWindowRect( _hud, "CubePulseParent", showDual ? "372 365 64 64" : "453 365 64 64" );
 		_hud->SetStateInt( "reprisal_dual_layout", showDual );
@@ -4708,7 +4758,7 @@ void idPlayer::UpdateArmourGloves( void ) {
 }
 
 bool idPlayer::HasWeaponModule( const char *ownershipKey ) const {
-	return !gameLocal.isMultiplayer && *ownershipKey && spawnArgs.GetBool( ownershipKey );
+	return (!gameLocal.isMultiplayer || gameLocal.gameType==GAME_COOP) && *ownershipKey && spawnArgs.GetBool( ownershipKey );
 }
 
 /*
@@ -4725,7 +4775,7 @@ bool idPlayer::GiveItem( idItem *item ) {
 	const char *owned = item->spawnArgs.GetString( "module_owner", lamp );
 	if ( barrel || magazine || *owned ) {
 		if ( !*owned ) owned = barrel ? PISTOL_MODULE_OWNED : SMG_MAGAZINE_OWNED;
-		if ( gameLocal.isMultiplayer || health <= 0 || HasWeaponModule( owned ) ) return false;
+		if ( (gameLocal.isMultiplayer && (gameLocal.gameType!=GAME_COOP || !gameLocal.isServer)) || health <= 0 || HasWeaponModule( owned ) ) return false;
 		spawnArgs.SetBool( owned, true );
 		if ( objectiveSystemOpen ) UpdatePDAModules();
 		if ( magazine && weapon.GetEntity() ) weapon.GetEntity()->RefreshMagazineCapacity();
@@ -4745,7 +4795,7 @@ bool idPlayer::GiveItem( idItem *item ) {
 		inventory.AddPickupName( item->spawnArgs.GetString( "inv_name" ), item->spawnArgs.GetString( "inv_icon" ) );
 		return true;
 	}
-	if ( !gameLocal.isMultiplayer && !idStr::Icmp( item->GetEntityDefName(), "moveable_item_shield" ) ) {
+	if ( (!gameLocal.isMultiplayer || (gameLocal.isServer && gameLocal.gameType==GAME_COOP)) && !idStr::Icmp( item->GetEntityDefName(), "moveable_item_shield" ) ) {
 		if ( ownsSecurityShield || health <= 0 ) { return false; }
 		ownsSecurityShield = true;
 		spawnArgs.SetBool( "has_zsec_shield", true );
@@ -4784,7 +4834,7 @@ bool idPlayer::GiveItem( idItem *item ) {
 		}
 	}
 
-	if ( !gameLocal.isMultiplayer && health > 0 && !firstWeapon && SupportsOffhandItem( slot ) &&
+	if ( (!gameLocal.isMultiplayer || (gameLocal.isServer && gameLocal.gameType==GAME_COOP)) && health > 0 && !firstWeapon && SupportsOffhandItem( slot ) &&
 	     (inventory.weapons & (1 << slot)) && !(dualOwned & (1 << slot)) &&
 	     !gameLocal.world->spawnArgs.GetBool( "no_Weapons" ) ) {
 		dualOwned |= 1 << slot;
@@ -6194,20 +6244,24 @@ void idPlayer::Weapon_GUI( void ) {
 		}
 
 		if ( focusGUIent ) {
-      if (uiPressed && gameLocal.mpGame.IsGametypeCoopBased() && gameLocal.isServer) {
+      if (ui==focusUI && gameLocal.mpGame.IsGametypeCoopBased() && gameLocal.isServer) {
         idBitMsg	msg;
         byte		msgBuf[MAX_EVENT_PARAM_SIZE];
         msg.Init(msgBuf, sizeof(msgBuf));
         msg.BeginWriting();
 
-        msg.WriteInt( focusGUIent->entityNumber );
+        msg.WriteInt( focusGUIent->entityCoopNumber );
         msg.WriteInt( sync_guip.guiId );
         msg.WriteFloat( sync_guip.x );
         msg.WriteFloat( sync_guip.y );
+        msg.WriteBits(uiPressed,1);
         ServerSendEvent(EVENT_GUI_CLICK, &msg, false, entityNumber);
       }
 
 			HandleGuiCommands( focusGUIent, command );
+#ifdef COOP_TEST
+			if(getenv("COOP_ROUTE")) gameLocal.Printf("PANEL_INPUT p=%d down=%d\n",entityNumber,int(uiPressed));
+#endif
 		} else {
 			HandleGuiCommands( this, command );
 		}
@@ -6222,7 +6276,7 @@ idPlayer::UpdateWeapon
 void idPlayer::UpdateWeapon( void ) {
 	if ( spawnArgs.FindKey( "reprisal_rocket_target" ) && !RocketLockTarget() ) spawnArgs.Delete( "reprisal_rocket_target" );
 	if ( pendingDualSlot >= 0 ) TryDrawDualWeapon();
-	if ( dualSlot >= 0 ) SyncDualWeapon();
+	if ( dualSlot >= 0 && !gameLocal.isClient ) SyncDualWeapon();
 	if ( health <= 0 ) {
 		return;
 	}
@@ -8318,7 +8372,7 @@ bool idPlayer::HandleSingleGuiCommand( idEntity *entityGui, idLexer *src ) {
 		return true;
 	}
 	const char *const buyCommands[] = { "medBuy1", "medBuy2", "medBuy3", "medBuy4" };
-	const bool atStation = !gameLocal.isMultiplayer && health > 0 && entityGui && entityGui == focusGUIent &&
+	const bool atStation = (!gameLocal.isMultiplayer || (gameLocal.gameType==GAME_COOP && gameLocal.isServer)) && health > 0 && entityGui && entityGui == focusGUIent &&
 		focusUI && IsMedUpgradeGui( focusUI->Name() );
 	for ( int i = MED_SERUM; i < MED_PAGE_COUNT; ++i ) {
 		if ( token.Icmp( medPages[i].command ) == 0 ) {
@@ -8357,7 +8411,7 @@ bool idPlayer::HandleSingleGuiCommand( idEntity *entityGui, idLexer *src ) {
 
 	if ( token.Icmp( "addhealth" ) == 0 ) {
 		if ( gameLocal.IsReaper() ) return true;
-		if ( !gameLocal.isMultiplayer && entityGui && entityGui == focusGUIent && health > 0 &&
+		if ( (!gameLocal.isMultiplayer || (gameLocal.gameType==GAME_COOP && gameLocal.isServer)) && entityGui && entityGui == focusGUIent && health > 0 &&
 				focusUI && IsMedUpgradeGui( focusUI->Name() ) ) {
 			const int stock = entityGui->spawnArgs.GetInt( "gui_parm1" );
 			const int needed = idMath::ClampInt( 0, HEALTH_PER_DOSE, inventory.maxHealth - health );
@@ -8563,7 +8617,7 @@ void idPlayer::UpdateFocus( void ) {
 
 	// only update the focus character when attack button isn't pressed so players
 	// can still chainsaw NPC's
-	if ( gameLocal.isMultiplayer || ( !focusCharacter && ( usercmd.buttons & BUTTON_ATTACK ) ) ) {
+	if ( (gameLocal.isMultiplayer && gameLocal.gameType!=GAME_COOP) || ( !focusCharacter && ( usercmd.buttons & BUTTON_ATTACK ) ) ) {
 		allowFocus = false;
 	} else {
 		allowFocus = true;
@@ -8690,6 +8744,12 @@ void idPlayer::UpdateFocus( void ) {
 			ClearFocus();
 			focusGUIent = ent;
 			focusUI = ui;
+			sync_guip.guiId=pt.guiId;
+			sync_guip.x=pt.x*SCREEN_WIDTH;
+			sync_guip.y=pt.y*SCREEN_HEIGHT;
+#ifdef COOP_TEST
+			if (getenv("COOP_ROUTE") && oldFocus!=ent) gameLocal.Printf("PANEL p=%d name=%s xy=%g,%g\n",entityNumber,ent->GetName(),sync_guip.x,sync_guip.y);
+#endif
 			if ( oldFocus != ent || ui != oldUI ) {
 				UpdateMedPanel( *this, ui );
 			}
@@ -9535,7 +9595,7 @@ void idPlayer::GrantAllModules() {
 // Ownership is already persisted with the upgrade. The archive is rebuilt from the pickup
 // definitions so old saves, new pickups and campaign transitions use the same source.
 void idPlayer::UpdatePDAModules( bool useListSelection ) {
-	if ( gameLocal.isMultiplayer || !objectiveSystem ) return;
+	if ( (gameLocal.isMultiplayer && gameLocal.gameType!=GAME_COOP) || !objectiveSystem ) return;
 
 	const idDict *catalog = gameLocal.FindEntityDefDict( "reprisal_pda_modules", false );
 	if ( !catalog ) return;
@@ -9969,6 +10029,11 @@ idPlayer::PerformImpulse
 ==============
 */
 void idPlayer::PerformImpulse( int impulse ) {
+	if (gameLocal.gameType==GAME_COOP && gameLocal.isServer && health>0 && !spectating) {
+		if (impulse==IMPULSE_31) { ToggleSecurityShield(); return; }
+		if (impulse==IMPULSE_33) { ToggleDualWield(); return; }
+		if (impulse==IMPULSE_35 && !spawnArgs.FindKey("reprisal_stomp_target")) { StartGloryStomp(); return; }
+	}
 	if ( !gameLocal.isMultiplayer ) {
 		switch ( impulse ) {
 			case IMPULSE_36: {
@@ -10081,6 +10146,10 @@ void idPlayer::PerformImpulse( int impulse ) {
 			break;
 		}
 		case IMPULSE_19: {
+			if (gameLocal.gameType==GAME_COOP) {
+				if (gameLocal.isClient && entityNumber==gameLocal.localClientNum && !spectating && health>0) TogglePDA();
+				break;
+			}
 			// when we're not in single player, IMPULSE_19 is used for showScores
 			// otherwise it opens the pda
 			if ( !gameLocal.isMultiplayer ) {
@@ -13184,6 +13253,33 @@ void idPlayer::WriteToSnapshot( idBitMsgDelta &msg ) const {
 		msg.WriteBits(weaponEnabled, 1);
 		msg.WriteBits(hiddenWeapon, 1);
 		msg.WriteFloat(stamina);
+		msg.WriteInt(dualOwned);
+		msg.WriteShort(dualSlot);
+		msg.WriteBits(dualStowing,1);
+		msg.WriteInt(dualWeapon.GetCoopId());
+		msg.WriteBits(ownsSecurityShield,1);
+		msg.WriteBits(shieldStowed,1);
+		msg.WriteBits(shieldGuard,1);
+		msg.WriteInt(parryUntil);
+		msg.WriteFloat(shieldRaise);
+		msg.WriteFloat(shieldHolster);
+		msg.WriteInt(spawnArgs.GetInt(MED_STEROID_FLAGS));
+		msg.WriteBits(MedLevel(*this),3);
+		msg.WriteInt(spawnArgs.GetInt(MED_KILLS));
+		msg.WriteInt(MedSpent(*this,MedLevel(*this)));
+		msg.WriteInt(spawnArgs.GetInt(MED_ALLOWANCE));
+		msg.WriteBits(SuitLevel(*this),3);
+		msg.WriteShort(inventory.maxHealth);
+		msg.WriteShort(inventory.maxarmor);
+		msg.WriteInt(CoopModuleMask(spawnArgs));
+		msg.WriteInt(dualDrawStart);
+		msg.WriteFloat(dualDrawFrom);
+		msg.WriteFloat(dualDrawTangent);
+		msg.WriteInt(meleeStartTime);
+		msg.WriteInt(meleeEndTime);
+		msg.WriteShort(spawnArgs.GetInt(gloryStyle,"-1"));
+		msg.WriteShort(spawnArgs.GetInt(gloryMove,"-1"));
+		msg.WriteBits(spawnArgs.GetBool(gloryShield),1);
 	}
 }
 
@@ -13242,7 +13338,8 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 
 		bool shouldHide=false;
 
-		objectiveSystemOpen = msg.ReadBits( 1 ) != 0;
+		const bool remotePda=msg.ReadBits( 1 ) != 0;
+		if(entityNumber!=gameLocal.localClientNum) objectiveSystemOpen=remotePda;
 		airTics = msg.ReadInt();
 		noclip = msg.ReadBits( 1 ) != 0;
 		shouldHide = msg.ReadBits( 1 ) != 0;
@@ -13258,6 +13355,60 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 		weaponEnabled = msg.ReadBits(1) != 0;
 		hiddenWeapon = msg.ReadBits(1) != 0;
 		newStamina = msg.ReadFloat();
+		dualOwned = msg.ReadInt();
+		const int slot = msg.ReadShort();
+		dualSlot = slot >= 0 && slot < MAX_WEAPONS ? slot : -1;
+		dualStowing = msg.ReadBits(1)!=0;
+		const int leftId=msg.ReadInt();
+		const int leftIndex=leftId & (MAX_GENTITIES-1);
+		idEntity *left=gameLocal.coopentities[leftIndex];
+		if (dualSlot>=0 && left && left->IsType(idWeapon::Type) && gameLocal.GetCoopId(left)==leftId)
+			{
+				dualWeapon=static_cast<idWeapon*>(left);
+				if(!dualWeapon.GetEntity()->GetOwner()) {
+					left->spawnArgs.SetBool("reprisal_dual_left",true);
+					dualWeapon.GetEntity()->SetOwner(this);
+				}
+			}
+		else dualWeapon=NULL;
+		ownsSecurityShield=msg.ReadBits(1)!=0;
+		shieldStowed=msg.ReadBits(1)!=0;
+		shieldGuard=msg.ReadBits(1)!=0;
+		parryUntil=msg.ReadInt();
+		shieldRaise=msg.ReadFloat();
+		shieldHolster=msg.ReadFloat();
+		const int steroids=msg.ReadInt(), level=msg.ReadBits(3), kills=msg.ReadInt();
+		if(spawnArgs.GetInt(MED_STEROID_FLAGS)!=steroids) spawnArgs.SetInt(MED_STEROID_FLAGS,steroids);
+		if(MedLevel(*this)!=level) spawnArgs.SetInt(MED_LEVEL,Min(level,MED_LEVELS));
+		if(spawnArgs.GetInt(MED_KILLS)!=kills) spawnArgs.SetInt(MED_KILLS,kills);
+		const int spent=msg.ReadInt(), allowance=msg.ReadInt(), suit=msg.ReadBits(3);
+		if(spawnArgs.GetInt(MED_SPENT)!=spent) spawnArgs.SetInt(MED_SPENT,spent);
+		if(spawnArgs.GetInt(MED_ALLOWANCE)!=allowance) spawnArgs.SetInt(MED_ALLOWANCE,allowance);
+		if(SuitLevel(*this)!=suit) spawnArgs.SetInt(MED_SUIT_LEVEL,suit);
+		inventory.maxHealth=msg.ReadShort();
+		inventory.maxarmor=msg.ReadShort();
+		const unsigned mask=msg.ReadInt(), changed=mask^CoopModuleMask(spawnArgs);
+		if(changed) {
+			for(unsigned i=0;i<sizeof(coopModules)/sizeof(*coopModules);++i)
+				if(changed&(1u<<i)) spawnArgs.SetBool(coopModules[i],(mask&(1u<<i))!=0);
+			if(weapon.GetEntity() && weapon.GetEntity()->IsLinked()) {
+				weapon.GetEntity()->RefreshMagazineCapacity();
+				weapon.GetEntity()->ApplyWeaponModuleModel();
+			}
+			if(objectiveSystemOpen && objectiveSystem) UpdatePDAModules();
+		}
+		dualDrawStart=msg.ReadInt();
+		dualDrawFrom=msg.ReadFloat();
+		dualDrawTangent=msg.ReadFloat();
+		meleeStartTime=msg.ReadInt();
+		meleeEndTime=msg.ReadInt();
+		const int style=msg.ReadShort(), move=msg.ReadShort();
+		const bool guard=msg.ReadBits(1)!=0;
+		if(style>=0) spawnArgs.SetInt(gloryStyle,style);
+		else if(spawnArgs.FindKey(gloryStyle)) spawnArgs.Delete(gloryStyle);
+		if(move>=0) spawnArgs.SetInt(gloryMove,move);
+		else if(spawnArgs.FindKey(gloryMove)) spawnArgs.Delete(gloryMove);
+		if(guard!=spawnArgs.GetBool(gloryShield)) spawnArgs.SetBool(gloryShield,guard);
 		if (entityNumber != gameLocal.localClientNum || !net_clientSideMovement.GetBool() || !allowClientsideMovement) {
 			stamina = newStamina;
 		}
@@ -13321,8 +13472,10 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 			weapon.GetEntity()->OwnerDied();
 		}
 	} else if ( oldHealth <= 0 && health > 0 ) {
-		// respawn
+		// Init restores map defaults. Preserve the authoritative health of this snapshot.
+		const int respawnHP=health;
 		Init();
+		health=respawnHP;
 		clientSpawnedByServer = true;
 		StopRagdoll();
 		SetPhysics( &physicsObj );
@@ -13471,6 +13624,26 @@ bool idPlayer::ClientReceiveEvent( int event, int time, const idBitMsg &msg ) {
 	bool start;
 
 	switch ( event ) {
+		case EVENT_GUI_CLICK: {
+			const int index=msg.ReadInt(), panel=msg.ReadInt();
+			const float x=msg.ReadFloat(), y=msg.ReadFloat();
+			const bool down=msg.ReadBits(1)!=0;
+			if (index<0 || index>=MAX_GENTITIES || panel<1 || panel>3 ||
+			    !(x>=0 && x<=SCREEN_WIDTH && y>=0 && y<=SCREEN_HEIGHT)) return true;
+			idEntity *ent=gameLocal.coopentities[index];
+			renderEntity_t *model=ent?ent->GetRenderEntity():NULL;
+			idUserInterface *gui=model?model->gui[panel-1]:NULL;
+			if (!gui || !gui->IsInteractive()) return true;
+			// Replay pointer feedback only. Map commands execute on the server.
+			sysEvent_t ev=sys->GenerateMouseMoveEvent(-2000,-2000);
+			gui->HandleEvent(&ev,gameLocal.time);
+			ev=sys->GenerateMouseMoveEvent(int(x),int(y));
+			gui->HandleEvent(&ev,gameLocal.time);
+			ev=sys->GenerateMouseButtonEvent(1,down);
+			gui->HandleEvent(&ev,gameLocal.time);
+			ent->UpdateVisuals();
+			return true;
+		}
 		case EVENT_EXIT_TELEPORTER:
 			Event_ExitTeleporter();
 			return true;
@@ -13568,6 +13741,7 @@ idPlayer::ShowTip
 ===============
 */
 void idPlayer::ShowTip( const char *title, const char *tip, bool autoHide ) {
+	if (!hud) return;
 	if ( tipUp ) {
 		return;
 	}
@@ -13801,7 +13975,7 @@ void idPlayer::InterpolateRenderView( renderView_t& view ) const
 
 
 bool idPlayer::HasMeleeControl() const {
-	return !MarineHelmet::Busy( *this ) && !gameLocal.isMultiplayer && health > 0 && !spectating && !objectiveSystemOpen &&
+	return !MarineHelmet::Busy( *this ) && (!gameLocal.isMultiplayer || gameLocal.gameType==GAME_COOP) && health > 0 && !spectating && !objectiveSystemOpen &&
 	       !gameLocal.inCinematic && !privateCameraView && !gameLocal.GetCamera() &&
 	       !focusCharacter && influenceActive == INFLUENCE_NONE;
 }
@@ -13853,7 +14027,7 @@ bool idPlayer::SupportsOffhandItem( int slot ) const {
 // pickups, and dual wield continue to use their original, narrower allowlist.
 bool idPlayer::ShieldShotgun( int slot ) const {
 	if(!cvarSystem->GetCVarBool("g_allowBreach")) return false;
-	if ( gameLocal.isMultiplayer || slot<0 || slot>=MAX_WEAPONS ) return false;
+	if ( (gameLocal.isMultiplayer && gameLocal.gameType!=GAME_COOP) || slot<0 || slot>=MAX_WEAPONS ) return false;
 	const char *name=spawnArgs.GetString(va("def_weapon%d",slot));
 	return ( !idStr::Icmp(name,"weapon_shotgun") || !idStr::Icmp(name,"weapon_shotgun_double") ) &&
 	       CombatSteroid(*this, MED_HEAVY_GRIP);

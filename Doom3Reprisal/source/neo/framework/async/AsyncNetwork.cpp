@@ -197,6 +197,7 @@ void idAsyncNetwork::WriteUserCmdDelta( idBitMsg &msg, const usercmd_t &cmd, con
 		msg.WriteDeltaShort( base->angles[0], cmd.angles[0] );
 		msg.WriteDeltaShort( base->angles[1], cmd.angles[1] );
 		msg.WriteDeltaShort( base->angles[2], cmd.angles[2] );
+	msg.WriteDeltaByte(base->flags & 30,cmd.flags & 30);
 		return;
 	}
 
@@ -210,6 +211,7 @@ void idAsyncNetwork::WriteUserCmdDelta( idBitMsg &msg, const usercmd_t &cmd, con
 	msg.WriteShort( cmd.angles[0] );
 	msg.WriteShort( cmd.angles[1] );
 	msg.WriteShort( cmd.angles[2] );
+	msg.WriteByte(cmd.flags & 30);
 }
 
 /*
@@ -231,6 +233,7 @@ void idAsyncNetwork::ReadUserCmdDelta( const idBitMsg &msg, usercmd_t &cmd, cons
 		cmd.angles[0] = msg.ReadDeltaShort( base->angles[0] );
 		cmd.angles[1] = msg.ReadDeltaShort( base->angles[1] );
 		cmd.angles[2] = msg.ReadDeltaShort( base->angles[2] );
+	cmd.flags = msg.ReadDeltaByte(base->flags & 30) & 30;
 		return;
 	}
 
@@ -244,6 +247,7 @@ void idAsyncNetwork::ReadUserCmdDelta( const idBitMsg &msg, usercmd_t &cmd, cons
 	cmd.angles[0] = msg.ReadShort();
 	cmd.angles[1] = msg.ReadShort();
 	cmd.angles[2] = msg.ReadShort();
+	cmd.flags = msg.ReadByte() & 30;
 }
 
 /*

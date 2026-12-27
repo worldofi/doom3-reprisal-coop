@@ -2469,7 +2469,7 @@ void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir
 					spawnArgs.SetInt("reprisal_palm_until",gameLocal.time+12000);
 			}
 			Pain( inflictor, attacker, damage, dir, location );
-			if ( IsType(idAI::Type) && !gameLocal.isMultiplayer )
+			if ( IsType(idAI::Type) && (!gameLocal.isMultiplayer || (gameLocal.isServer && gameLocal.gameType==GAME_COOP)) )
 				static_cast<idAI*>(this)->TryGloryStagger(health + damage);
 		}
 	} else {

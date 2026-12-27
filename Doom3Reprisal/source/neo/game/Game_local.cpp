@@ -372,6 +372,24 @@ void CoopSample() {
 	}
 	idPlayer *p=gameLocal.GetClientByNum(0);
 	if (!p) return;
+	if (getenv("COOP_ROUTE")) {
+		if((t/256)%4==0) {
+			const char *names[]={"func_door_1","func_door_9","marscity_sec_checkin_1","scan_anchor","biostart_relay","stepontrigger","trigger_once_15","player_pda"};
+			for(const char *n:names){
+				idEntity *e=gameLocal.FindEntity(n);
+				if(!e)continue;
+				gameLocal.Printf("OBS t=%d name=%s pos=%s hidden=%d lock=%d\n",t,n,e->GetPhysics()->GetOrigin().ToString(),int(e->IsHidden()),e->IsType(idDoor::Type)?static_cast<idDoor*>(e)->IsLocked():-1);
+			}
+		}
+		if (gameLocal.isServer && (t/256)%4==0) {
+			for(int i=0;i<2;++i){
+				idPlayer *actor=gameLocal.GetClientByNum(i);
+				if(!actor)continue;
+				gameLocal.Printf("ROUTE t=%d p=%d pos=%s view=%s scene=%d pdas=%d\n",t,i,actor->GetPhysics()->GetOrigin().ToString(),actor->GetViewAngles().ToString(),int(gameLocal.inCinematic),actor->inventory.pdas.Num());
+			}
+		}
+		return;
+	}
 	if (getenv("COOP_STRESS")) {
 		static int cycle=0;
 		if (gameLocal.isServer && t/90000>cycle) {

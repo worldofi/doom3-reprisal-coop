@@ -287,6 +287,22 @@ void idPlayerStart::TeleportPlayer( idPlayer *player ) {
 		// direct to exit, Teleport will take care of the killbox
 		player->Teleport( GetPhysics()->GetOrigin(), GetPhysics()->GetAxis().ToAngles(), NULL );
 
+		// The arrival cinematic stages the squad in a separate set. Only its
+		// final scripted landing should also release the other player.
+		if (gameLocal.isServer && gameLocal.gameType==GAME_COOP &&
+			!idStr::Icmp(gameLocal.GetMapName(),"maps/game/mars_city1.map") &&
+			!idStr::Icmp(GetName(),"info_player_teleport_1")) {
+			for(int i=0;i<gameLocal.numClients;++i) {
+				idPlayer *other=gameLocal.GetClientByNum(i);
+				if(!other || other==player || other->spectating || other->health<=0) continue;
+				idVec3 pos=GetPhysics()->GetOrigin()+idVec3(0,0,4.25f);
+				if(other->FindCoopSpawn(pos)) {
+					other->Teleport(pos,GetPhysics()->GetAxis().ToAngles(),NULL);
+					gameLocal.Printf("COOP arrival player=%d position=%s\n",i,pos.ToString());
+				} else gameLocal.Warning("No safe arrival position for player %d",i);
+			}
+		}
+
 		// multiplayer hijacked this entity, so only push the player in multiplayer
 		if ( gameLocal.isMultiplayer ) {
 			player->GetPhysics()->SetLinearVelocity( GetPhysics()->GetAxis()[0] * pushVel );

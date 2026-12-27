@@ -13,7 +13,7 @@ static int DualTrigger( bool left ) {
 // Map the two optional explicit bindings before the normal shot/reload
 // filters. They follow the named hand even if the primary pair is reversed.
 void idPlayer::MapDualTriggers() {
-	if ( !(usercmd.flags & (UCF_DUAL_LEFT | UCF_DUAL_RIGHT)) || gameLocal.isMultiplayer ||
+	if ( !(usercmd.flags & (UCF_DUAL_LEFT | UCF_DUAL_RIGHT)) || (gameLocal.isMultiplayer && gameLocal.gameType!=GAME_COOP) ||
 	     !DualWielding() || currentWeapon!=dualSlot || currentWeapon!=idealWeapon ||
 	     health<=0 || objectiveSystemOpen || gameLocal.inCinematic || ActiveGui() ||
 	     focusCharacter || influenceActive || !weaponEnabled || hiddenWeapon ) return;
@@ -75,7 +75,7 @@ int idPlayer::MagazineRounds( int slot, bool leftHand ) const {
 }
 
 int idPlayer::OtherHandRounds( const idWeapon *hand, const char *type ) const {
-	if ( gameLocal.isMultiplayer || !dualOwned || !type ) return 0;
+	if ( (gameLocal.isMultiplayer && gameLocal.gameType!=GAME_COOP) || !dualOwned || !type ) return 0;
 	const int slot = SlotForWeapon( type );
 	if ( slot < 0 || !(dualOwned & (1 << slot)) ) return 0;
 	return Max( 0, MagazineRounds( slot, !hand->IsLeftGun() ) );
@@ -194,7 +194,7 @@ void idPlayer::ToggleDualWield() {
 
 void idPlayer::TryDrawDualWeapon() {
 	if (!cvarSystem->GetCVarBool("g_allowDual")) { pendingDualSlot=-1; return; }
-	if ( pendingDualSlot != currentWeapon || idealWeapon != currentWeapon || gameLocal.isMultiplayer ||
+	if ( pendingDualSlot != currentWeapon || idealWeapon != currentWeapon || (gameLocal.isMultiplayer && (!gameLocal.isServer || gameLocal.gameType!=GAME_COOP)) ||
 	     health <= 0 || spectating || gameLocal.inCinematic || hiddenWeapon || !weaponEnabled || privateCameraView ||
 	     objectiveSystemOpen || gameLocal.world->spawnArgs.GetBool( "no_Weapons" ) || !(dualOwned & inventory.weapons & (1 << currentWeapon)) ) {
 		pendingDualSlot = -1;

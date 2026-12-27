@@ -315,6 +315,16 @@ void idPlayer::StartGloryStomp() {
 		score = centered;
 	}
 	if ( !best ) return;
+	// Reserve through the active player's generation-qualified target. The
+	// reservation expires with the move, death or disconnect, without a timer.
+	if(gameLocal.gameType==GAME_COOP) {
+		if(!gameLocal.isServer) return;
+		for(int i=0;i<gameLocal.numClients;++i) {
+			idPlayer *p=gameLocal.GetClientByNum(i);
+			if(p && p!=this && p->health>0 && !p->spectating &&
+				p->spawnArgs.GetInt(stompKey,"-1")==gameLocal.GetSpawnId(best)) return;
+		}
+	}
 	spawnArgs.Delete("reprisal_twice");
 	spawnArgs.Delete("reprisal_combo_until");
 	spawnArgs.Delete("reprisal_combo_slot");

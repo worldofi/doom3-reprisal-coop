@@ -682,7 +682,25 @@ void idAsyncClient::SendUsercmdsToServer( void ) {
 	index = gameFrame & ( MAX_USERCMD_BACKUP - 1 );
 	userCmds[index][clientNum] = usercmdGen->GetDirectUsercmd();
 #ifdef COOP_TEST
-	if (getenv("COOP_TEST")) {
+	if (getenv("COOP_ROUTE")) {
+		// Local automation only: forward, strafe, yaw/pitch offsets, buttons.
+		static int next=0,forward=0,side=0,yaw=0,pitch=0,buttons=0;
+		if (Sys_Milliseconds()>=next) {
+			next=Sys_Milliseconds()+100;
+			FILE *in=fopen(getenv("COOP_ROUTE"),"r");
+			if(in) {
+				if(fscanf(in,"%d %d %d %d %d",&forward,&side,&yaw,&pitch,&buttons)!=5)
+					forward=side=yaw=pitch=buttons=0;
+				fclose(in);
+			}
+		}
+		usercmd_t &input=userCmds[index][clientNum];
+		input.forwardmove=idMath::ClampInt(-127,127,forward);
+		input.rightmove=idMath::ClampInt(-127,127,side);
+		input.angles[1]=ANGLE2SHORT(yaw);
+		input.angles[0]=ANGLE2SHORT(pitch);
+		input.buttons=buttons&255;
+	} else if (getenv("COOP_TEST")) {
 		usercmd_t &input=userCmds[index][clientNum];
 		static int start=gameTime;
 		int t=gameTime-start;

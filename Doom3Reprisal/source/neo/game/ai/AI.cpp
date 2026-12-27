@@ -4973,7 +4973,7 @@ void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const id
 	}
 
 	// Count a hostile monster's first death, including player-owned splash and Soul Cube kills.
-	if ( !gameLocal.isMultiplayer && attacker && attacker->IsType( idPlayer::Type ) &&
+	if ( (!gameLocal.isMultiplayer || (gameLocal.isServer && gameLocal.gameType==GAME_COOP)) && attacker && attacker->IsType( idPlayer::Type ) &&
 			!idStr::Icmpn( GetEntityDefName(), "monster_", 8 ) ) {
 		idPlayer *killer = static_cast<idPlayer *>( attacker );
 		if ( team != killer->team && !spawnArgs.GetBool("reprisal_resurrected") ) {
@@ -6435,11 +6435,22 @@ void idAI::UpdateWallSlide() {
 static const int KNEE_STUMBLE_MS = 620;
 static const int RECOVERY_BLEND_MS = 180;
 
+static const idPlayer *FinisherPlayer(const idAI &target) {
+	if(gameLocal.gameType!=GAME_COOP) return gameLocal.GetLocalPlayer();
+	for(int i=0;i<gameLocal.numClients;++i) {
+		const idPlayer *p=gameLocal.GetClientByNum(i);
+		if(p && p->health>0 && !p->spectating && p->team!=target.team && p->GloryKillsUnlocked()) return p;
+	}
+	return NULL;
+}
 bool idAI::CanGloryStagger() {
+	const bool coopGround=gameLocal.gameType==GAME_COOP && !gameLocal.inCinematic && !num_cinematics &&
+		!IsHidden() && health>0 && fl.takedamage && !GetBindMaster() && move.moveType==MOVETYPE_ANIM &&
+		GetPhysics()==&physicsObj && !disableGravity && !spawnArgs.GetInt("reprisal_trample_rise");
 	const bool hover=move.moveType==MOVETYPE_FLY && !idStr::Icmp(GetEntityDefName(),"monster_flying_cacodemon") &&
 		!gameLocal.isMultiplayer && !gameLocal.inCinematic && !num_cinematics && !IsHidden() && health>0 &&
 		fl.takedamage && !GetBindMaster() && GetPhysics()==&physicsObj;
-	return (hover || CanTakeLimbWound()) && !cinematic && !IsActiveAF() && !kickImpactUntil &&
+	return (hover || coopGround || CanTakeLimbWound()) && !cinematic && !IsActiveAF() && !kickImpactUntil &&
 		!spawnArgs.GetInt("reprisal_crawl_stage") && !spawnArgs.GetInt("reprisal_trample_down") &&
 		!spawnArgs.FindKey("reprisal_hook_tug") && !spawnArgs.FindKey("reprisal_dragon_walk") &&
 		!spawnArgs.FindKey("reprisal_imp_contact_end") && !corpseGore::HeadMissing(this);
@@ -6483,14 +6494,14 @@ bool idAI::TryShieldPin( idPlayer *marine, const idVec3 &direction ) {
 }
 
 void idAI::TryGloryStagger( int previousHealth, bool pin ) {
+	const idPlayer *marine=FinisherPlayer(*this);
 	const int full = spawnArgs.GetInt("health");
 	// A crossing, not a low-health loop. Extra pellets cannot refresh the timer.
 	const int threshold=full/4;
 	if ( health <= 0 || (!pin && (health > threshold || previousHealth <= threshold)) ||
 	     !CanGloryStagger() || spawnArgs.GetBool("boss") || spawnArgs.GetBool("big_monster") ||
 	     spawnArgs.FindKey("reprisal_boss_label") || spawnArgs.GetBool("reprisal_portal_baron") ||
-	     UsesRetailDeath(this) || !gameLocal.GetLocalPlayer() ||
-	     team == gameLocal.GetLocalPlayer()->team || !gameLocal.GetLocalPlayer()->GloryKillsUnlocked() ) return;
+	     UsesRetailDeath(this) || !marine || team==marine->team || !marine->GloryKillsUnlocked() ) return;
 	const char *script = spawnArgs.GetString("scriptobject");
 	gloryKind_t kind = GLORY_NONE;
 	if ( hasLaunchers ) kind=GLORY_REVENANT;
@@ -6608,7 +6619,7 @@ void idAI::UpdateGloryStagger() {
 	animator.ForceUpdate();
 	// A loaded save can still contain a pre-upgrade stagger. Release it
 	// normally unless a finisher had already been committed in that save.
-	const idPlayer *player=gameLocal.GetLocalPlayer();
+	const idPlayer *player=FinisherPlayer(*this);
 	const bool enabled=player && player->GloryKillsUnlocked();
 	if ( (enabled || (player && player->spawnArgs.GetInt("reprisal_stomp_target")==gameLocal.GetSpawnId(this))) &&
 	     GloryTarget() != GLORY_NONE ) return;
@@ -8858,6 +8869,11 @@ void idAI::WriteToSnapshot( idBitMsgDelta &msg ) const {
 	msg.WriteDeltaFloat( 0.0f, deltaViewAngles[2] );
 	msg.WriteDeltaFloat( 0.0f , deltaViewAngles.yaw);
 	msg.WriteShort( health );
+	msg.WriteInt(spawnArgs.GetInt("remake_sever_mask"));
+	msg.WriteInt(spawnArgs.GetInt("reprisal_hanging"));
+	msg.WriteInt(renderEntity.burnedParts);
+	msg.WriteShort(spawnArgs.GetInt("reprisal_daze_kind"));
+	msg.WriteInt(spawnArgs.GetInt("reprisal_daze_end"));
 	msg.WriteBits( move.moveType, idMath::BitsForInteger(NUM_MOVETYPES)); 
 	msg.WriteBits( move.moveCommand, idMath::BitsForInteger(NUM_MOVE_COMMANDS)); 
 	msg.WriteBits( move.moveStatus, idMath::BitsForInteger(NUM_MOVE_STATUS));
@@ -8960,6 +8976,25 @@ void idAI::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	deltaViewAngles[2] = msg.ReadDeltaFloat( 0.0f );
 	deltaViewAngles.yaw = msg.ReadDeltaFloat( 0.0f );
 	health = msg.ReadShort();
+	const int sever=msg.ReadInt(), hanging=msg.ReadInt(), burned=msg.ReadInt();
+	if(sever!=spawnArgs.GetInt("remake_sever_mask") ||
+	   hanging!=spawnArgs.GetInt("reprisal_hanging") || burned!=renderEntity.burnedParts) {
+		spawnArgs.SetInt("remake_sever_mask",sever);
+		spawnArgs.SetInt("reprisal_hanging",hanging);
+		renderEntity.burnedParts=burned;
+		if(g_bloodEffects.GetBool()) corpseGore::ApplyAppearance(this);
+		UpdateVisuals();
+	}
+	const int dazeKind=msg.ReadShort(), dazeEnd=msg.ReadInt();
+	if(dazeKind && health>0) {
+		spawnArgs.SetInt("reprisal_daze_kind",dazeKind);
+		spawnArgs.SetInt("reprisal_daze_end",dazeEnd);
+		combatReactUntil=dazeEnd;
+	} else if(spawnArgs.FindKey("reprisal_daze_kind")) {
+		if(combatReactUntil==spawnArgs.GetInt("reprisal_daze_end")) combatReactUntil=0;
+		spawnArgs.Delete("reprisal_daze_kind");
+		spawnArgs.Delete("reprisal_daze_end");
+	}
 	move.moveType = static_cast<moveType_t>(msg.ReadBits(idMath::BitsForInteger(NUM_MOVETYPES)));
 	move.moveCommand = static_cast<moveCommand_t>(msg.ReadBits(idMath::BitsForInteger(NUM_MOVE_COMMANDS)));
 	move.moveStatus = static_cast<moveStatus_t>(msg.ReadBits(idMath::BitsForInteger(NUM_MOVE_STATUS)));
