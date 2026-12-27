@@ -47,7 +47,7 @@ If you have questions concerning this license or the applicable additional terms
 #endif
 
 // the "gameversion" client command will print this plus compile date
-#define	GAME_VERSION			"reprisal-coop-dev-2"
+#define	GAME_VERSION			"reprisal-coop-dev-3"
 
 #define	MAX_CLIENTS				32
 #define	GENTITYNUM_BITS			12
@@ -78,7 +78,7 @@ If you have questions concerning this license or the applicable additional terms
 // mod version info
 
 #define GAME_MOD_NAME			"Doom 3 Reprisal COOP"
-#define GAME_MOD_VERSION		"0.2-dev (Reprisal 2.0 + LibreCoop)"
+#define GAME_MOD_VERSION		"0.3-dev (Reprisal 2.0 + LibreCoop)"
 
 extern void gameError( const char *fmt, ... );
 

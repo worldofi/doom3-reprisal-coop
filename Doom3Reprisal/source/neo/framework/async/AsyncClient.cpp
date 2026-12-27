@@ -686,6 +686,12 @@ void idAsyncClient::SendUsercmdsToServer( void ) {
 		usercmd_t &input=userCmds[index][clientNum];
 		static int start=gameTime;
 		int t=gameTime-start;
+		if (getenv("COOP_STRESS") && t>12000) {
+			const int phase=t%8000;
+			input.forwardmove=phase<1200 ? 90 : phase<2400 ? -90 : 0;
+			input.rightmove=phase>4000 && phase<4800 ? 80 : phase>=4800 && phase<5600 ? -80 : 0;
+			if (phase<700) input.buttons|=BUTTON_ATTACK;
+		}
 		if (t>5500 && t<(clientNum==0 ? 9800 : 7300)) input.forwardmove=127;
 		if (t>10500 && t<11300 && clientNum==0) input.forwardmove=-127;
 		if (t>8500 && t<9500) input.buttons|=BUTTON_ATTACK;

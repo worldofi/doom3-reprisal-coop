@@ -53,7 +53,7 @@ class idCompressor;
 #define CONNECTIONLESS_MESSAGE_ID		-1			// id for connectionless messages
 #define CONNECTIONLESS_MESSAGE_ID_MASK	0x7FFF		// value to mask away connectionless message id
 
-#define MAX_MSG_QUEUE_SIZE				16384		// must be a power of 2
+#define MAX_MSG_QUEUE_SIZE				65536		// bounded burst backlog; packet cap remains 16 KiB
 
 
 class idMsgQueue {
@@ -68,7 +68,8 @@ public:
 	int				GetSpaceLeft( void ) const;
 	int				GetFirst( void ) const { return first; }
 	int				GetLast( void ) const { return last; }
-	void			CopyToBuffer( byte *buf ) const;
+	void			CopyToBuffer( byte *buf, int count ) const;
+	int PrefixSize(int budget) const;
 
 private:
 	byte			buffer[MAX_MSG_QUEUE_SIZE];
@@ -143,6 +144,7 @@ public:
 
 					// Returns true if a new reliable message is available and stores the message.
 	bool			GetReliableMessage( idBitMsg &msg );
+	int PendingReliableBytes() const { return reliableSend.GetTotalSize(); }
 
 					// Removes any pending outgoing or incoming reliable messages.
 	void			ClearReliableMessages( void );
@@ -192,7 +194,7 @@ private:
 	idMsgQueue		reliableReceive;
 
 private:
-	void			WriteMessageData( idBitMsg &out, const idBitMsg &msg );
+	void			WriteMessageData( idBitMsg &out, const idBitMsg &msg, int reliableBytes );
 	bool			ReadMessageData( idBitMsg &out, const idBitMsg &msg );
 
 	void			UpdateOutgoingRate( const int time, const int size );

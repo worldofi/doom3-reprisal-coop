@@ -3228,14 +3228,19 @@ Initializes all non-persistant parts of playerState
 when called here with spectating set to true, just place yourself and init
 ============
 */
+static idCVar coopMinHealth("si_coopRespawnHealth","100",CVAR_GAME|CVAR_SERVERINFO|CVAR_INTEGER,"Minimum HP on cooperative respawn",1,200);
+static idCVar coopFriendlyFire("si_coopFriendlyFire","0",CVAR_GAME|CVAR_SERVERINFO|CVAR_BOOL,"Allow cooperative teammate damage");
+
 void idPlayer::SpawnToPoint( const idVec3 &spawn_origin, const idAngles &spawn_angles ) {
 	idVec3 spec_origin;
 
 	assert( !gameLocal.isClient );
 
+	const bool deadCoop = gameLocal.isServer && gameLocal.gameType == GAME_COOP && !spectating && health <= 0;
 	respawning = true;
 
 	Init();
+	if (deadCoop && health < coopMinHealth.GetInteger()) health = coopMinHealth.GetInteger();
 
 	fl.noknockback = false;
 
@@ -11410,6 +11415,9 @@ idPlayer::shieldHit_t idPlayer::DamageWithOrigin( idEntity *inflictor, idEntity 
 	if ( gameLocal.isClient ) {
 		return SHIELD_MISS;
 	}
+
+	if (gameLocal.gameType == GAME_COOP && !coopFriendlyFire.GetBool() &&
+		attacker && attacker != this && attacker->IsType(idPlayer::Type)) return SHIELD_MISS;
 
 	if ( !fl.takedamage || noclip || spectating || gameLocal.inCinematic ) {
 		return SHIELD_MISS;

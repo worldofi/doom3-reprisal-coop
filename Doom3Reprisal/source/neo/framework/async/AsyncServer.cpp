@@ -626,6 +626,7 @@ idAsyncServer::ClearClient
 void idAsyncServer::ClearClient( int clientNum ) {
 	serverClient_t &client = clients[clientNum];
 	client.clientId = 0;
+	client.reliableDropPending = false;
 	client.clientState = SCS_FREE;
 	client.clientPrediction = 0;
 	client.clientAheadTime = 0;
@@ -659,6 +660,7 @@ void idAsyncServer::InitClient( int clientNum, int clientId, int clientRate ) {
 
 	// clear the server client
 	serverClient_t &client = clients[clientNum];
+	client.reliableDropPending = false;
 	client.clientId = clientId;
 	client.clientState = SCS_CONNECTED;
 	client.clientPrediction = 0;
@@ -788,9 +790,11 @@ void idAsyncServer::SendReliableMessage( int clientNum, const idBitMsg &msg ) {
 	if ( clientNum == localClientNum ) {
 		return;
 	}
+	// Game callbacks may be iterating entities. Never delete a player from inside one.
+	if (clients[clientNum].reliableDropPending) return;
 	if ( !clients[ clientNum ].channel.SendReliableMessage( msg ) ) {
-		clients[ clientNum ].channel.ClearReliableMessages();
-		DropClient( clientNum, "#str_07136" );
+		clients[clientNum].reliableDropPending = true;
+		common->Warning("Deferred reliable drop client=%d bytes=%d",clientNum,msg.GetSize());
 	}
 }
 
@@ -812,6 +816,12 @@ void idAsyncServer::CheckClientTimeouts( void ) {
 			continue;
 		}
 
+		if (client.reliableDropPending) {
+			client.channel.ClearReliableMessages();
+			if (client.clientState > SCS_ZOMBIE) DropClient(i, "#str_07136");
+			client.reliableDropPending = false;
+			continue;
+		}
 		if ( client.lastPacketTime > serverTime ) {
 			client.lastPacketTime = serverTime;
 			continue;
@@ -1152,6 +1162,12 @@ bool idAsyncServer::SendSnapshotToClient( int clientNum ) {
 
 	if ( idAsyncNetwork::verbose.GetInteger() == 2 ) {
 		common->Printf( "sending snapshot to client %d: gameInitId = %d, gameFrame = %d, gameTime = %d\n", clientNum, gameInitId, gameFrame, gameTime );
+	}
+
+	// Drain a burst in ordered batches before producing another large snapshot.
+	if (client.channel.PendingReliableBytes() > MAX_MESSAGE_SIZE/2) {
+		client.lastSnapshotTime=serverTime;
+		return SendEmptyToClient(clientNum,true);
 	}
 
 	// how far is the client ahead of the server minus the packet delay

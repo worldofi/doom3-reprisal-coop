@@ -372,6 +372,14 @@ void CoopSample() {
 	}
 	idPlayer *p=gameLocal.GetClientByNum(0);
 	if (!p) return;
+	if (getenv("COOP_STRESS")) {
+		static int cycle=0;
+		if (gameLocal.isServer && t/90000>cycle) {
+			idPlayer *victim=gameLocal.GetClientByNum(cycle++%2);
+			if (victim && victim->health>0) victim->Kill(false,false);
+		}
+		return;
+	}
 	static bool opened=false, hit=false;
 	for (idEntity *e=gameLocal.spawnedEntities.Next();e;e=e->spawnNode.Next()) {
 		float d=(e->GetPhysics()->GetOrigin()-idVec3(-224,-2236,16)).Length();

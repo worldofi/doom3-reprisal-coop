@@ -1355,7 +1355,26 @@ static bool StartReprisalLauncher() {
     return true;
 }
 
+#include <dbghelp.h>
+#pragma comment(lib,"dbghelp.lib")
+static LONG WINAPI CoopDump(EXCEPTION_POINTERS *ex) {
+	char path[MAX_PATH];
+	DWORD len=GetEnvironmentVariableA("REPRISAL_COOP_HOME",path,MAX_PATH);
+	if (len && len+40<MAX_PATH) {
+		char file[MAX_PATH];
+		if (sprintf_s(file,"%s\\crash-%lu-%lu.dmp",path,GetCurrentProcessId(),GetTickCount())>0) {
+			HANDLE h=CreateFileA(file,GENERIC_WRITE,0,NULL,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,NULL);
+			if(h!=INVALID_HANDLE_VALUE){
+				MINIDUMP_EXCEPTION_INFORMATION info={GetCurrentThreadId(),ex,FALSE};
+				MiniDumpWriteDump(GetCurrentProcess(),GetCurrentProcessId(),h,MiniDumpNormal,&info,NULL,NULL);
+				CloseHandle(h);
+			}
+		}
+	}
+	return EXCEPTION_CONTINUE_SEARCH;
+}
 int SDL_main(int argc, char *argv[]) {
+	SetUnhandledExceptionFilter(CoopDump);
 	if (argc == 1 && StartReprisalLauncher()) return 0;
 	// as the very first thing, redirect stdout to dhewm3log.txt (and stderr to stderr.txt)
 	// so we can log

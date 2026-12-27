@@ -103,6 +103,7 @@ typedef enum {
 typedef struct serverClient_s {
 	int					clientId;
 	serverClientState_t	clientState;
+	bool reliableDropPending;
 	int					clientPrediction;
 	int					clientAheadTime;
 	int					clientRate;

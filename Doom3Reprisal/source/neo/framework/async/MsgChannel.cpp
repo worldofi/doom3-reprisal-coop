@@ -142,13 +142,25 @@ int idMsgQueue::GetSpaceLeft( void ) const {
 idMsgQueue::CopyToBuffer
 ===============
 */
-void idMsgQueue::CopyToBuffer( byte *buf ) const {
-	if ( startIndex <= endIndex ) {
-		memcpy( buf, buffer + startIndex, endIndex - startIndex );
-	} else {
-		memcpy( buf, buffer + startIndex, sizeof( buffer ) - startIndex );
-		memcpy( buf + sizeof( buffer ) - startIndex, buffer, endIndex );
+// Copy only complete records. ACK processing alone advances the ring.
+int idMsgQueue::PrefixSize(int budget) const {
+	const int total=GetTotalSize();
+	if(total<=budget) return total;
+	int used=0;
+	while (used+6<=budget && used+6<=total) {
+		const int i=(startIndex+used)&(MAX_MSG_QUEUE_SIZE-1);
+		const int size=buffer[i] | (int(buffer[(i+1)&(MAX_MSG_QUEUE_SIZE-1)])<<8);
+		if(used+6+size>budget || used+6+size>total) break;
+		used+=6+size;
 	}
+	return used;
+}
+
+void idMsgQueue::CopyToBuffer(byte *buf, int count) const {
+	assert(count>=0 && count<=GetTotalSize());
+	const int firstPart=Min(count, MAX_MSG_QUEUE_SIZE-startIndex);
+	memcpy(buf,buffer+startIndex,firstPart);
+	memcpy(buf+firstPart,buffer,count-firstPart);
 }
 
 /*
@@ -331,7 +343,30 @@ bool idMsgChannel::ReadyToSend( const int time ) const {
 idMsgChannel::WriteMessageData
 ================
 */
-void idMsgChannel::WriteMessageData( idBitMsg &out, const idBitMsg &msg ) {
+#ifdef COOP_TEST
+// Local ring regression: walk past wrap, retain unacknowledged records and
+// check that a prefix ends exactly before an incomplete record.
+static bool CoopQueueTest() {
+	idMsgQueue q;
+	byte src[994], out[16000];
+	for(int round=0; round<6; ++round) {
+		for(int j=0;j<20;++j) {
+			memset(src,round*20+j,sizeof(src));
+			if(!q.Add(src,sizeof(src))) return false;
+		}
+		if(q.PrefixSize(999)!=0 || q.PrefixSize(15999)!=15000 || q.PrefixSize(16000)!=16000) return false;
+		q.CopyToBuffer(out,16000);
+		if(q.GetTotalSize()!=20000) return false;
+		for(int j=0;j<20;++j) {
+			int len=0;
+			if(!q.Get(src,len) || len!=994) return false;
+			for(int k=0;k<len;++k) if(src[k]!=round*20+j || (j<16 && out[j*1000+6+k]!=src[k])) return false;
+		}
+	}
+	return q.GetTotalSize()==0;
+}
+#endif
+void idMsgChannel::WriteMessageData( idBitMsg &out, const idBitMsg &msg, int reliableBytes ) {
 	idBitMsg tmp;
 	byte tmpBuf[MAX_MESSAGE_SIZE];
 
@@ -341,8 +376,8 @@ void idMsgChannel::WriteMessageData( idBitMsg &out, const idBitMsg &msg ) {
 	tmp.WriteInt( reliableReceive.GetLast() );
 
 	// write reliable messages
-	reliableSend.CopyToBuffer( tmp.GetData() + tmp.GetSize() );
-	tmp.SetSize( tmp.GetSize() + reliableSend.GetTotalSize() );
+	reliableSend.CopyToBuffer( tmp.GetData() + tmp.GetSize(), reliableBytes );
+	tmp.SetSize( tmp.GetSize() + reliableBytes );
 	tmp.WriteShort( 0 );
 
 	// write data
@@ -471,6 +506,14 @@ idMsgChannel::SendMessage
 */
 int idMsgChannel::SendMessage( idPort &port, const int time, const idBitMsg &msg ) {
 	int totalLength;
+#ifdef COOP_TEST
+	static bool tested=false;
+	if(!tested && getenv("COOP_TEST")) {
+		tested=true;
+		if(!CoopQueueTest()) common->FatalError("Coop queue test failed");
+		common->Printf("COOP_QUEUE_PASS 120 records\n");
+	}
+#endif
 
 	if ( remoteAddress.type == NA_BAD ) {
 		return -1;
@@ -481,7 +524,8 @@ int idMsgChannel::SendMessage( idPort &port, const int time, const idBitMsg &msg
 		return -1;
 	}
 
-	totalLength = 4 + reliableSend.GetTotalSize() + 4 + msg.GetSize();
+	const int reliableBytes = reliableSend.PrefixSize(MAX_MESSAGE_SIZE-8-msg.GetSize());
+	totalLength = 8 + reliableBytes + msg.GetSize();
 
 	if ( totalLength > MAX_MESSAGE_SIZE ) {
 		common->Printf( "idMsgChannel::SendMessage: message too large, length = %i\n", totalLength );
@@ -497,7 +541,7 @@ int idMsgChannel::SendMessage( idPort &port, const int time, const idBitMsg &msg
 		unsentFragmentStart = 0;
 
 		// write out the message data
-		WriteMessageData( unsentMsg, msg );
+		WriteMessageData( unsentMsg, msg, reliableBytes );
 
 		// send the first fragment now
 		SendNextFragment( port, time );
@@ -510,7 +554,7 @@ int idMsgChannel::SendMessage( idPort &port, const int time, const idBitMsg &msg
 	unsentMsg.WriteInt( outgoingSequence );
 
 	// write out the message data
-	WriteMessageData( unsentMsg, msg );
+	WriteMessageData( unsentMsg, msg, reliableBytes );
 
 	// send the packet
 	port.SendPacket( remoteAddress, unsentMsg.GetData(), unsentMsg.GetSize() );
@@ -675,9 +719,9 @@ bool idMsgChannel::SendReliableMessage( const idBitMsg &msg ) {
 	if ( remoteAddress.type == NA_BAD ) {
 		return false;
 	}
-	result = reliableSend.Add( msg.GetData(), msg.GetSize() );
+	result = msg.GetSize() <= MAX_MESSAGE_SIZE-64 && reliableSend.Add( msg.GetData(), msg.GetSize() );
 	if ( !result ) {
-		common->Warning( "idMsgChannel::SendReliableMessage: overflowed" );
+		common->Warning( "idMsgChannel::SendReliableMessage: overflowed queued=%d bytes=%d",reliableSend.GetTotalSize(),msg.GetSize() );
 		return false;
 	}
 	return result;
