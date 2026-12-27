@@ -364,6 +364,7 @@ void idGameLocal::ServerClientBegin( int clientNum ) {
 
 	// spawn the player
 	SpawnPlayer( clientNum );
+	if ( mpGame.IsGametypeCoopBased() ) cmdSystem->BufferCommandText(CMD_EXEC_APPEND, "coopStatus\n");
 	if ( clientNum == localClientNum ) {
 		mpGame.EnterGame( clientNum );
 	}
