@@ -8984,12 +8984,13 @@ void idAI::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	enemyEntityId = msg.ReadShort();
 	goalEntityId =  msg.ReadShort();
 
-	if (enemyEntityId >= 0 && gameLocal.coopentities[enemyEntityId] && gameLocal.coopentities[enemyEntityId]->IsType(idActor::Type)) {
+	if (enemyEntityId >= 0 && enemyEntityId < MAX_GENTITIES && gameLocal.coopentities[enemyEntityId] && gameLocal.coopentities[enemyEntityId]->IsType(idActor::Type)) {
 		enemy = static_cast<idActor*>(gameLocal.coopentities[enemyEntityId]);
+	} else {
+		enemy = NULL;
 	}
-	if (goalEntityId >= 0 && gameLocal.coopentities[goalEntityId]) {
-		move.goalEntity = gameLocal.coopentities[goalEntityId];
-	}
+	move.goalEntity = (goalEntityId >= 0 && goalEntityId < MAX_GENTITIES)
+		? gameLocal.coopentities[goalEntityId] : NULL;
 	currentChannelOverride = msg.ReadShort();
 
 	disableGravity = msg.ReadBits( 1 ) != 0;
