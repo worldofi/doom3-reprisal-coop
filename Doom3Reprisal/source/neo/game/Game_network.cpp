@@ -1796,6 +1796,9 @@ gameReturn_t idGameLocal::ClientPrediction( int clientNum, const usercmd_t *clie
 	idEntity *ent;
 	idPlayer *player;
 	gameReturn_t ret;
+#ifdef COOP_TEST
+ extern void CoopSample(); if(lastPredictFrame) CoopSample();
+#endif
 
 	ret.sessionCommand[ 0 ] = '\0';
 	if (mpGame.IsGametypeCoopBased()) {

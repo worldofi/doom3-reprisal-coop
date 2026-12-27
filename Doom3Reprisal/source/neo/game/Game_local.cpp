@@ -349,6 +349,52 @@ static void InvalidateTemporalHistory( void *, const idCmdArgs & ) {
 	if ( player ) player->playerView.InvalidateTemporalHistory();
 }
 
+#ifdef COOP_TEST
+void CoopSample() {
+	if (!getenv("COOP_TEST") || gameLocal.numClients<2) return;
+	static int start=gameLocal.time, last=-1000, stage=0;
+	int t=gameLocal.time-start;
+	if (t-last<250) return;
+	last=t;
+	for (int i=0;i<2;++i) {
+		idPlayer *p=gameLocal.GetClientByNum(i);
+		if (!p) continue;
+		idWeapon *w=p->weapon.GetEntity();
+		gameLocal.Printf("SAMPLE t=%d p=%d hp=%d spec=%d pos=%s model=%d hidden=%d body=%d legs=%d ammo=%d attack=%d\n",
+			t,i,p->health,int(p->spectating),p->GetPhysics()->GetOrigin().ToString(),p->GetModelDefHandle(),int(p->IsHidden()),
+			int(p->GetPhysics()->GetClipModel()->IsTraceModel()),p->GetAnimator()->CurrentAnim(ANIMCHANNEL_LEGS)->AnimNum(),w?w->AmmoInClip():-1,int(p->usercmd.buttons & BUTTON_ATTACK));
+	}
+	idPlayer *p=gameLocal.GetClientByNum(0);
+	if (!p) return;
+	static bool opened=false, hit=false;
+	for (idEntity *e=gameLocal.spawnedEntities.Next();e;e=e->spawnNode.Next()) {
+		float d=(e->GetPhysics()->GetOrigin()-idVec3(-224,-2236,16)).Length();
+		if (d>420) continue;
+		if (e->IsType(idAI::Type)) {
+			idAI *ai=static_cast<idAI*>(e);
+			idActor *target=ai->GetEnemy();
+			gameLocal.Printf("BOT t=%d name=%s hp=%d target=%d pos=%s\n",t,e->GetName(),e->health,target?target->entityNumber:-1,e->GetPhysics()->GetOrigin().ToString());
+			if (gameLocal.isServer && !hit && t>18000 && target && target->IsType(idPlayer::Type) && e->health>0) {
+				hit=true;
+				e->Damage(p,p,vec3_origin,"damage_suicide",1,INVALID_JOINT);
+			}
+		} else if (e->IsType(idDoor::Type)) {
+			idDoor *door=static_cast<idDoor*>(e);
+			gameLocal.Printf("DOOR t=%d name=%s open=%d pos=%s\n",t,e->GetName(),int(door->IsOpen()),e->GetPhysics()->GetOrigin().ToString());
+			if (gameLocal.isServer && !opened && t>19000 && !door->IsLocked() && !door->IsOpen()) {
+				opened=true;
+				door->Open();
+			}
+		}
+	}
+	if (!gameLocal.isServer) return;
+	if (!p || p->spectating) return;
+	if (stage==0 && t>8000) {gameLocal.mpGame.WantAddCheckpoint(0,false);stage++;}
+	if (stage==1 && t>10000) {stage++;}
+	if (stage==2 && t>12000) {p->Kill(false,false);stage++;}
+}
+#endif
+
 static void CoopStatus_f( const idCmdArgs & ) {
 	int players = 0, aliveAI = 0;
 	for ( int i = 0; i < gameLocal.numClients; ++i ) {
@@ -3455,6 +3501,9 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 		// do multiplayer related stuff
 		if ( isMultiplayer ) {
 			mpGame.Run();
+#ifdef COOP_TEST
+ CoopSample();
+#endif
 		}
 
 		// display how long it took to calculate the current game frame

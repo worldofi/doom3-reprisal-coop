@@ -3150,7 +3150,7 @@ void idPlayer::SelectInitialSpawnPoint( idVec3 &origin, idAngles &angles ) {
 	} else {
 		spot = gameLocal.SelectInitialSpawnPoint( this );
 
-		if (infoPlayerStartSpot->entityNumber != spot->entityNumber ) {
+		if (infoPlayerStartSpot != spot ) {
 			spot->PostEventMS( &EV_ActivateTargets, 0, this ); //do not activate this again is this is a info_player_start spawn and it was activated already.
 		}
 	}
@@ -3187,6 +3187,28 @@ void idPlayer::SpawnFromSpawnSpot( void ) {
 	idAngles	spawn_angles;
 
 	SelectInitialSpawnPoint( spawn_origin, spawn_angles );
+	// Shared single-player starts and global checkpoints may already be occupied.
+	if (gameLocal.isServer && !spectating && gameLocal.mpGame.IsGametypeCoopBased()) {
+		const float half = pm_bboxwidth.GetFloat() * 0.5f;
+		const idBounds box(idVec3(-half,-half,0), idVec3(half,half,pm_normalheight.GetFloat()));
+		const int offsets[][2] = {{0,0},{1,0},{-1,0},{0,1},{0,-1},{1,1},{-1,1},{1,-1},{-1,-1}};
+		for (int k=0; k<9; ++k) {
+			idVec3 candidate = spawn_origin + idVec3(offsets[k][0], offsets[k][1],0)*(2*half+12);
+			bool occupied=false;
+			for (int j=0;j<gameLocal.numClients;++j) {
+				idPlayer *other=gameLocal.GetClientByNum(j);
+				if (other && other!=this && !other->spectating && other->health>0 &&
+					other->GetPhysics()->GetAbsBounds().IntersectsBounds(box.Translate(candidate))) occupied=true;
+			}
+			if (occupied) continue;
+			trace_t tr;
+			if (k && gameLocal.clip.TraceBounds(tr,spawn_origin,candidate,box,MASK_PLAYERSOLID & ~CONTENTS_BODY,this)) continue;
+			if (gameLocal.clip.TraceBounds(tr,candidate,candidate,box,MASK_PLAYERSOLID,this)) continue;
+			if (k && (!gameLocal.clip.TraceBounds(tr,candidate,candidate-idVec3(0,0,24),box,MASK_PLAYERSOLID,this) || tr.c.normal.z<0.7f)) continue;
+			spawn_origin=candidate;
+			break;
+		}
+	}
 	SpawnToPoint( spawn_origin, spawn_angles );
 
 	if (gameLocal.isServer && gameLocal.mpGame.IsGametypeCoopBased() && firstTimeSpawnedInMap && entityNumber != gameLocal.localClientNum) { //Give all pdas, keys and security stuff that the server already stores

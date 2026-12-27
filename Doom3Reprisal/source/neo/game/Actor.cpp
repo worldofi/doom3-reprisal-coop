@@ -1668,7 +1668,11 @@ void idActor::LinkCombat( void ) {
 	}
 
 	if ( combatModel ) {
-		combatModel->Link( gameLocal.clip, this, 0, renderEntity.origin, renderEntity.axis, modelDefHandle );
+		if (modelDefHandle == -1) {
+			combatModel->Unlink();
+		} else {
+			combatModel->Link( gameLocal.clip, this, 0, renderEntity.origin, renderEntity.axis, modelDefHandle );
+		}
 	}
 	headEnt = head.GetEntity();
 	if ( headEnt ) {

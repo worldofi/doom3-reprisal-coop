@@ -681,6 +681,17 @@ void idAsyncClient::SendUsercmdsToServer( void ) {
 	// generate user command for this client
 	index = gameFrame & ( MAX_USERCMD_BACKUP - 1 );
 	userCmds[index][clientNum] = usercmdGen->GetDirectUsercmd();
+#ifdef COOP_TEST
+	if (getenv("COOP_TEST")) {
+		usercmd_t &input=userCmds[index][clientNum];
+		static int start=gameTime;
+		int t=gameTime-start;
+		if (t>6500 && t<7200) input.forwardmove=127;
+		if (t>9400 && t<9900 && clientNum==0) input.forwardmove=-127;
+		if (t>8500 && t<9500) input.buttons|=BUTTON_ATTACK;
+		if (t>15500 && t<16500) input.buttons|=BUTTON_ATTACK;
+	}
+#endif
 	userCmds[index][clientNum].gameFrame = gameFrame;
 	userCmds[index][clientNum].gameTime = gameTime;
 
