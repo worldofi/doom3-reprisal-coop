@@ -1,0 +1,972 @@
+/*
+===========================================================================
+
+Doom 3 GPL Source Code
+Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+
+This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
+
+Doom 3 Source Code is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Doom 3 Source Code is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+
+In addition, the Doom 3 Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at the address below.
+
+If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
+
+===========================================================================
+*/
+
+#ifndef __AI_H__
+#define __AI_H__
+
+#include "physics/Physics_Monster.h"
+#include "Entity.h"
+#include "Actor.h"
+#include "Projectile.h"
+
+/*
+===============================================================================
+
+	idAI
+
+===============================================================================
+*/
+
+const float	SQUARE_ROOT_OF_2			= 1.414213562f;
+const float	AI_TURN_PREDICTION			= 0.2f;
+const float	AI_TURN_SCALE				= 60.0f;
+const float	AI_SEEK_PREDICTION			= 0.3f;
+const float	AI_FLY_DAMPENING			= 0.15f;
+const float	AI_HEARING_RANGE			= 2048.0f;
+const int	DEFAULT_FLY_OFFSET			= 68;
+
+#define ATTACK_IGNORE			0
+#define ATTACK_ON_DAMAGE		1
+#define ATTACK_ON_ACTIVATE		2
+#define ATTACK_ON_SIGHT			4
+
+// defined in script/ai_base.script.  please keep them up to date.
+typedef enum {
+	MOVETYPE_DEAD,
+	MOVETYPE_ANIM,
+	MOVETYPE_SLIDE,
+	MOVETYPE_FLY,
+	MOVETYPE_STATIC,
+	NUM_MOVETYPES
+} moveType_t;
+
+typedef enum {
+	MOVE_NONE,
+	MOVE_FACE_ENEMY,
+	MOVE_FACE_ENTITY,
+
+	// commands < NUM_NONMOVING_COMMANDS don't cause a change in position
+	NUM_NONMOVING_COMMANDS,
+
+	MOVE_TO_ENEMY = NUM_NONMOVING_COMMANDS,
+	MOVE_TO_ENEMYHEIGHT,
+	MOVE_TO_ENTITY,
+	MOVE_OUT_OF_RANGE,
+	MOVE_TO_ATTACK_POSITION,
+	MOVE_TO_COVER,
+	MOVE_TO_POSITION,
+	MOVE_TO_POSITION_DIRECT,
+	MOVE_SLIDE_TO_POSITION,
+	MOVE_WANDER,
+	NUM_MOVE_COMMANDS
+} moveCommand_t;
+
+typedef enum {
+	TALK_NEVER,
+	TALK_DEAD,
+	TALK_OK,
+	TALK_BUSY,
+	NUM_TALK_STATES
+} talkState_t;
+
+//
+// status results from move commands
+// make sure to change script/doom_defs.script if you add any, or change their order
+//
+typedef enum {
+	MOVE_STATUS_DONE,
+	MOVE_STATUS_MOVING,
+	MOVE_STATUS_WAITING,
+	MOVE_STATUS_DEST_NOT_FOUND,
+	MOVE_STATUS_DEST_UNREACHABLE,
+	MOVE_STATUS_BLOCKED_BY_WALL,
+	MOVE_STATUS_BLOCKED_BY_OBJECT,
+	MOVE_STATUS_BLOCKED_BY_ENEMY,
+	MOVE_STATUS_BLOCKED_BY_MONSTER
+} moveStatus_t;
+
+#define	DI_NODIR	-1
+
+// obstacle avoidance
+typedef struct obstaclePath_s {
+	idVec3				seekPos;					// seek position avoiding obstacles
+	idEntity *			firstObstacle;				// if != NULL the first obstacle along the path
+	idVec3				startPosOutsideObstacles;	// start position outside obstacles
+	idEntity *			startPosObstacle;			// if != NULL the obstacle containing the start position
+	idVec3				seekPosOutsideObstacles;	// seek position outside obstacles
+	idEntity *			seekPosObstacle;			// if != NULL the obstacle containing the seek position
+} obstaclePath_t;
+
+// path prediction
+typedef enum {
+	SE_BLOCKED			= BIT(0),
+	SE_ENTER_LEDGE_AREA	= BIT(1),
+	SE_ENTER_OBSTACLE	= BIT(2),
+	SE_FALL				= BIT(3),
+	SE_LAND				= BIT(4)
+} stopEvent_t;
+
+typedef struct predictedPath_s {
+	idVec3				endPos;						// final position
+	idVec3				endVelocity;				// velocity at end position
+	idVec3				endNormal;					// normal of blocking surface
+	int					endTime;					// time predicted
+	int					endEvent;					// event that stopped the prediction
+	const idEntity *	blockingEntity;				// entity that blocks the movement
+} predictedPath_t;
+
+//
+// events
+//
+extern const idEventDef AI_BeginAttack;
+extern const idEventDef AI_EndAttack;
+extern const idEventDef AI_MuzzleFlash;
+extern const idEventDef AI_CreateMissile;
+extern const idEventDef AI_AttackMissile;
+extern const idEventDef AI_FireMissileAtTarget;
+extern const idEventDef AI_AttackMelee;
+extern const idEventDef AI_DirectDamage;
+extern const idEventDef AI_JumpFrame;
+extern const idEventDef AI_EnableClip;
+extern const idEventDef AI_DisableClip;
+extern const idEventDef AI_EnableGravity;
+extern const idEventDef AI_DisableGravity;
+extern const idEventDef AI_TriggerParticles;
+extern const idEventDef AI_RandomPath;
+
+class idPathCorner;
+
+typedef struct particleEmitter_s {
+	particleEmitter_s() {
+		particle = NULL;
+		time = 0;
+		joint = INVALID_JOINT;
+	};
+	const idDeclParticle *particle;
+	int					time;
+	jointHandle_t		joint;
+} particleEmitter_t;
+
+class idMoveState {
+public:
+							idMoveState();
+
+	void					Save( idSaveGame *savefile ) const;
+	void					Restore( idRestoreGame *savefile );
+
+	moveType_t				moveType;
+	moveCommand_t			moveCommand;
+	moveStatus_t			moveStatus;
+	idVec3					moveDest;
+	idVec3					moveDir;			// used for wandering and slide moves
+	idEntityPtr<idEntity>	goalEntity;
+	idVec3					goalEntityOrigin;	// move to entity uses this to avoid checking the floor position every frame
+	int						toAreaNum;
+	int						startTime;
+	int						duration;
+	float					speed;				// only used by flying creatures
+	float					range;
+	float					wanderYaw;
+	int						nextWanderTime;
+	int						blockTime;
+	idEntityPtr<idEntity>	obstacle;
+	idVec3					lastMoveOrigin;
+	int						lastMoveTime;
+	int						anim;
+};
+
+class idAASFindCover : public idAASCallback {
+public:
+						idAASFindCover( const idVec3 &hideFromPos );
+						~idAASFindCover();
+
+	virtual bool		TestArea( const idAAS *aas, int areaNum );
+
+private:
+	pvsHandle_t			hidePVS;
+	int					PVSAreas[ idEntity::MAX_PVS_AREAS ];
+};
+
+class idAASFindAreaOutOfRange : public idAASCallback {
+public:
+						idAASFindAreaOutOfRange( const idVec3 &targetPos, float maxDist );
+
+	virtual bool		TestArea( const idAAS *aas, int areaNum );
+
+private:
+	idVec3				targetPos;
+	float				maxDistSqr;
+};
+
+class idAI;
+
+class idAASFindAttackPosition : public idAASCallback {
+public:
+						idAASFindAttackPosition( const idAI *self, const idMat3 &gravityAxis, idEntity *target, const idVec3 &targetPos, const idVec3 &fireOffset );
+						~idAASFindAttackPosition();
+
+	virtual bool		TestArea( const idAAS *aas, int areaNum );
+
+private:
+	const idAI			*self;
+	idEntity			*target;
+	idBounds			excludeBounds;
+	idVec3				targetPos;
+	idVec3				fireOffset;
+	idMat3				gravityAxis;
+	pvsHandle_t			targetPVS;
+	int					PVSAreas[ idEntity::MAX_PVS_AREAS ];
+};
+
+class idAI : public idActor {
+public:
+	void					CancelCyberStomp( bool resume = true );
+	int                     TryCyberCannon();
+	void                    CancelCyberCannon();
+	bool					DeathConfirmed() const { return AI_DEAD.IsLinked() && AI_DEAD; }
+	bool					IsDead() const { return health <= 0 || DeathConfirmed(); }
+	bool					KeepsCorpse() const;
+	static bool				UsesRetailDeath( const idEntity *target );
+	bool					InDeathCleanup() const;
+	void					ClearCrushedCorpse();
+	void					HideActor( bool dispersedCorpse );
+	CLASS_PROTOTYPE( idAI );
+
+							idAI();
+							~idAI();
+
+	void					Save( idSaveGame *savefile ) const;
+	void					Restore( idRestoreGame *savefile );
+
+	void					Spawn( void );
+	static void				RestoreLegacyAmbush();
+	bool					CanBecomeSolid() const;
+	void					HeardSound( idEntity *ent, const char *action );
+	idActor					*GetEnemy( void ) const;
+	void					TalkTo( idActor *actor );
+	void                    RestoreMarinePost( const idDict &profile, const idVec3 *post = NULL, float yaw = 0 );
+	void					ReactToBullet( const idPlayer *shooter, jointHandle_t joint, const idVec3 &point, const idVec3 &direction );
+	bool					ParryMelee( const idPlayer *defender );
+	bool                    GuardOrdnance();
+	bool                    DiveFromFrag( const idVec3 &threat );
+	bool                    TryEvasion( const idVec3 &threat, bool crossfire );
+	bool                    RecoilStep();
+	void                    DyingBurst();
+	static idAI *           SpawnSurvivor( const idVec3 &spot, float yaw, int owner );
+	void                    CoverSurvivor();
+	void                    EmergeFromDuct();
+	bool                    AdvanceFromDuct();
+	void                    ReleaseOrdnance( bool fumble );
+	bool                    CeilingWatch();
+	void                    LeaveCeiling( bool leap );
+	void                    SpillLamp();
+	static bool             WakeMarine( idAFEntity_Base &corpse, idPlayer &player );
+	bool                    BeginImpactFall( const idVec3 &velocity );
+	bool                    CounterPounce( const idPlayer *defender );
+	bool                    TryShieldPin( idPlayer *marine, const idVec3 &direction );
+	bool                    RangeLeapStep();
+	void                    BeginWoundGuard( int side );
+	void                    UpdateWoundGuard();
+	bool					InterceptImpLeap( const idPlayer *defender, const idVec3 &direction, float strength );
+	void					TrackKickImpact( const idVec3 &direction, int depth = -1 );
+	static float RisePhase( const idDict &args, float t ) {
+		if ( !args.GetBool("reprisal_possession_rise") ) return t;
+		// Drag, catch on the palms, push off. The pose blend and the
+		// hand and foot constraints must all sample the same clock.
+		return t - .055f*idMath::Sin(t*idMath::PI) + .022f*idMath::Sin(4.f*idMath::PI*t);
+	}
+	virtual bool            Collide( const trace_t &hit, const idVec3 &velocity );
+	void                    HitResurrectionPalm( const trace_t &hit, const idVec3 &dir );
+	void                    HookGuardPlate( const idVec3 &forward );
+	bool                    HitGuardPlate( const trace_t &hit, const idVec3 &dir, const char *damageName, float scale );
+	bool                    CannonPrimed( bool right );
+	bool                    DemoWeakSpot( int mode );
+	bool                    CatchRound(idPlayer &shooter,const idVec3 &at,const idVec3 &dir);
+    void                    WarnIncomingRocket(const idVec3 &from,const idVec3 &velocity);
+	bool                    CounterGrip(idPlayer &p);
+	bool                    TryResponse(idPlayer *p);
+	bool                    AdvanceResponse(idPlayer *p);
+	void                    ReleaseResponse(idPlayer *p);
+	void                    ResponseDemo(int mode);
+	bool                    StartResponse(int kind,const idVec3 &offset);
+	bool                    ResponseLane(const idVec3 &offset);
+	bool                    UtilityReaction(bool arc) { return StartCombatReaction("pain_chest",arc?558:341); }
+    void                    PressureMove();
+    void                    PressurePose(bool release);
+    void                    BreakKnightGuard(int location,int damage);
+    void                    DemonTrial(int mode);
+    void                    DemonImpact( const trace_t &impact, const idVec3 &dir, int lost );
+	void                    DemonResponse( int kind, const idVec3 &where, const idVec3 &dir );
+	void                    UpdateCombatTactics();
+	bool                    FieldTactics();
+	bool                    CloseQuarters( idPlayer &player, bool gun, bool imp, bool visible );
+	bool                    SpringAmbush( idPlayer &player );
+	struct quarters_t {
+		int survey = 0, retreat = 0, bypass = 0, stop = 0, refresh = 0, rage = 0, deadline = 0;
+		idEntityPtr<idAI> partner;
+		idVec3 anchor = vec3_origin;
+	} quarters;
+	bool                    CoverReload( idPlayer *player );
+	void				UpdateInitiative();
+	void                    CombatStride( idVec3 &delta );
+	void                    StumbleFlight( idVec3 &vel );
+	void                    BreakMechanism( int socket, const idVec3 &point, idPlayer *player, bool loaded );
+	void                    VentMechanisms();
+	bool                    HitLauncher( idPlayer *shooter, const trace_t &hit, const idVec3 &dir, const char *damageName, float scale );
+	bool                    CanTakeLimbWound() const;
+	bool                    CanBeReeled() const;
+	bool                    ReelToMarine();
+	void                    UpdateDragonBurn();
+	// Stored in spawnArgs while burning. Zero is the original two-hand pose
+	// for maintenance zombies in older saves.
+	enum burnPose_t {
+		BURN_NONE = -1, BURN_BOTH, BURN_LEFT, BURN_RIGHT, BURN_GUARD, BURN_SHIELD,
+		BURN_TENTACLE, BURN_CGUN, BURN_SAWYER
+	};
+	void                    UpdateBurnReaction();
+	void                    RecordWound( const idVec3 &dir, int damage, jointHandle_t joint, int part, const idVec3 &point );
+	void                    UpdateLimp( idVec3 &delta );
+	void                    Event_DragonTrail();
+	bool                    CanLosePistol() const;
+	void                    DisarmPistol( const idVec3 &shotDirection );
+	bool                    CanCrawl() const;
+	void                    BeginCrawl( bool left );
+	bool                    CanBeStomped() const;
+	bool                    CrawlSwipeActive() const;
+	enum gloryKind_t { GLORY_NONE, GLORY_ZOMBIE, GLORY_ZSEC, GLORY_IMP, GLORY_SEATED, GLORY_MAGGOT, GLORY_BACKFIRE, GLORY_IMPALER, GLORY_REVENANT, GLORY_PINKY, GLORY_EYE, GLORY_CHAIN, GLORY_KNEE,
+	                  GLORY_RIP, GLORY_CLASH, GLORY_GUT, GLORY_SNAP, GLORY_NECK };
+	enum backdrop_t { OPEN_SPACE, BACK_WALL, BACK_PANE, BACK_RAIL, BACK_CASE, BACK_STAIRS, BACK_CORNER, BACK_TABLE, BACK_CRATE };
+	enum pullFinish_t { PULL_COMMON, PULL_IMP, PULL_GUARD, PULL_TWINS };
+	void                    WitnessDeath( idPlayer &player, bool execution );
+	bool                    WitnessStep();
+	void                    CableFall( int variant, const idVec3 &forward );
+	backdrop_t              FindBackdrop( idVec3 direction, trace_t &face, bool props, bool pellet = false ) const;
+	void                    BackdropFall( backdrop_t kind, const trace_t &face, bool finisher );
+	void                    TryGloryStagger( int previousHealth, bool pin = false );
+	gloryKind_t             GloryTarget();
+	int                     AvailablePod() const { return hasLaunchers ? (podHP[0]?0:podHP[1]?1:-1) : -1; }
+	void                    FireCapturedPod( idPlayer *player );
+
+	void                    BraceForGlory( int duration );
+	void                    CommitFinisher( int move, int contact );
+	void                    BraceForStomp( int duration );
+	bool CanContinueImpThrow();
+	idProjectile *			HeldFireballOnShot( const idProjectile *shot, const idVec3 &shotCenter, const idVec3 &direction, trace_t &hit ) const;
+	bool					BreakHeldFireball( idProjectile *ball );
+	bool					AttackInterrupted() const;
+	bool					SuppressWeaponCue( const char *soundKey ) const;
+	bool                    IsCampaignSMGGuard() const;
+	talkState_t				GetTalkState( void ) const;
+
+	bool					GetAimDir( const idVec3 &firePos, idEntity *aimAtEnt, const idEntity *ignore, idVec3 &aimDir ) const;
+
+	void					TouchedByFlashlight( idActor *flashlight_owner );
+	void					ActivateSpawn( idEntity *activator, bool rush = false );
+	bool					TryFormWaveShieldPair( idAI &rifle, idPlayer &player );
+	void					StartBootPush( const idVec3 &direction, float distance, int duration );
+	void					RepelFromBFG( const idVec3 &direction, float distance );
+	void					BeginReservePortal( bool rush );
+
+							// Outputs a list of all monsters to the console.
+	static void				List_f( const idCmdArgs &args );
+
+							// Finds a path around dynamic obstacles.
+	static bool				FindPathAroundObstacles( const idPhysics *physics, const idAAS *aas, const idEntity *ignore, const idVec3 &startPos, const idVec3 &seekPos, obstaclePath_t &path );
+							// Frees any nodes used for the dynamic obstacle avoidance.
+	static void				FreeObstacleAvoidanceNodes( void );
+							// Predicts movement, returns true if a stop event was triggered.
+	static bool				PredictPath( const idEntity *ent, const idAAS *aas, const idVec3 &start, const idVec3 &velocity, int totalTime, int frameTime, int stopEvent, predictedPath_t &path );
+							// Return true if the trajectory of the clip model is collision free.
+	static bool				TestTrajectory( const idVec3 &start, const idVec3 &end, float zVel, float gravity, float time, float max_height, const idClipModel *clip, int clipmask, const idEntity *ignore, const idEntity *targetEntity, int drawtime );
+							// Finds the best collision free trajectory for a clip model.
+	static bool				PredictTrajectory( const idVec3 &firePos, const idVec3 &target, float projectileSpeed, const idVec3 &projGravity, const idClipModel *clip, int clipmask, float max_height, const idEntity *ignore, const idEntity *targetEntity, int drawtime, idVec3 &aimDir );
+
+protected:
+	// Local to the retail monster_begin / wake_on_enemy loop. Derived again
+	// on restore, so existing campaign saves need no extra serialized fields.
+	enum residentWatch_t { WATCH_NONE, WATCH_ROOM, WATCH_ESCORT, WATCH_LIFT };
+	residentWatch_t residentWatch = WATCH_NONE;
+	int nextResidentCheck = 0;
+	void InitResidentWatch( bool restored );
+	idActor *ResidentContact();
+	bool ResidentSees( idActor *target, bool checkTorso ) const;
+
+	bool					StartCombatReaction( const char *animName, int duration, int holdFrame = 0, int kneeSide = 0 );
+	void					UpdateCombatReaction();
+	bool                    CanGloryStagger();
+	void                    TryLastStand();
+	bool                    UpdateLastStand();
+	void                    UpdateWallSlide();
+	void                    UpdateGloryStagger();
+	burnPose_t              SelectBurnPose() const;
+	void                    UpdateCrawl();
+	void                    UpdateWoundedHands();
+	void                    UpdateDisarmedGuard();
+	void                    PoseUnarmedPunch( int elapsed );
+	void                    BeginWoundedMelee();
+	void                    UpdatePinkyGait( const idMat3 &previousAxis, idVec3 &delta );
+	void                    LeaveCrawlTrail( const idVec3 &previous, const idAnimBlend &stroke );
+	void                    InitCorpseResurrection();
+	bool                    UpdateCorpseResurrection();
+	bool                    CanRaiseBody( idAFEntity_Base *body ) const;
+	bool                    ResurrectionSpot( idAFEntity_Base *body, idVec3 &spot ) const;
+	idAFEntity_Base *       FindResurrectionBody() const;
+	bool                    RaiseBody( idAFEntity_Base *body );
+	bool                    RitePalmPosition( idVec3 &position );
+	void                    ShowRiteEffects( const idVec3 &anchor );
+	void                    ReleaseCorpseRite();
+	void                    EndCorpseResurrection( bool interrupted, const char *status = NULL );
+	jointHandle_t           ritePalm = INVALID_JOINT;
+	int                     riteEnd = 0, nextRiteCheck = 0;
+	qhandle_t               riteFlare = -1, riteBeam = -1, riteLight = -1;
+	void                    InitRevenantLaunchers();
+	int                     LauncherSide( const char *jointname ) const;
+	void                    SetLauncherWarning( int side, int deadline );
+	bool                    BothLaunchersGone() const { return hasLaunchers && !podHP[0] && !podHP[1]; }
+	bool                    hasLaunchers = false;
+	jointHandle_t           podJoint[2], podMuzzle[2];
+	int                     podHP[2] = {}, podWarning[2] = {}, lastPodSound = -100;
+	void					CheckKickImpact();
+	void                    RunLaunchedRagdoll();
+	bool                    PassKickImpact( idAI &next, const idVec3 &direction, float speed, int depth );
+	bool					UpdateCyberStomp();
+	bool                    UpdateKnightSlam();
+	bool                    MayFeud() const;
+	bool                    FriendlyStrike(idAI &source);
+	void                    CheckFeud();
+	bool                    DemoCrossfire();
+	bool                    BattleRush(bool pinky);
+	void                    RushPose(int phase,int age,bool pinky);
+	void                    StopRush();
+	void                    StopKnightSlam();
+	bool                    UpdateCyberCannon();
+	qhandle_t               cannonSights[3] = { -1, -1, -1 };
+	bool					UpdateGuardianCharge();
+	void					EndGuardianCharge( idAI *core, bool resume );
+	void					RestoreRetiredPinkyCharge();
+	void					UpdateTrampledActor();
+	void					CancelTrample();
+	void					StandFromTrample( const idVec3 &spot, idAFEntity_Base *corpse = NULL );
+	int						kickImpactUntil = 0;
+	idVec3					kickDirection = vec3_origin;
+	int						wallKneelAt = 0;
+	int						reservePortalUntil = 0;
+	int						bootPushUntil = 0;
+	void					AddBootMotion( idVec3 &delta );
+	int					combatReactUntil = 0;
+	int					combatBlendOutAt = 0;
+	int					nextLimbReaction = 0;
+	int					buckleSide = 0;
+	bool					impThrowInterrupted = false;
+
+	// navigation
+	idAAS *					aas;
+	int						travelFlags;
+
+	idMoveState				move;
+	idMoveState				savedMove;
+
+	float					kickForce;
+	bool					ignore_obstacles;
+	// Scratch only. Never serialized, never holds pointers into AAS.
+	int                     routeFrame = -1, routeArea = 0, routeGoalArea = 0;
+	idVec3                  routeStart, routeEnd, routeSeek;
+	int                     steerFrame = -10, steerTarget = -1;
+	idVec3                  steerStart, steerEnd, steerSeek;
+	// Failed animation previews only. No positive firing solutions are cached.
+	struct blockedPreview_t {
+		int frame = -1;
+		int target = -1;
+		int anim = 0;
+		idVec3 origin, eye, forward;
+	};
+	blockedPreview_t        shotPreview[2], stepPreview;
+	bool                    InCrowd( idActor *target ) const;
+	bool                    RepeatBlocked( const blockedPreview_t &probe, idActor *target, int anim ) const;
+	void                    RememberBlock( blockedPreview_t &probe, idActor *target, int anim );
+
+	float					blockedRadius;
+	int						blockedMoveTime;
+	int						blockedAttackTime;
+
+	// turning
+	float					ideal_yaw;
+	float					current_yaw;
+	float					turnRate;
+	float					turnVel;
+	float					anim_turn_yaw;
+	float					anim_turn_amount;
+	float					anim_turn_angles;
+
+	// physics
+	idPhysics_Monster		physicsObj;
+
+	// flying
+	jointHandle_t			flyTiltJoint;
+	float					fly_speed;
+	float					fly_bob_strength;
+	float					fly_bob_vert;
+	float					fly_bob_horz;
+	int						fly_offset;					// prefered offset from player's view
+	float					fly_seek_scale;
+	float					fly_roll_scale;
+	float					fly_roll_max;
+	float					fly_roll;
+	float					fly_pitch_scale;
+	float					fly_pitch_max;
+	float					fly_pitch;
+
+	bool					allowMove;					// disables any animation movement
+	bool					allowHiddenMovement;		// allows character to still move around while hidden
+	bool					disableGravity;				// disables gravity and allows vertical movement by the animation
+	bool					af_push_moveables;			// allow the articulated figure to push moveable objects
+
+	// weapon/attack vars
+	bool					lastHitCheckResult;
+	int						lastHitCheckTime;
+	int						lastAttackTime;
+	float					melee_range;
+	float					projectile_height_to_distance_ratio;	// calculates the maximum height a projectile can be thrown
+	idList<idVec3>			missileLaunchOffset;
+
+	const idDict *			projectileDef;
+	mutable idClipModel		*projectileClipModel;
+	float					projectileRadius;
+	float					projectileSpeed;
+	idVec3					projectileVelocity;
+	idVec3					projectileGravity;
+	idEntityPtr<idProjectile> projectile;
+	idStr					attack;
+
+	// chatter/talking
+	const idSoundShader		*chat_snd;
+	int						chat_min;
+	int						chat_max;
+	int						chat_time;
+	talkState_t				talk_state;
+	idEntityPtr<idActor>	talkTarget;
+
+	// cinematics
+	int						num_cinematics;
+	int						current_cinematic;
+
+	bool					allowJointMod;
+	idEntityPtr<idEntity>	focusEntity;
+	idVec3					currentFocusPos;
+	int						focusTime;
+	int						alignHeadTime;
+	int						forceAlignHeadTime;
+	idAngles				eyeAng;
+	idAngles				lookAng;
+	idAngles				destLookAng;
+	idAngles				lookMin;
+	idAngles				lookMax;
+	idList<jointHandle_t>	lookJoints;
+	idList<idAngles>		lookJointAngles;
+	float					eyeVerticalOffset;
+	float					eyeHorizontalOffset;
+	float					eyeFocusRate;
+	float					headFocusRate;
+	int						focusAlignTime;
+
+	// special fx
+	float					shrivel_rate;
+	int						shrivel_start;
+
+	bool					restartParticles;			// should smoke emissions restart
+	bool					useBoneAxis;				// use the bone vs the model axis
+	idList<particleEmitter_t> particles;				// particle data
+
+	renderLight_t			worldMuzzleFlash;			// positioned on world weapon bone
+	int						worldMuzzleFlashHandle;
+	jointHandle_t			flashJointWorld;
+	int						muzzleFlashEnd;
+	int						flashTime;
+
+	// joint controllers
+	idAngles				eyeMin;
+	idAngles				eyeMax;
+	jointHandle_t			focusJoint;
+	jointHandle_t			orientationJoint;
+
+	// enemy variables
+	idEntityPtr<idActor>	enemy;
+	idVec3					lastVisibleEnemyPos;
+	idVec3					lastVisibleEnemyEyeOffset;
+	idVec3					lastVisibleReachableEnemyPos;
+	idVec3					lastReachableEnemyPos;
+	bool					wakeOnFlashlight;
+
+	// script variables
+	idScriptBool			AI_TALK;
+	idScriptBool			AI_DAMAGE;
+	idScriptBool			AI_PAIN;
+	idScriptFloat			AI_SPECIAL_DAMAGE;
+	idScriptBool			AI_DEAD;
+	idScriptBool			AI_ENEMY_VISIBLE;
+	idScriptBool			AI_ENEMY_IN_FOV;
+	idScriptBool			AI_ENEMY_DEAD;
+	idScriptBool			AI_MOVE_DONE;
+	idScriptBool			AI_ONGROUND;
+	idScriptBool			AI_ACTIVATED;
+	idScriptBool			AI_FORWARD;
+	idScriptBool			AI_JUMP;
+	idScriptBool			AI_ENEMY_REACHABLE;
+	idScriptBool			AI_BLOCKED;
+	idScriptBool			AI_OBSTACLE_IN_PATH;
+	idScriptBool			AI_DEST_UNREACHABLE;
+	idScriptBool			AI_HIT_ENEMY;
+	idScriptBool			AI_PUSHED;
+
+	//
+	// ai/ai.cpp
+	//
+	void					SetAAS( void );
+	virtual	void			DormantBegin( void );	// called when entity becomes dormant
+	virtual	void			DormantEnd( void );		// called when entity wakes from being dormant
+	void					Think( void );
+	void					Activate( idEntity *activator );
+	int						ReactionTo( const idEntity *ent );
+	bool					CheckForEnemy( void );
+	void					EnemyDead( void );
+	virtual bool			CanPlayChatterSounds( void ) const;
+	void					SetChatSound( void );
+	void					PlayChatter( void );
+	virtual void			Hide( void );
+	virtual void			Show( void );
+	virtual void			Present( void ) override;
+	idVec3					FirstVisiblePointOnPath( const idVec3 origin, const idVec3 &target, int travelFlags ) const;
+	void					CalculateAttackOffsets( void );
+	void					PlayCinematic( void );
+
+	// movement
+	virtual void			ApplyImpulse( idEntity *ent, int id, const idVec3 &point, const idVec3 &impulse );
+	void					GetMoveDelta( const idMat3 &oldaxis, const idMat3 &axis, idVec3 &delta );
+	void					CheckObstacleAvoidance( const idVec3 &goalPos, idVec3 &newPos );
+	void					DeadMove( void );
+	void					AnimMove( bool keepRange );
+	void					SlideMove( void );
+	void					AdjustFlyingAngles( void );
+	void					AddFlyBob( idVec3 &vel );
+	void					AdjustFlyHeight( idVec3 &vel, const idVec3 &goalPos );
+	void					FlySeekGoal( idVec3 &vel, idVec3 &goalPos );
+	void					AdjustFlySpeed( idVec3 &vel );
+	void					FlyTurn( void );
+	void					FlyMove( void );
+	void					StaticMove( void );
+
+	// damage
+	virtual bool			Pain( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location );
+	virtual void			Killed( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location );
+
+	// navigation
+	void					KickObstacles( const idVec3 &dir, float force, idEntity *alwaysKick );
+	bool					ReachedPos( const idVec3 &pos, const moveCommand_t moveCommand ) const;
+	float					TravelDistance( const idVec3 &start, const idVec3 &end ) const;
+	int						PointReachableAreaNum( const idVec3 &pos, const float boundsScale = 2.0f ) const;
+	bool					PathToGoal( aasPath_t &path, int areaNum, const idVec3 &origin, int goalAreaNum, const idVec3 &goalOrigin ) const;
+	void					DrawRoute( void ) const;
+	bool					GetMovePos( idVec3 &seekPos );
+	bool					MoveDone( void ) const;
+	bool					EntityCanSeePos( idActor *actor, const idVec3 &actorOrigin, const idVec3 &pos );
+	void					BlockedFailSafe( void );
+
+	// movement control
+	void					StopMove( moveStatus_t status );
+	bool					FaceEnemy( void );
+	bool					FaceEntity( idEntity *ent );
+	bool					DirectMoveToPosition( const idVec3 &pos );
+	bool					MoveToEnemyHeight( void );
+	bool					MoveOutOfRange( idEntity *entity, float range );
+	bool					MoveToAttackPosition( idEntity *ent, int attack_anim );
+	bool					MoveToEnemy( void );
+	bool					MoveToEntity( idEntity *ent );
+	bool					MoveToPosition( const idVec3 &pos );
+	bool					MoveToCover( idEntity *entity, const idVec3 &pos );
+	bool					SlideToPosition( const idVec3 &pos, float time );
+	bool					WanderAround( void );
+	bool					StepDirection( float dir );
+	bool					NewWanderDir( const idVec3 &dest );
+
+	// effects
+	const idDeclParticle	*SpawnParticlesOnJoint( particleEmitter_t &pe, const char *particleName, const char *jointName );
+	void					SpawnParticles( const char *keyName );
+	bool					ParticlesActive( void );
+
+	// turning
+	bool					FacingIdeal( void );
+	void					Turn( void );
+	bool					TurnToward( float yaw );
+	bool					TurnToward( const idVec3 &pos );
+
+	// enemy management
+	void					ClearEnemy( void );
+	bool					EnemyPositionValid( void ) const;
+	void					SetEnemyPosition( const idVec3 *floor = NULL, bool grounded = false, int floorArea = 0, bool floorReachable = false );
+	void					UpdateEnemyPosition( void );
+	void					SetEnemy( idActor *newEnemy );
+
+	// attacks
+	void					CreateProjectileClipModel( void ) const;
+	idProjectile			*CreateProjectile( const idVec3 &pos, const idVec3 &dir );
+	void					RemoveProjectile( void );
+	idProjectile			*LaunchProjectile( const char *jointname, idEntity *target, bool clampToAttackCone, bool seated = false );
+	virtual void			DamageFeedback( idEntity *victim, idEntity *inflictor, int &damage );
+	void					DirectDamage( const char *meleeDefName, idEntity *ent );
+	bool					ApplyMeleeHit( idEntity *target, const char *damageName, const idDict &meleeDef );
+	bool					TestMelee( void ) const;
+	bool					AttackMelee( const char *meleeDefName );
+	void					BeginAttack( const char *name );
+	void					EndAttack( void );
+	void					PushWithAF( void );
+
+	// special effects
+	void					GetMuzzle( const char *jointname, idVec3 &muzzle, idMat3 &axis );
+	void					InitMuzzleFlash( void );
+	void					TriggerWeaponEffects( const idVec3 &muzzle );
+	void					UpdateMuzzleFlash( void );
+	virtual bool			UpdateAnimationControllers( void );
+	void					UpdateParticles( void );
+	void					TriggerParticles( const char *jointName );
+
+	// AI script state management
+	void					LinkScriptVariables( void );
+	virtual void					UpdateAIScript( void );
+	// Stage numbers are stored in the pair's saved spawn args.
+	enum shieldPairStage_t { PAIR_NONE, PAIR_BRACE, PAIR_HIDE, PAIR_OUT, PAIR_FIRE, PAIR_BACK, PAIR_PISTOL, PAIR_FORM, PAIR_WAIT };
+	bool					UpdateShieldPair();
+	enum { RP_COVER_DOWN=1, RP_COVER_LOW, RP_COVER_UP, RP_COVER_OUT, RP_COVER_BURST, RP_COVER_IN, RP_COVER_RELOAD,
+		   RP_COVER_BLIND, RP_COVER_SHIFT, RP_COVER_RETREAT };
+	bool                    FieldCoverMove(idPlayer &player,int stage);
+	bool                    TryLowCover(idPlayer &player);
+	bool                    PlanFieldExit(idPlayer &player,const idVec3 &eye);
+	bool                    SidestepAim(idPlayer *player);
+	bool                    TryFlush(idPlayer *player);
+	bool                    WallLeap(idPlayer *player);
+	bool                    RocketSalvo(idPlayer *player);
+	bool                    ArcRocket(int side,const idVec3 &target,bool launch);
+	void                    FinishManeuver(bool recover);
+	bool                    ManeuverReady(const idPlayer *player) const;
+	bool                    PursueDisarmed(idPlayer *player);
+	void                    FieldDemo();
+	void                    SquadCall(const char *shader);
+	void                    FuelLeak();
+	bool                    UpdateRifleCover();
+	void                    RifleCoverStage( int stage );
+	void                    ReleaseRifleCover( bool resume=true );
+	void					SetShieldPairStage( shieldPairStage_t stage );
+	void					ReleaseShieldPair();
+	bool					ShieldPairLane( const idVec3 &muzzle, const idPlayer &player ) const;
+	bool					ShieldPairRifleInCover( const idEntity *rifle ) const;
+	bool					ShieldPairFloor( const idVec3 &mark, idVec3 &foot ) const;
+	bool					ShieldPairWalk( const idVec3 &from, const idVec3 &to ) const;
+	bool					ShieldPairApproach( const idVec3 &goal, const idVec3 &side, idVec3 &waypoint ) const;
+	bool					SelectShieldPairPeek( const idPlayer &player, const idVec3 &home, float yaw );
+	bool					UpdateZSecCover( void );
+	bool					UpdateZSecRifleSpacing( void );
+	void                    PlantRifleFeet( bool holding, bool retreating );
+	bool					OwnsZSecRetreat( void ) const;
+	bool					FindZSecRetreat( const idVec3 &threat, idVec3 &goal ) const;
+	void					PlasmaRifleWarning( const char *jointname );
+	void					PlasmaRifleFired( void );
+	bool					PlasmaRifleReady( const char *jointname );
+	bool					ZSecCombatReady( idPlayer *player, bool rifleSpacing = false, bool wavePair = false ) const;
+	bool					FindZSecSideMove( const idVec3 &mark, idVec3 &destination ) const;
+	void					EndZSecCover( void );
+	void					ResumeZSecCombat();
+	static bool				ZSecCoverSurface( int entityNum );
+
+	//
+	// ai/ai_events.cpp
+	//
+	void					Event_Activate( idEntity *activator );
+	void					Event_Touch( idEntity *other, trace_t *trace );
+	void					Event_FindEnemy( int useFOV );
+	void					Event_FindEnemyAI( int useFOV );
+	void					Event_FindEnemyInCombatNodes( void );
+	void					Event_ClosestReachableEnemyOfEntity( idEntity *team_mate );
+	void					Event_HeardSound( int ignore_team );
+	void					Event_SetEnemy( idEntity *ent );
+	void					Event_ClearEnemy( void );
+	void					Event_MuzzleFlash( const char *jointname );
+	void					Event_CreateMissile( const char *jointname );
+	idProjectile *LaunchCyberBackRocket( const char *jointName );
+	void					Event_AttackMissile( const char *jointname );
+	void					Event_FireMissileAtTarget( const char *jointname, const char *targetname );
+	void					Event_LaunchMissile( const idVec3 &muzzle, const idAngles &ang );
+	void					Event_AttackMelee( const char *meleeDefName );
+	void					Event_DirectDamage( idEntity *damageTarget, const char *damageDefName );
+	void					Event_RadiusDamageFromJoint( const char *jointname, const char *damageDefName );
+	void					Event_BeginAttack( const char *name );
+	void					Event_EndAttack( void );
+	void					Event_MeleeAttackToJoint( const char *jointname, const char *meleeDefName );
+	void					Event_RandomPath( void );
+	void					Event_CanBecomeSolid( void );
+	void					Event_BecomeSolid( void );
+	void					Event_BecomeNonSolid( void );
+	void					Event_BecomeRagdoll( void );
+	void					Event_StopRagdoll( void );
+	void					Event_SetHealth( float newHealth );
+	void					Event_GetHealth( void );
+	void					Event_AllowDamage( void );
+	void					Event_IgnoreDamage( void );
+	void					Event_GetCurrentYaw( void );
+	void					Event_TurnTo( float angle );
+	void					Event_TurnToPos( const idVec3 &pos );
+	void					Event_TurnToEntity( idEntity *ent );
+	void					Event_MoveStatus( void );
+	void					Event_StopMove( void );
+	void					Event_MoveToCover( void );
+	void					Event_MoveToEnemy( void );
+	void					Event_MoveToEnemyHeight( void );
+	void					Event_MoveOutOfRange( idEntity *entity, float range );
+	void					Event_MoveToAttackPosition( idEntity *entity, const char *attack_anim );
+	void					Event_MoveToEntity( idEntity *ent );
+	void					Event_MoveToPosition( const idVec3 &pos );
+	void					Event_SlideTo( const idVec3 &pos, float time );
+	void					Event_Wander( void );
+	void					Event_FacingIdeal( void );
+	void					Event_FaceEnemy( void );
+	void					Event_FaceEntity( idEntity *ent );
+	void					Event_WaitAction( const char *waitForState );
+	void					Event_GetCombatNode( void );
+	void					Event_EnemyInCombatCone( idEntity *ent, int use_current_enemy_location );
+	void					Event_WaitMove( void );
+	void					Event_GetJumpVelocity( const idVec3 &pos, float speed, float max_height );
+	void					Event_EntityInAttackCone( idEntity *ent );
+	void					Event_CanSeeEntity( idEntity *ent );
+	void					Event_SetTalkTarget( idEntity *target );
+	void					Event_GetTalkTarget( void );
+	void					Event_SetTalkState( int state );
+	void					Event_EnemyRange( void );
+	void					Event_EnemyRange2D( void );
+	void					Event_GetEnemy( void );
+	void					Event_GetEnemyPos( void );
+	void					Event_GetEnemyEyePos( void );
+	void					Event_PredictEnemyPos( float time );
+	void					Event_CanHitEnemy( void );
+	void					Event_CanHitEnemyFromAnim( const char *animname );
+	void					Event_CanHitEnemyFromJoint( const char *jointname );
+	void					Event_EnemyPositionValid( void );
+	void					Event_ChargeAttack( const char *damageDef );
+	void					Event_AdminBreachRun( int begin );
+	void					Event_TestChargeAttack( void );
+	void					Event_TestAnimMoveTowardEnemy( const char *animname );
+	void					Event_TestAnimMove( const char *animname );
+	void					Event_TestMoveToPosition( const idVec3 &position );
+	void					Event_TestMeleeAttack( void );
+	void					Event_TestAnimAttack( const char *animname );
+	void					Event_Shrivel( float shirvel_time );
+	void					Event_Burn( void );
+	void                    ApplyTriteBurnSkin();
+	void					Event_PreBurn( void );
+	void					LeaveRecycledCorpse();
+	void					Event_RemoveCorpse();
+	void                    Event_DeathVoice();
+	void					Event_ClearBurn( void );
+	void					Event_SetSmokeVisibility( int num, int on );
+	void					Event_NumSmokeEmitters( void );
+	void					Event_StopThinking( void );
+	void					Event_GetTurnDelta( void );
+	void					Event_GetMoveType( void );
+	void					Event_SetMoveType( int moveType );
+	void					Event_SaveMove( void );
+	void					Event_RestoreMove( void );
+	void					Event_AllowMovement( float flag );
+	void					Event_JumpFrame( void );
+	void					Event_EnableClip( void );
+	void					Event_DisableClip( void );
+	void					Event_EnableGravity( void );
+	void					Event_DisableGravity( void );
+	void					Event_EnableAFPush( void );
+	void					Event_DisableAFPush( void );
+	void					Event_SetFlySpeed( float speed );
+	void					Event_SetFlyOffset( int offset );
+	void					Event_ClearFlyOffset( void );
+	void					Event_GetClosestHiddenTarget( const char *type );
+	void					Event_GetRandomTarget( const char *type );
+	void					Event_TravelDistanceToPoint( const idVec3 &pos );
+	void					Event_TravelDistanceToEntity( idEntity *ent );
+	void					Event_TravelDistanceBetweenPoints( const idVec3 &source, const idVec3 &dest );
+	void					Event_TravelDistanceBetweenEntities( idEntity *source, idEntity *dest );
+	void					Event_LookAtEntity( idEntity *ent, float duration );
+	void					Event_LookAtEnemy( float duration );
+	void					Event_SetJointMod( int allowJointMod );
+	void					Event_ThrowMoveable( void );
+	void					Event_ThrowAF( void );
+	void					Event_SetAngles( idAngles const &ang );
+	void					Event_GetAngles( void );
+	void					Event_RealKill( void );
+	void					Event_Kill( void );
+	void					Event_WakeOnFlashlight( int enable );
+	void					Event_LocateEnemy( void );
+	void					Event_KickObstacles( idEntity *kickEnt, float force );
+	void					Event_GetObstacle( void );
+	void					Event_PushPointIntoAAS( const idVec3 &pos );
+	void					Event_GetTurnRate( void );
+	void					Event_SetTurnRate( float rate );
+	void					Event_AnimTurn( float angles );
+	void					Event_AllowHiddenMovement( int enable );
+	void					Event_TriggerParticles( const char *jointName );
+	void					Event_FindActorsInBounds( const idVec3 &mins, const idVec3 &maxs );
+	void					Event_CanReachPosition( const idVec3 &pos );
+	void					Event_CanReachEntity( idEntity *ent );
+	void					Event_CanReachEnemy( void );
+	void					Event_GetReachableEntityPosition( idEntity *ent );
+};
+
+class idCombatNode : public idEntity {
+public:
+	CLASS_PROTOTYPE( idCombatNode );
+
+						idCombatNode();
+
+	void				Save( idSaveGame *savefile ) const;
+	void				Restore( idRestoreGame *savefile );
+
+	void				Spawn( void );
+	bool				IsDisabled( void ) const;
+	bool				EntityInView( idActor *actor, const idVec3 &pos );
+	static void			DrawDebugInfo( void );
+
+private:
+	float				min_dist;
+	float				max_dist;
+	float				cone_dist;
+	float				min_height;
+	float				max_height;
+	idVec3				cone_left;
+	idVec3				cone_right;
+	idVec3				offset;
+	bool				disabled;
+
+	void				Event_Activate( idEntity *activator );
+	void				Event_MarkUsed( void );
+};
+
+#endif /* !__AI_H__ */
