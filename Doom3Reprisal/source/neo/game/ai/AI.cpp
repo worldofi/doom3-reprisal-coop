@@ -8698,6 +8698,21 @@ AI COOP Stuff
 idAI::ClientPredictionThink
 ================
 */
+void idAI::ApplyCoopPose(){
+	idPhysics_AF *rig=af.GetPhysics();
+	if(!coopPose.count || !af.IsActive() || coopPose.count!=rig->GetNumBodies())return;
+	const float f=coopPose.duration ? idMath::ClampFloat(0,1,float(gameLocal.time-coopPose.stamp)/coopPose.duration):1.f;
+	for(int j=0;j<coopPose.count;j++){
+		idAFBody *part=rig->GetBody(j);
+		idQuat q;
+		part->SetWorldOrigin(coopPose.from[j]+(coopPose.to[j]-coopPose.from[j])*f);
+		part->SetWorldAxis(q.Slerp(coopPose.rot[j],coopPose.target[j],f).ToMat3());
+	}
+	rig->UpdateClipModels();
+	af.UpdateAnimation();
+	UpdateVisuals();
+}
+
 void idAI::ClientPredictionThink( void ) {
 	if (!gameLocal.mpGame.IsGametypeCoopBased()) {
 		return idEntity::ClientPredictionThink(); //original non-coop
@@ -8705,8 +8720,21 @@ void idAI::ClientPredictionThink( void ) {
 
 	// Server poses already include gravity and impacts. Never extrapolate a sleeping
 	// or out-of-PVS ragdoll through the world between snapshots.
-	if(health<=0 && af.IsActive() && spawnArgs.GetBool("coop_sync_pose")){
+	if(health<=0 && af.IsActive() && coopPose.count){
+		ApplyCoopPose();
 		UpdateAnimation();
+		// Prediction skips RunPhysics, so the bound head needs its joint transform here.
+		idAFAttachment *face=head.GetEntity();
+		if(face && face->GetBindMaster()==this){
+			if(spawnArgs.GetInt("remake_sever_mask")&1){
+				if(!face->IsHidden())face->Hide();
+			}else if(!face->IsHidden()){
+				face->GetPhysics()->Evaluate(gameLocal.msec,gameLocal.time);
+				CopyJointsFromBodyToHead();
+				face->UpdateVisuals();
+				face->Present();
+			}
+		}
 		Present();
 		LinkCombat();
 		return;
@@ -9252,14 +9280,21 @@ void idAI::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 		}
 		if(health<=0 && bones && af.IsActive() && af.GetPhysics()->GetNumBodies()==bones && msg.HasChanged()){
 			idPhysics_AF *rig=af.GetPhysics();
-			rig->Activate();
+			const int gap=gameLocal.time-coopPose.stamp;
+			const bool reset=coopPose.count!=bones || gap>120 || gap<=0 ||
+				(positions[0]-rig->GetOrigin()).LengthSqr()>Square(96.f);
+			if(!reset) ApplyCoopPose();
+			coopPose.count=bones;
+			coopPose.duration=reset?0:Min(gap,48);
+			coopPose.stamp=gameLocal.time;
 			for(int j=0;j<bones;j++){
 				idAFBody *part=rig->GetBody(j);
-				part->SetWorldOrigin(positions[j]);
-				part->SetWorldAxis(rotations[j]);
+				coopPose.from[j]=part->GetWorldOrigin();
+				coopPose.rot[j]=part->GetWorldAxis().ToQuat();
+				coopPose.to[j]=positions[j];
+				coopPose.target[j]=rotations[j].ToQuat();
 			}
-			rig->UpdateClipModels();
-			af.UpdateAnimation();
+			ApplyCoopPose();
 			if(!spawnArgs.GetBool("coop_sync_pose"))spawnArgs.SetBool("coop_sync_pose",true);
 			// Client poses follow the server and must never be latched at rest.
 			UpdateVisuals();
@@ -9754,6 +9789,7 @@ COOP: Behaviour when resurrected clientside
 =====================
 */
 void idAI::CSResurrected( void ) {
+	coopPose.count=0;
 	spawnArgs.Delete("coop_sync_pose");
 	gameLocal.DebugPrintf("%s was resurrected\n", this->GetName());
 	StopMove( MOVE_STATUS_DONE );

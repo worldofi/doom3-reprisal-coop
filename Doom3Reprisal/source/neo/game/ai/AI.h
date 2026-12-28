@@ -31,6 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "physics/Physics_Monster.h"
 #include "Entity.h"
+#include "../../idlib/math/Quat.h"
 #include "Actor.h"
 #include "Projectile.h"
 
@@ -731,6 +732,12 @@ protected:
 	//client-side movement for Coop
 	void					CSAnimMove( void );
 	void					CSKilled( void );
+	struct coopPose_t {
+		int count=0, stamp=-1, duration=0;
+		idVec3 from[16],to[16];
+		idQuat rot[16],target[16];
+	} coopPose;
+	void ApplyCoopPose();
 	void					CSResurrected( void ); //hack for coop (I don't like this because it is too specific for doom 3 only :( )
 	void					CSProcessAnimations(int newTorsoAnimId, int newHeadAnimId, int newLegsAnimId, int newAnimType, bool cinematic);
 	void					Event_OverrideAnim( int channel ); //for netaction

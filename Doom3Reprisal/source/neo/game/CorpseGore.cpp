@@ -908,6 +908,18 @@ static const idEventDef EV_PiecePool( "<reprisalPiecePool>", "d" );
 class idCorpsePiece : public idEntity {
 public:
 	CLASS_PROTOTYPE( idCorpsePiece );
+	int poseStamp=-1, poseDuration=0;
+	idVec3 poseFrom,poseTo;
+	idQuat poseRot,poseTarget;
+	void NetPose(const idVec3 &p,const idMat3 &axis){
+		int gap=gameLocal.time-poseStamp;
+		if(poseStamp>=0 && gap>=poseDuration){poseFrom=poseTo;poseRot=poseTarget;}
+		else{poseFrom=rigid.GetOrigin();poseRot=rigid.GetAxis().ToQuat();}
+		poseTo=p;poseTarget=axis.ToQuat();
+		poseDuration=poseStamp<0 || gap>120 || gap<=0 || (p-poseFrom).LengthSqr()>Square(96.f)?0:Min(gap,48);
+		poseStamp=gameLocal.time;
+		BecomeActive(TH_THINK);
+	}
 	idCorpsePiece() : frozenJoints( NULL ), combat( NULL ), limbAxis( vec3_origin ), tipUntil( 0 ) {}
 	virtual ~idCorpsePiece() { delete combat; SetPhysics( NULL ); Mem_Free16( frozenJoints ); }
 	bool Init( idEntity *source, idRenderModel *mesh, int part, const idVec3 &dir, bool throwPiece );
@@ -1199,6 +1211,13 @@ void idCorpsePiece::UpdateWaistFall( int age ) {
 
 void idCorpsePiece::Think() {
 	if(gameLocal.isClient && spawnArgs.GetBool("coop_live_piece")){
+		if(poseStamp>=0){
+			float f=poseDuration?idMath::ClampFloat(0,1,float(gameLocal.time-poseStamp)/poseDuration):1.f;
+			idQuat q;
+			rigid.SetOrigin(poseFrom+(poseTo-poseFrom)*f);
+			rigid.SetAxis(q.Slerp(poseRot,poseTarget,f).ToMat3());
+			UpdateVisuals();
+		}
 		Present();
 		return;
 	}
@@ -2849,11 +2868,7 @@ void ReadPieces(idAI &actor,const idBitMsgDelta &msg,int added,const idVec3 &dir
 		for(int j=0;j<3;j++)q[j]=msg.ReadFloat();
 		if(!CoopPiece(actor,bit) && !actor.IsHidden())CoopPieces(actor,bit,dir);
 		if(idEntity *piece=CoopPiece(actor,bit)){
-			piece->GetPhysics()->SetOrigin(p);
-			piece->GetPhysics()->SetAxis(q.ToMat3());
-			// Server transforms are authoritative, including rotation after contact.
-			piece->GetPhysics()->Activate();
-			piece->UpdateVisuals();
+			static_cast<idCorpsePiece*>(piece)->NetPose(p,q.ToMat3());
 #ifdef COOP_TEST
 			if(getenv("COOP_FOCUS") && !(gameLocal.framenum%30))gameLocal.Printf("POSE bit=%d pos=%s\n",bit,piece->GetPhysics()->GetOrigin().ToString());
 #endif
