@@ -1,6 +1,6 @@
 ﻿$ErrorActionPreference='Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
-$dst='dist/reprisal-coop-0.3.1-dev-win64'
+$dst='dist/reprisal-coop-0.3.2-dev-win64'
 $rev=git -C sources/reprisal-kit rev-parse HEAD
 if(!$rev -or (git -C sources/reprisal-kit status --porcelain -uno)){throw 'Commit source changes first'}
 $meta=Get-Content SOURCES.json -Raw | ConvertFrom-Json

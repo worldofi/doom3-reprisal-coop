@@ -1,6 +1,6 @@
 # Doom 3 Reprisal COOP 0.3-dev
 
-Aktuální výsledky jsou na konci v oddílu 0.3-dev / výsledný build 85636f1. Verze je experimentální.
+Aktuální výsledky jsou na konci v oddílu 0.3.2-dev. Verze je experimentální.
 
 ## Archiv 0.1-dev
 
@@ -124,3 +124,11 @@ Serverové zvednutí štítu a duplikátů zbraní, stav druhé ruky a časován
 Nový adresář a ZIP jsou dist/reprisal-coop-0.3.1-dev-win64. Společný Reprisal.exe je samostatná grafická nabídka před startem klienta. Klient i server se sestavily x64. Ověřeno vytvoření formuláře a jeho položek, bez spuštění hry přes tlačítka. Původní balíček měl spuštěný server, jeho soubory přepsané během neúspěšného nasazení byly vráceny ze zálohy. Server nebyl ukončen.
 
 Test 011731 odhalil vynechanou inicializaci slotu pistole v multiplayeru. Po opravě 011828 a 012003 byly obě okna 1920 × 1080. Test v režimu COOP_TEST přidělil vybavení, použil ToggleDualWield, InstallMedUpgrade a vstupy střelby a krytu. V 012003 oba klienti a server naměřili pravý zásobník 15 → 9 a levý 13 → 8, guard=1, parry=17284, glory=1, module=1, med=1. Oba klienti otevřeli a zavřeli osobní PDA přidělené lokálně. Neprokazuje vizuální správnost zbraní, zásah odraženým projektilem, provedení Glory Kill, nákup přes panel, sdílení PDA, gore ani ostatní moduly. Fullscreen je výchozí volba launcheru, měření bylo v oknech. Bez dalšího průchodu kampaní.
+
+## 0.3.2-dev
+Zdroj 94b97d9, protokol 1.1047. Release x64 sestaven, ZIP ověřen bez lokálních dat. Starší 0.3.1-dev ponechán.
+Čtyři krátké pokusy tools/Focus03.ps1 -Seconds 22 na mars_city2, server a dva klienti COOP_TEST. Logy logs/run-20261228-012814, 012916, 013030 a 013124 (poslední společný výsledek).
+
+- Server COOP nově povoluje parry impa. Klient 1 kryl skriptovanou střelu, vlastník se změnil na 1, rychlost vpřed 497,976. Imp 130 → 94 HP na všech třech instancích.
+- Opravená reakce AI dovolila omráčení typu 3. Z 80 jednotek bez dorážky, z 50 po testovacím přiblížení a zamíření StartGloryStomp dokončil zabití. Server a oba klienti 94 → −1 HP, maska hlavy 0 → 1. Test vyvolal omráčení a akci přímo. Přirozený vstup, animace, úlomky a jiné končetiny neověřeny.
+- Zdravotní stanice func_static_53017 přes Weapon_GUI s přednastaveným fokusem a kliknutím. Zásoba serveru 100 → 90, hráč nastaven na 50 HP, výsledných 60 na všech instancích. Přirozený fokus, zobrazení zásoby na dálku a další panely neověřeny.
