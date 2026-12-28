@@ -5796,7 +5796,14 @@ void idWeapon::Event_Melee( void ) {
 				corpseGore::ToothImpact(ent,tr.c.point,playerViewAxis[0],false);
 			const bool berserkFists = owner->PowerUpActive( BERSERK ) && !idStr::Icmp( meleeDefName, "damage_fists" ) &&
 				!idStr::Icmp( weaponDef->dict.GetString( "weapon_scriptobject" ), "weapon_fists" );
-			if ( ( berserkFists && corpseGore::BerserkMelee( *owner, gameLocal.entities[tr.c.entityNum], tr, playerViewAxis[0], globalKickDir, damageScale, false ) ) ||
+			idAFEntity_Base *corpse=gameLocal.isServer && gameLocal.gameType==GAME_COOP && weaponDef &&
+			     (!idStr::Icmp(weaponDef->GetName(),"weapon_fireaxe") || !idStr::Icmp(weaponDef->GetName(),"weapon_chainsaw"))
+			     ? idAFEntity_Base::ImpactRagdoll(ent):NULL;
+			if(corpse && corpse->IsType(idAI::Type)){
+				corpse->PushRagdollAt(tr,playerViewAxis[0],72.f,140.f,playerViewAxis[0]*40.f);
+				corpseGore::FatalContact(ent,tr.c.point,playerViewAxis[0],tr.c.id,0,true,true,meleeDefName);
+				hit=true;
+			} else if ( ( berserkFists && corpseGore::BerserkMelee( *owner, gameLocal.entities[tr.c.entityNum], tr, playerViewAxis[0], globalKickDir, damageScale, false ) ) ||
 			     corpseGore::Hit( ent, tr.c.point, muzzleAxis[0], meleeDefName, damageScale, tr.c.id ) ) {
 				hit = true;
 			} else if ( ent->fl.takedamage ) {

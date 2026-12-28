@@ -600,7 +600,37 @@ bool InUse( const idEntity &body ) {
 }
 }
 
+static idCVar coopBodies("g_coopCorpseLimit","32",CVAR_GAME|CVAR_INTEGER|CVAR_ARCHIVE,"Coop retained bodies",1,128);
+static idCVar coopPieces("g_coopPieceLimit","96",CVAR_GAME|CVAR_INTEGER|CVAR_ARCHIVE,"Coop retained detached parts",1,384);
+
 void idWorldspawn::RememberRemains( idEntity &body, bool piece ) {
+	if(gameLocal.gameType==GAME_COOP && gameLocal.isServer){
+		idList<Remnant> &queue=remains[piece];
+		for(int i=queue.Num()-1;i>=0;--i){
+			idEntity *e=queue[i].subject.GetEntity();
+			if(!e || e==&body || e->IsHidden() || (!piece && e->health>0))queue.RemoveIndex(i);
+		}
+		const int cap=piece?coopPieces.GetInteger():coopBodies.GetInteger();
+		while(queue.Num()>=cap){
+			idEntity *e=queue[0].subject.GetEntity();
+			queue.RemoveIndex(0);
+			if(!e)continue;
+			e->GetPhysics()->PutToRest();
+			if(piece)e->PostEventMS(&EV_Remove,0);
+			else if(e->IsType(idAI::Type)){
+				idAI *actor=static_cast<idAI*>(e);
+				actor->UnlinkCombat();
+				actor->GetPhysics()->DisableClip();
+				actor->spawnArgs.SetBool("coop_retired",true);
+				e->Hide();
+				for(int j=0;j<gameLocal.numClients;j++)actor->inSnapshotQueue[j]++;
+			}
+		}
+		Remnant &item=queue.Alloc();
+		item.subject=&body;
+		item.since=gameLocal.time;
+		return;
+	}
 	if ( gameLocal.isMultiplayer ) return;
 	body.spawnArgs.SetInt(remainsTime,gameLocal.time);
 	if ( corpseSetting<0 ) return;

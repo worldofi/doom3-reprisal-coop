@@ -1416,7 +1416,8 @@ bool idProjectile::Impact( const trace_t &collision, const idVec3 &velocity, boo
 
 	// projectiles can apply an additional impulse next to the rigid body physics impulse
 	const bool noImpulse = SuppressesImpactImpulse( ent );
-	idAFEntity_Base *fallen = playerOwned && !gameLocal.isMultiplayer ? idAFEntity_Base::ImpactRagdoll( ent ) : NULL;
+	idAFEntity_Base *fallen = playerOwned && (!gameLocal.isMultiplayer || (gameLocal.gameType==GAME_COOP && gameLocal.isServer &&
+		body && body->IsType(idAI::Type))) ? idAFEntity_Base::ImpactRagdoll( ent ) : NULL;
 	const float corpseSpeed = fallen ? CorpseShotSpeed( GetEntityDefName() ) : 0.0f;
 	if ( noImpulse && damageScale > 0.0f && corpseGore::IsLooseFlesh( ent ) && !ent->IsHidden() &&
 	     CorpseShotSpeed( GetEntityDefName() ) > 0.0f && !corpseGore::IsPlasmaDamage( damageDefName ) ) {
@@ -1582,9 +1583,12 @@ bool idProjectile::Impact( const trace_t &collision, const idVec3 &velocity, boo
 	const bool spentOnHardware = metalHit && (ent->health <= 0 || !ent->IsType(idAI::Type));
 	if ( spentOnHardware ) corpseGore::DirectBlast( ent, collision.c.point, damageDefName );
 	const bool coopRemains=gameLocal.isServer && gameLocal.gameType==GAME_COOP && playerOwned &&
-		!metalHit && ent->health<=0 && ent->IsType(idAI::Type) && damageScale>0 &&
+		!metalHit && body && body->health<=0 && body->IsType(idAI::Type) && damageScale>0 &&
 		(!idStr::Icmpn(damageDefName,"damage_bullet_",14) || !idStr::Icmpn(GetEntityDefName(),"projectile_bullet_shotgun",25));
-	if(coopRemains)corpseGore::FatalContact(ent,collision.c.point,dir,collision.c.id,0,true,true,damageDefName);
+	if(coopRemains){
+		if(fallen && corpseSpeed<=0)fallen->PushRagdollAt(collision,dir,38.f,100.f,dir*22.f);
+		corpseGore::FatalContact(ent,collision.c.point,dir,collision.c.id,0,true,true,damageDefName);
+	}
 	const bool hitCorpse = coopRemains || torsoOpened || spentOnHardware || (!metalHit &&
 		corpseGore::Hit( ent, collision.c.point, dir, damageDefName, damageScale, collision.c.id, throwPiece ));
 	if ( !hitCorpse && ent->fl.takedamage ) {

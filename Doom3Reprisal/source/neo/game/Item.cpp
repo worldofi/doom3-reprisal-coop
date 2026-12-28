@@ -954,6 +954,20 @@ idItem::Event_Trigger
 ================
 */
 void idItem::Event_Trigger( idEntity *activator ) {
+	// trigger_once_96 enables weapons, then trigger_relay_255 issues the pistol.
+	if(gameLocal.isServer && gameLocal.gameType==GAME_COOP && !idStr::Icmp(GetName(),"weapon_pistol_1") &&
+	   !idStr::Icmp(GetEntityDefName(),"weapon_pistol") && spawnArgs.GetBool("no_touch") &&
+	   !gameLocal.world->spawnArgs.GetBool("no_Weapons") &&
+	   !idStr::IcmpPath(gameLocal.GetMapName(),"maps/game/mc_underground.map")){
+		if(gameLocal.world->spawnArgs.GetBool("coop_pistol_issued"))return;
+		gameLocal.world->spawnArgs.SetBool("coop_pistol_issued",true);
+		for(int j=0;j<gameLocal.numClients;j++){
+			idPlayer *p=gameLocal.GetClientByNum(j);
+			if(!p || p==activator || p->spectating)continue;
+			const int slot=p->SlotForWeapon("weapon_pistol");
+			if(slot>=0 && !(p->inventory.weapons&(1<<slot)))GiveToPlayer(p);
+		}
+	}
 
 	// A story relay reveals the cabinet for a normal touch pickup. It must
 	// never award the weapon remotely or respawn it on a repeat activation.

@@ -905,6 +905,20 @@ void R_LoadImage( const char *cname, byte **pic, int *width, int *height, ID_TIM
 		}
 	}
 
+	#ifdef COOP_TEST
+	if(hd && pic && *pic && width && height && getenv("COOP_VERIFY")){
+		static int samples=0;
+		if(samples<8 && !idStr::Icmpn(name,"textures/",9)){
+			idFile *file=fileSystem->OpenFileRead(name);
+			if(file){
+				common->Printf("HDREAD %s %dx%d AF=%g down=%d/%d/%d\n",file->GetFullPath(),*width,*height,
+					Min(cvarSystem->GetCVarFloat("image_anisotropy"),glConfig.maxTextureAnisotropy),
+					cvarSystem->GetCVarInteger("image_downSize"),cvarSystem->GetCVarInteger("image_downSizeBump"),cvarSystem->GetCVarInteger("image_downSizeSpecular"));
+				fileSystem->CloseFile(file);samples++;
+			}
+		}
+	}
+#endif
 	if ( ( width && *width < 1 ) || ( height && *height < 1 ) ) {
 		if ( pic && *pic ) {
 			R_StaticFree( *pic );

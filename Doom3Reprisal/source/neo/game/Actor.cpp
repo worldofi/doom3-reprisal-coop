@@ -2446,7 +2446,7 @@ void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir
 				const bool throwPiece = !projectile || !static_cast<idProjectile *>( inflictor )->SuppressesImpactImpulse( this );
 				corpseGore::FatalHit( this, location, dir, excess, throwPiece, aimedShot, damageDefName );
 			}
-			if ( ( health < -20 ) && spawnArgs.GetBool( "gib" ) && damageDef->GetBool( "gib" ) ) {
+			if ( !(gameLocal.gameType==GAME_COOP && IsType(idAI::Type)) && ( health < -20 ) && spawnArgs.GetBool( "gib" ) && damageDef->GetBool( "gib" ) ) {
 				Gib( dir, damageDefName );
 			}
 		} else {

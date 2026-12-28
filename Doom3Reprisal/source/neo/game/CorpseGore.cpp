@@ -2794,7 +2794,7 @@ void CoopPieces(idAI &actor,int added,const idVec3 &direction) {
 		piece->GetPhysics()->SetContents(0);
 		piece->GetPhysics()->SetLinearVelocity(direction*115.f+idVec3(0,0,85));
 		piece->GetPhysics()->SetAngularVelocity(idVec3(3,4,bit&10?5:-5));
-		piece->PostEventMS(&EV_Remove,6000);
+		// The server retires pieces through the bounded remains queue.
 #ifdef COOP_TEST
 		if(getenv("COOP_FOCUS"))gameLocal.Printf("PIECE bit=%d pos=%s\n",bit,piece->GetPhysics()->GetOrigin().ToString());
 #endif
@@ -2808,6 +2808,13 @@ static idEntity *CoopPiece(const idAI &actor,int bit){
 	return e && e->IsType(idCorpsePiece::Type)?e:NULL;
 }
 
+void ReleasePieces(idAI &actor){
+	for(int bit=1;bit<=LAST_DISTAL;bit<<=1){
+		if(!(actor.spawnArgs.GetInt(MASK_KEY)&bit))continue;
+		if(idEntity *e=CoopPiece(actor,bit))e->PostEventMS(&EV_Remove,0);
+		actor.spawnArgs.Delete(va("coop_piece_%d",bit));
+	}
+}
 void WritePieces(const idAI &actor,idBitMsgDelta &msg){
 	const int cuts=actor.spawnArgs.GetInt(MASK_KEY);
 	for(int bit=1;bit<=LAST_DISTAL;bit<<=1){
@@ -2835,7 +2842,7 @@ void ReadPieces(idAI &actor,const idBitMsgDelta &msg,int added,const idVec3 &dir
 		idVec3 p;idCQuat q;
 		for(int j=0;j<3;j++)p[j]=msg.ReadFloat();
 		for(int j=0;j<3;j++)q[j]=msg.ReadFloat();
-		if(added&bit)CoopPieces(actor,bit,dir);
+		if(!CoopPiece(actor,bit) && !actor.IsHidden())CoopPieces(actor,bit,dir);
 		if(idEntity *piece=CoopPiece(actor,bit)){
 			piece->GetPhysics()->SetOrigin(p);
 			piece->GetPhysics()->SetAxis(q.ToMat3());
@@ -4776,7 +4783,9 @@ void LethalHeadshot( idAI *body, int part, const trace_t &hit, const idVec3 &dir
 }
 
 void FatalContact( idEntity *target, const idVec3 &point, const idVec3 &dir, int clipId, int excess, bool throwPiece, bool aimedShot, const char *damageName ) {
-	idAFEntity_Base *body = CoopFatalLimb(target,aimedShot) ? static_cast<idAFEntity_Base*>(target) : Corpse( target );
+	idEntity *owner=target;
+	if(gameLocal.gameType==GAME_COOP && target && target->IsType(idAFAttachment::Type))owner=static_cast<idAFAttachment*>(target)->GetBody();
+	idAFEntity_Base *body = CoopFatalLimb(owner,aimedShot) ? static_cast<idAFEntity_Base*>(owner) : Corpse( target );
 	if ( !body ) return;
 	const idDict *profile = Profile( body );
 	if ( profile ) FatalWound( body, *profile, HitPart(body,*profile,target,point,dir,clipId,aimedShot), dir, excess, throwPiece, aimedShot, damageName );

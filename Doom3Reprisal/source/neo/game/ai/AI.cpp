@@ -2020,7 +2020,7 @@ void idAI::Think( void ) {
 	     gameLocal.inCinematic || gameLocal.GetCamera() || move.moveType!=MOVETYPE_ANIM || AttackInterrupted() ||
 	     kickImpactUntil || bootPushUntil || spawnArgs.FindKey("reprisal_daze_kind") || spawnArgs.FindKey("reprisal_pair_move") ||
 	     spawnArgs.GetInt("remake_sever_mask") || !(thinkFlags & TH_THINK)) ) StopKnightSlam();
-	if ( CheckDormant() ) {
+	if ( !(gameLocal.isServer && gameLocal.gameType==GAME_COOP && health<=0 && af.IsActive() && !af.GetPhysics()->IsAtRest()) && CheckDormant() ) {
 		if ( spawnArgs.FindKey("reprisal_drive_phase") ) StopRush();
 		if ( spawnArgs.FindKey("reprisal_knight_slam") ) StopKnightSlam();
 		if ( move.moveType == MOVETYPE_SLIDE ) SabaothArena::CancelDischarge( *this );
@@ -3796,6 +3796,10 @@ void idAI::ApplyImpulse( idEntity *ent, int id, const idVec3 &point, const idVec
 	// instead of a spawnArg flag.. Sabaoth is the only slide monster ( and should be the only one for D3 )
 	// and we don't want him taking physics impulses as it can knock him off the path
 	if ( move.moveType != MOVETYPE_STATIC && move.moveType != MOVETYPE_SLIDE ) {
+		if(gameLocal.gameType==GAME_COOP && gameLocal.isServer && health<=0 && af.IsActive() && impulse.LengthSqr()>0){
+			af.GetPhysics()->Activate();
+			BecomeActive(TH_PHYSICS);
+		}
 		idActor::ApplyImpulse( ent, id, point, impulse );
 	}
 }
@@ -4855,7 +4859,8 @@ void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const id
 
 	ClearEnemy();
 	AI_DEAD	= true;
-	if ( !gameLocal.isMultiplayer && gameLocal.world && !retailDeath && !cinematic && !num_cinematics )
+	if ( (!gameLocal.isMultiplayer || (gameLocal.isServer && gameLocal.gameType==GAME_COOP && KeepsCorpse() &&
+	     !spawnArgs.GetBool("boss"))) && gameLocal.world && !retailDeath && !cinematic && !num_cinematics )
 		gameLocal.world->RememberRemains(*this);
 
 	// make monster nonsolid
@@ -8156,7 +8161,7 @@ bool idAI::UsesRetailDeath( const idEntity *target ) {
 }
 
 bool idAI::KeepsCorpse() const {
-	if ( gameLocal.isMultiplayer || !DeathConfirmed() || spawnArgs.GetBool( "reprisal_gauss_dispersed" ) ) return false;
+	if ( (gameLocal.isMultiplayer && gameLocal.gameType!=GAME_COOP) || !DeathConfirmed() || spawnArgs.GetBool("coop_retired") || spawnArgs.GetBool( "reprisal_gauss_dispersed" ) ) return false;
 	// The Guardian dies through its separate weak point. Its death script sets
 	// AI_DEAD while the body keeps its original health.
 	if ( health > 0 ) return !idStr::Cmp( scriptObject.GetTypeName(), "monster_boss_guardian" );
@@ -8258,7 +8263,12 @@ void idAI::Present( void ) {
 	idActor::Present();
 }
 
+namespace corpseGore { void ReleasePieces(idAI &); }
 void idAI::HideActor( bool dispersedCorpse ) {
+	if(gameLocal.gameType==GAME_COOP && health<=0){
+		if(!dispersedCorpse && InDeathCleanup())return;
+		corpseGore::ReleasePieces(*this);
+	}
 	if ( spawnArgs.GetInt("reprisal_trample_down") || spawnArgs.GetInt("reprisal_trample_rise") ) CancelTrample();
 	EndCorpseResurrection( false );
 	if ( !IsHidden() && (dispersedCorpse || InDeathCleanup()) ) {
@@ -8692,6 +8702,14 @@ void idAI::ClientPredictionThink( void ) {
 		return idEntity::ClientPredictionThink(); //original non-coop
 	}
 
+	// Server poses already include gravity and impacts. Never extrapolate a sleeping
+	// or out-of-PVS ragdoll through the world between snapshots.
+	if(health<=0 && af.IsActive() && spawnArgs.GetBool("coop_sync_pose")){
+		UpdateAnimation();
+		Present();
+		LinkCombat();
+		return;
+	}
 	//this->Think();
 	if (g_fastMonsters.GetBool() && allowFastMonsters && team == 1) {
 		if (gameLocal.inCinematic) {
@@ -8945,6 +8963,21 @@ void idAI::WriteToSnapshot( idBitMsgDelta &msg ) const {
 		msg.WriteInt( blink_time );
 		msg.WriteInt( focusTime );
 	}
+	// The root was sent above. Bound the extra payload to 120 bytes per corpse.
+	if(health<=0){
+		const idPhysics_AF *rig=af.GetPhysics();
+		int count=af.IsActive() && !IsHidden()?rig->GetNumBodies():0;
+		if(count>16)count=0;
+		msg.WriteBits(count,5);
+		msg.WriteBits(count && rig->IsAtRest(),1);
+		for(int j=0;j<count;j++){
+			const idAFBody *body=rig->GetBody(j);
+			const idVec3 offset=body->GetWorldOrigin()-GetPhysics()->GetOrigin();
+			const idCQuat q=body->GetWorldAxis().ToCQuat();
+			for(int k=0;k<3;k++)msg.WriteBits(idMath::ClampInt(0,1023,512+idMath::Ftoi(offset[k]*4)),10);
+			for(int k=0;k<3;k++)msg.WriteBits(idMath::ClampInt(0,1023,512+idMath::Ftoi(q[k]*511)),10);
+		}
+	}
 }
 
 /*
@@ -9095,6 +9128,21 @@ void idAI::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 		blink_time = msg.ReadInt();
 		focusTime = msg.ReadInt();
 	}
+	int bones=0;
+	bool sleeping=false;
+	idVec3 positions[16];
+	idMat3 rotations[16];
+	if(health<=0){
+		bones=msg.ReadBits(5);
+		sleeping=msg.ReadBits(1)!=0;
+		if(bones>16){gameLocal.Error("Invalid coop AF snapshot");return;}
+		for(int j=0;j<bones;j++){
+			idCQuat q;
+			for(int k=0;k<3;k++)positions[j][k]=tmpOrigin[k]+(msg.ReadBits(10)-512)*.25f;
+			for(int k=0;k<3;k++)q[k]=(msg.ReadBits(10)-512)/511.f;
+			rotations[j]=q.ToMat3();
+		}
+	}
 	//No more msg read from here 
 
 	if (g_clientsideDamage.GetBool() && nextTimeHealthReaded > gameLocal.clientsideTime && health > oldHealth) { //In case server is trying to override our recent clientside damage. Could be a problem for enemies with regeneration
@@ -9147,6 +9195,20 @@ void idAI::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 		else if (health < oldHealth && health > 0) {
 			//pain
 			//AI_PAIN = Pain( NULL, NULL, oldHealth - health, lastDamageDir, lastDamageLocation ); //causing crash.
+		}
+		if(health<=0 && bones && af.IsActive() && af.GetPhysics()->GetNumBodies()==bones && msg.HasChanged()){
+			idPhysics_AF *rig=af.GetPhysics();
+			rig->Activate();
+			for(int j=0;j<bones;j++){
+				idAFBody *part=rig->GetBody(j);
+				part->SetWorldOrigin(positions[j]);
+				part->SetWorldAxis(rotations[j]);
+			}
+			rig->UpdateClipModels();
+			af.UpdateAnimation();
+			if(!spawnArgs.GetBool("coop_sync_pose"))spawnArgs.SetBool("coop_sync_pose",true);
+			if(sleeping)rig->PutToRest();
+			UpdateVisuals();
 		}
 		if (oldHealth <= 0) {
 			UpdateVisuals(); 
@@ -9637,6 +9699,7 @@ COOP: Behaviour when resurrected clientside
 =====================
 */
 void idAI::CSResurrected( void ) {
+	spawnArgs.Delete("coop_sync_pose");
 	gameLocal.DebugPrintf("%s was resurrected\n", this->GetName());
 	StopMove( MOVE_STATUS_DONE );
 	Hide();

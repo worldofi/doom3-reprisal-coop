@@ -3940,6 +3940,21 @@ void idPlayer::RestorePersistantInfo( void ) {
 	shieldStowed = spawnArgs.GetBool( "shield_stowed" );
 
 	inventory.RestoreInventory( this, spawnArgs );
+	if(gameLocal.gameType==GAME_COOP && gameLocal.isServer){
+		idStr map=gameLocal.GetMapName();map.StripPath();map.StripFileExtension();
+		if(!map.Icmp("mars_city1") || (!map.Icmp("mc_underground") && !gameLocal.world->spawnArgs.GetBool("coop_pistol_issued"))){
+			const int pistol=SlotForWeapon("weapon_pistol");
+			if(pistol>=0 && pistol<MAX_WEAPONS){
+				inventory.weapons&=~(1<<pistol);
+				inventory.clip[pistol]=-1;
+				dualOwned&=~(1<<pistol);
+				if(dualSlot==pistol)dualSlot=-1;
+			}
+			spawnArgs.SetInt("current_weapon",0);
+			const char *ammo[]={"ammo_bullets","ammo_shells","ammo_grenades"};
+			for(int j=0;j<3;j++)inventory.ammo[inventory.AmmoIndexForAmmoClass(ammo[j])]=0;
+		}
+	}
 	if ( !gameLocal.isMultiplayer ) {
 		for ( int i = 0; i < MAX_WEAPONS; ++i ) {
 			const char *type = spawnArgs.GetString( va( "def_weapon%d", i ) );
@@ -13220,6 +13235,45 @@ idPlayer::WriteToSnapshot
 */
 #ifdef COOP_TEST
 void idPlayer::ProbeGear(int t) {
+	if(getenv("COOP_VERIFY")){
+		if(t<1600)return;
+		const int pistol=SlotForWeapon("weapon_pistol");
+		if(t<3000 || (t>10500 && t<12100))gameLocal.Printf("START p=%d pistol=%d weapon=%d bits=%d dual=%d spec=%d\n",entityNumber,pistol>=0 && !!(inventory.weapons&(1<<pistol)),currentWeapon,inventory.weapons,dualOwned,spectating);
+		if(entityNumber!=0)return;
+		static int phase=0;
+		if(gameLocal.isServer && phase==0 && t>=2500){
+			phase=1;
+			idDict args;args.Set("classname","monster_demon_imp");args.Set("name","probe_persist");
+			idVec3 at=physicsObj.GetOrigin();
+			for(int j=0;j<12;j++){
+				idVec3 spot=at+idAngles(0,j*30.f,0).ToForward()*73+idVec3(0,0,15);
+				trace_t floor;
+				gameLocal.clip.TracePoint(floor,spot,spot-idVec3(0,0,36),CONTENTS_SOLID,this);
+				if(floor.fraction<1 && floor.c.normal.z>.9f){at=floor.endpos;break;}
+			}
+			args.SetVector("origin",at+idVec3(0,0,4));
+			args.SetBool("neverDormant",true);
+			idEntity *e=NULL;gameLocal.SpawnEntityDef(args,&e);
+			if(e && e->IsType(idAI::Type)){
+				idAI *ai=static_cast<idAI*>(e);
+				ai->Damage(this,this,idVec3(1,0,0),"damage_reprisal_stomp",float(ai->health+1),INVALID_JOINT);
+				const int j=ai->GetAnimator()->GetJointHandle("Lshldr");
+				corpseGore::FatalHit(ai,j,idVec3(1,0,0),1,true,true,"damage_bullet_pistol");
+			}
+		}
+		for(idEntity *e=gameLocal.spawnedEntities.Next();e;e=e->spawnNode.Next()){
+			if(!e->IsType(idAI::Type) || !(e->spawnArgs.GetInt("remake_sever_mask")&2))continue;
+			idEntityPtr<idEntity> ref;ref.SetSpawnId(e->spawnArgs.GetInt("coop_piece_2"));
+			if(gameLocal.isServer && phase==1 && t>=9600){
+				phase=2;
+				e->GetPhysics()->PutToRest();
+				e->ApplyImpulse(this,0,e->GetPhysics()->GetOrigin(),idVec3(800,0,2400));
+				gameLocal.Printf("WAKE active=%d\n",!e->GetPhysics()->IsAtRest());
+			}
+			gameLocal.Printf("PERSIST t=%d hp=%d hidden=%d af=%d piece=%d rest=%d bones=%d synced=%d pos=%s\n",t,e->health,e->IsHidden(),static_cast<idAI*>(e)->IsActiveAF(),ref.GetEntity()!=NULL,e->GetPhysics()->IsAtRest(),static_cast<idAI*>(e)->GetAFPhysics()->GetNumBodies(),e->spawnArgs.GetBool("coop_sync_pose"),e->GetPhysics()->GetOrigin().ToString());
+		}
+		return;
+	}
 	if (spectating || health<=0 || t<2000) return;
 	if(getenv("COOP_FOCUS")){
 		static int phases[2]={};

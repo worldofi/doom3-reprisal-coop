@@ -2280,6 +2280,8 @@ void idFileSystemLocal::MountRemakePacks() {
 		if ( valid ) collect( fs_savepath.GetString(), name, id, false );
 		else common->Warning( "Invalid library name for %s", setting.GetName() );
 	};
+	// Local image-only adapter, below any explicitly selected Reprisal overlays.
+	collect(fs_basepath.GetString(),"Doom3Reprisal/coop-hd","d3hdp",false);
 	library( fs_remakeHD, "d3hdp_v", "d3hdp" );
 	library( fs_remakeReanimated, "reanimated_v", "reanimated" );
 	if ( fs_remakeAddons.GetBool() ) {
