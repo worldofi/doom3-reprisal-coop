@@ -1,6 +1,6 @@
 # Doom 3 Reprisal COOP 0.3-dev
 
-Aktuální výsledky jsou na konci v oddílu 0.3.2-dev. Verze je experimentální.
+Aktuální výsledky jsou na konci v oddílu 0.3.3-dev. Verze je experimentální.
 
 ## Archiv 0.1-dev
 
@@ -132,3 +132,12 @@ Zdroj 94b97d9, protokol 1.1047. Release x64 sestaven, ZIP ověřen bez lokální
 - Server COOP nově povoluje parry impa. Klient 1 kryl skriptovanou střelu, vlastník se změnil na 1, rychlost vpřed 497,976. Imp 130 → 94 HP na všech třech instancích.
 - Opravená reakce AI dovolila omráčení typu 3. Z 80 jednotek bez dorážky, z 50 po testovacím přiblížení a zamíření StartGloryStomp dokončil zabití. Server a oba klienti 94 → −1 HP, maska hlavy 0 → 1. Test vyvolal omráčení a akci přímo. Přirozený vstup, animace, úlomky a jiné končetiny neověřeny.
 - Zdravotní stanice func_static_53017 přes Weapon_GUI s přednastaveným fokusem a kliknutím. Zásoba serveru 100 → 90, hráč nastaven na 50 HP, výsledných 60 na všech instancích. Přirozený fokus, zobrazení zásoby na dálku a další panely neověřeny.
+
+## 0.3.3-dev
+Zdroj 2f47682, Release x64, protokol 1.1047. Čtyři testy Focus03.ps1 na mars_city2, 18–21 s, server a dva klienti. Logy run-20261228:
+
+- 013518 (-Limb 2) cílené Damage s pistolovým projektilem do Lshldr impa 2618. Po smrti maska i parametr rendereru 2 na všech instancích.
+- 013518 výtah po kliknutí vyjel pouze na serveru. Po zahrnutí výtahů mimo viditelnou oblast do COOP snapshotů 013641, 013738 a 013834 dosáhl func_elevator_1 všude z=232 z výchozích −172.
+- 013738 kód 347 na func_static_2027 odemkl všech pět předmětů na serveru i obou klientech. Testy Weapon_GUI s přednastaveným fokusem. Bez ověření animace a sběru.
+- 013834 (-Limb 8) přímý zásah Lupleg impa 2618 ihned po spawnu zaznamenal jen server. U druhého AI 442 na všech instancích HP 55 → −29, maska i renderer 0 → 8. Později rozdílná záporná HP mrtvoly. Prověřit vznik mrtvoly před prvním snapshotem.
+- Implementovány masky hlavních končetin při smrtelném zásahu střelou. Oddělené fyzické kusy, živá zranění, pravé končetiny, vizuální výsledek a další terminály včetně dveří zůstávají neověřené.
