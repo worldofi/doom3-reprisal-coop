@@ -1,4 +1,4 @@
-param([string]$Doom3Path,[string]$ReprisalArchive)
+﻿param([string]$Doom3Path,[string]$ReprisalArchive)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 if(-not $Doom3Path){$Doom3Path=Read-Host 'Path to your original Doom 3 installation'}
@@ -53,6 +53,7 @@ $main=$main.Replace($marker,$marker+"`r`n"+'#include "script/opencoop_events.scr
 $resolvedStage=(Resolve-Path -LiteralPath $stageGame).Path
 $resolvedLocal=(Resolve-Path -LiteralPath $local).Path
 if(-not $resolvedStage.StartsWith($resolvedLocal+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Invalid staging boundary'}
+& (Join-Path $PSScriptRoot 'Import-HD.ps1') $Doom3Path $mod
 Move-Item -LiteralPath $resolvedStage -Destination $game
 @{version='0.1-dev';reprisal='2.0.0';archiveSHA256=$expected;created=(Get-Date).ToString('o')} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $local 'installed.json') -Encoding UTF8
 Write-Output "Ready: $game"

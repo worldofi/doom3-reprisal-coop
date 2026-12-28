@@ -11,7 +11,7 @@
 $ErrorActionPreference='Stop'
 if(-not [Environment]::Is64BitOperatingSystem){throw 'Windows x64 is required'}
 if($Menu -and $Mode -eq 'Host'){
- Write-Host "Doom 3 Reprisal COOP 0.3.4-dev | Host | UDP $Port"
+ Write-Host "Doom 3 Reprisal COOP 0.3.5-dev | Host | UDP $Port"
  [Net.Dns]::GetHostAddresses([Net.Dns]::GetHostName()) | Where-Object { $_.AddressFamily -eq 'InterNetwork' -and $_.IPAddressToString -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.)' } | ForEach-Object {Write-Host "LAN/VPN: $($_.IPAddressToString)"}
  if((Read-Host 'Mapa: Enter = mars_city2, 1 = zacatek kampane') -eq '1'){$Map='game/mars_city1'}
  $FriendlyFire=(Read-Host 'Poskozeni spoluhrace? Enter = vypnuto, A = zapnuto') -eq 'A'
@@ -47,7 +47,7 @@ function Start-Engine([string]$Executable,[string]$Role,[string[]]$Extra){
 if($Mode -eq 'Host'){
  Start-Engine 'ReprisalCoopServer.exe' 'host' @('+set','net_ip',$Address,'+set','net_port',"$Port",'+set','si_coopFriendlyFire',([int]$FriendlyFire.IsPresent).ToString(),'+set','si_coopRespawnHealth',$RespawnHealth.ToString(),'+set','si_pure','0','+set','si_maxPlayers','2','+set','si_name','Reprisal COOP private dev','+set','si_gameType','Coop','+set','g_skill',"$Skill",'+set','si_map',$Map,'+spawnServer')
 }
-$client=@('+set','net_port',"$ClientPort",'+set','ui_name',$ProfileName,'+set','r_fullscreen',([int](!$Windowed)).ToString(),'+set','r_fullscreenDesktop','0','+set','r_mode',$VideoMode.ToString())
+$client=@('+set','image_downSize','0','+set','image_downSizeBump','0','+set','image_downSizeSpecular','0','+set','image_forceDownSize','0','+set','image_anisotropy','16','+set','net_port',"$ClientPort",'+set','ui_name',$ProfileName,'+set','r_fullscreen',([int](!$Windowed)).ToString(),'+set','r_fullscreenDesktop','0','+set','r_mode',$VideoMode.ToString())
 if($Muted){$client+=@('+set','s_noSound','1')}
 Start-Engine 'ReprisalCoop.exe' $ProfileName ($client+@('+connect',($Address+':'+$Port)))
 

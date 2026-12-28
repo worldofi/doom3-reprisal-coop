@@ -2,11 +2,11 @@
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $root=Split-Path $PSScriptRoot -Parent
-if(-not $BundleDirectory){$BundleDirectory=Join-Path $root 'dist\reprisal-coop-0.3.4-dev-win64'}
-if(-not $ArchivePath){$ArchivePath=Join-Path $root 'dist\reprisal-coop-0.3.4-dev-win64.zip'}
+if(-not $BundleDirectory){$BundleDirectory=Join-Path $root 'dist\reprisal-coop-0.3.5-dev-win64'}
+if(-not $ArchivePath){$ArchivePath=Join-Path $root 'dist\reprisal-coop-0.3.5-dev-win64.zip'}
 $bundle=(Resolve-Path -LiteralPath $BundleDirectory).Path
 # Explicit allowlist: installing/running the bundle must never put .local in a distributable.
-$allowed=@('Reprisal.exe','Reprisal.cs','bin','licenses','coop-assets','source.zip','COPYING.txt','SOURCES.json','README-CS.md','Install-LocalData.ps1','Launch.ps1','Setup.cmd','Host.cmd','Join.cmd','.gitignore')
+$allowed=@('Reprisal.exe','Reprisal.cs','bin','licenses','coop-assets','source.zip','COPYING.txt','SOURCES.json','README-CS.md','Import-HD.ps1','Install-LocalData.ps1','Launch.ps1','Setup.cmd','Host.cmd','Join.cmd','.gitignore')
 $stream=[IO.File]::Open($ArchivePath,[IO.FileMode]::Create,[IO.FileAccess]::Write)
 $zip=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Create)
 try{
@@ -18,7 +18,7 @@ try{
   foreach($file in $files){
    $relative=$file.FullName.Substring($bundle.Length+1).Replace('\','/')
    if($relative -match '(^|/)(\.local|pak\d+\.pk4|reprisal_local\.pk4|reprisal\.pk4|doomkey|xpkey)(/|$)'){throw "Private data in package input $relative"}
-   $null=[IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$file.FullName,('reprisal-coop-0.3.4-dev-win64/'+$relative),[IO.Compression.CompressionLevel]::Optimal)
+   $null=[IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$file.FullName,('reprisal-coop-0.3.5-dev-win64/'+$relative),[IO.Compression.CompressionLevel]::Optimal)
   }
  }
 }finally{$zip.Dispose();$stream.Dispose()}

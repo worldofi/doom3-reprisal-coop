@@ -1,6 +1,6 @@
 # Doom 3 Reprisal COOP 0.3-dev
 
-Aktuální výsledky jsou na konci v oddílu 0.3.4-dev. Verze je experimentální.
+Aktuální výsledky jsou na konci v oddílu 0.3.5-dev. Verze je experimentální.
 
 ## Archiv 0.1-dev
 
@@ -150,3 +150,7 @@ Krátké testy Focus03.ps1 v sestavení COOP_TEST, dva klienti a dedikovaný ser
 - První snímek mrtvé AI obsahuje polohu, aplikovanou před CSKilled. 014908 a 015216 shodné HP 130 → −10 a počáteční poloha impa 2618 na obou klientech. Nejde o záruku pro všechny mapy nebo pozdní připojení.
 - 015148 levá paže zaživa, oba klienti damage 56, HP 74, fyzika podle serveru. 014908 pravá paže, 015216 pravá noha. 015322 zásah levé nohy při spawnu, pak čtyři volání FatalContact na konkrétní klouby mrtvoly. Maska a renderer na obou klientech 8 → 10 → 14 → 30 → 31. Shodné vzorky polohy všech pěti oddělených částí. Přenáší se také rotace. Vznik kusů místně před korekcí se může lišit. Životnost 6 sekund. Neověřen vzhled, přirozený výběr kloubu střelbou ani všechny modely. Čítače pro obě ruce a nohy, zaživa nový řez jen na jedné paži impa, nohy až po smrtelném zásahu. Bez synchronizace drobných částic.
 - 015115 po testovacím omráčení a zamíření na impa oba klienti obdrželi cíl 1405300, styl 6, kontakt 0 → 1 a ukončení. HP −1, maska hlavy 1. Neověřeny všechny styly ani vizuální souhra animací. Testovací kód není součástí spustitelného Release.
+
+## 0.3.5-dev
+Windows x64, protokol 1.1049. Testy 022903 a 023109 na mars_city1 se dvěma klienty. HD vrstva 006 > 005 > 004 před Reprisalem, pouze obrázky bez kolizí s jeho cestami. 6786 unikátních názvů, HDREAD JPG i TGA z hd004, AF 16, down 0/0/0. Oba hráči bez pistole. Předání v mc_underground a dual nezkoušeno.
+První běh odhalil propad těla na klientech. Po opravě shodná poloha impa, část těla přes 10 s, probuzení přímým impulzem. Během úvodu se po impulzu poloha nezměnila. Detailní synchronizace do 16 těles AF. Limity 32/96, vyřazování při překročení ani jednotlivé zbraně neotestovány.
