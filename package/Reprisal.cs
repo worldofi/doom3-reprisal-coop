@@ -46,7 +46,7 @@ class Reprisal : Form {
    ff=Add(new CheckBox{Text="Přátelská palba"},257,208,215,29);
    LabelAt("Minimum HP po smrti",257,253,155);
    hp=Add(new NumericUpDown{Minimum=1,Maximum=200,Value=100},410,250,58,27);
-   LabelAt("UDP 27666",32,253,200);
+   LabelAt("UDP 27676",32,253,200);
    ActionAt("ZALOŽIT HRU",32,amber).Click+=(s,e)=>Run(true);
    ActionAt("PŘIPOJIT SE",257,steel).Click+=(s,e)=>Run(false);
    LabelAt("Pouze důvěryhodná LAN nebo soukromá VPN",32,380,445);

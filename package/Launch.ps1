@@ -1,8 +1,8 @@
 ﻿param(
  [ValidateSet('Host','Join')][string]$Mode='Host',
  [string]$Address,
- [ValidateRange(1024,65535)][int]$Port=27666,
- [ValidateRange(1024,65535)][int]$ClientPort=27667,
+ [ValidateRange(1024,65535)][int]$Port=27676,
+ [ValidateRange(1024,65535)][int]$ClientPort=27677,
  [ValidatePattern('^[a-zA-Z0-9_-]{1,24}$')][string]$ProfileName='player1',
  [ValidatePattern('^game/[a-zA-Z0-9_]+$')][string]$Map='game/mars_city2',
  [ValidateRange(0,5)][int]$Skill=1,

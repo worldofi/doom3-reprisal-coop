@@ -8,7 +8,7 @@ Každý hráč potřebuje vlastní Doom 3 (2004) 1.3.1 a archiv `Doom3Reprisal-2
 2. Spusťte `Setup.cmd` a zadejte cestu k vlastní instalaci Doom 3 a k archivu Reprisal 2.0. Původní instalace se pouze čte. Soukromá kopie dat vznikne v `.local/game`; příprava potřebuje přibližně 2 GB volného místa.
 3. Spusťte **Reprisal.exe**. Zvolte rozlišení (výchozí 1920 × 1080), případně okno. Pro založení vyberte vlastní LAN/VPN adresu a klikněte na **ZALOŽIT HRU**. Druhý hráč vyplní stejnou adresu a klikne na **PŘIPOJIT SE**. Pro lokální test lze zvolit 127.0.0.1.
 4. Alternativně hostitel spustí `Host.cmd`, vybere mapu, přátelskou palbu a minimum HP po smrti. Pak zadá svou IPv4 adresu privátní LAN/VPN. Prázdný vstup znamená `127.0.0.1`, tedy test na jednom počítači. Otevře se dedikovaný server a klient hostitele.
-5. Při použití dávkových souborů druhý hráč spustí `Join.cmd` a zadá stejnou adresu hostitele. Hra používá UDP 27666. Pokud Windows požaduje síťové oprávnění, povolujte pouze potřebné privátní rozhraní a důvěryhodné účastníky; tento balíček pravidla firewallu nemění.
+5. Při použití dávkových souborů druhý hráč spustí `Join.cmd` a zadá stejnou adresu hostitele. Hra používá UDP 27676. Pokud Windows požaduje síťové oprávnění, povolujte pouze potřebné privátní rozhraní a důvěryhodné účastníky; tento balíček pravidla firewallu nemění.
 
 Pro test dvou hráčů na jednom počítači spusťte Host.cmd s prázdnou adresou a potom:
 
@@ -29,7 +29,7 @@ Výchozí mapa `game/mars_city2` slouží k bojovému testu. Pro úvod kampaně 
 
 Oba hráči musí mít verzi 0.3.5-dev s protokolem 1.1049. Rozbalujte vždy do nové složky. Pro začátek kampaně zadejte v nabídce hostitele 1. Enter zvolí bojovou mapu mars_city2. Výchozí přátelská palba je vypnutá a minimum při návratu po smrti je 100 HP. Volby serveru jsou si_coopFriendlyFire (0 nebo 1) a si_coopRespawnHealth (1 až 200). Volba minimálního zdraví nenahrazuje počáteční zdraví při vstupu do mapy. Příkaz checkpoint add ukládá pozici živého hráče na zemi pro aktuální mapu.
 
-Pouze pro důvěryhodnou privátní síť LAN/VPN. Nezpřístupňujte UDP 27666 na internetu. Síťový kód Doom 3 má známá rizika. Ponechte si zálohu 0.2-dev. Starší savy a profily nepřenášejte. Při chybě najdete logy a případné minidumpy v .local/profiles/host nebo .local/profiles/player1 či player2. Výpisy paměti mohou obsahovat soukromá data, nezveřejňujte je.
+Pouze pro důvěryhodnou privátní síť LAN/VPN. Nezpřístupňujte UDP 27676 na internetu. Síťový kód Doom 3 má známá rizika. Ponechte si zálohu 0.2-dev. Starší savy a profily nepřenášejte. Při chybě najdete logy a případné minidumpy v .local/profiles/host nebo .local/profiles/player1 či player2. Výpisy paměti mohou obsahovat soukromá data, nezveřejňujte je.
 
 ## Omezení
 
