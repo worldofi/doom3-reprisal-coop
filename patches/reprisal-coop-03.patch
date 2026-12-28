@@ -12,15 +12,19 @@ index 691dc5c..651d2e8 100644
  
  #define MAX_ASYNC_CLIENTS		(32)
 diff --git a/Doom3Reprisal/source/neo/framework/async/AsyncClient.cpp b/Doom3Reprisal/source/neo/framework/async/AsyncClient.cpp
-index 6ec28cf..b314f7a 100644
+index 6ec28cf..c952533 100644
 --- a/Doom3Reprisal/source/neo/framework/async/AsyncClient.cpp
 +++ b/Doom3Reprisal/source/neo/framework/async/AsyncClient.cpp
-@@ -681,6 +681,41 @@ void idAsyncClient::SendUsercmdsToServer( void ) {
+@@ -681,6 +681,45 @@ void idAsyncClient::SendUsercmdsToServer( void ) {
  	// generate user command for this client
  	index = gameFrame & ( MAX_USERCMD_BACKUP - 1 );
  	userCmds[index][clientNum] = usercmdGen->GetDirectUsercmd();
 +#ifdef COOP_TEST
-+	if (getenv("COOP_ROUTE")) {
++	if(getenv("COOP_GEAR")){
++		static int first=gameTime;
++		if(gameTime-first>9000 && gameTime-first<10400) userCmds[index][clientNum].buttons|=BUTTON_6;
++		if(clientNum==1 && gameTime-first>11000 && gameTime-first<12200) userCmds[index][clientNum].buttons|=BUTTON_ATTACK;
++	} else if (getenv("COOP_ROUTE")) {
 +		// Local automation only: forward, strafe, yaw/pitch offsets, buttons.
 +		static int next=0,forward=0,side=0,yaw=0,pitch=0,buttons=0;
 +		if (Sys_Milliseconds()>=next) {
@@ -3782,7 +3786,7 @@ index 5269b67..c9d00dd 100644
  
  #endif
 diff --git a/Doom3Reprisal/source/neo/game/Game_local.cpp b/Doom3Reprisal/source/neo/game/Game_local.cpp
-index 3df8230..9c578f7 100644
+index 3df8230..46f468f 100644
 --- a/Doom3Reprisal/source/neo/game/Game_local.cpp
 +++ b/Doom3Reprisal/source/neo/game/Game_local.cpp
 @@ -40,6 +40,7 @@ If you have questions concerning this license or the applicable additional terms
@@ -3868,7 +3872,7 @@ index 3df8230..9c578f7 100644
  }
  
  
-@@ -317,6 +349,115 @@ static void InvalidateTemporalHistory( void *, const idCmdArgs & ) {
+@@ -317,6 +349,119 @@ static void InvalidateTemporalHistory( void *, const idCmdArgs & ) {
  	if ( player ) player->playerView.InvalidateTemporalHistory();
  }
  
@@ -3895,6 +3899,10 @@ index 3df8230..9c578f7 100644
 +	}
 +	idPlayer *p=gameLocal.GetClientByNum(0);
 +	if (!p) return;
++	if(getenv("COOP_GEAR")){
++		for(int j=0;j<2;j++) if(gameLocal.GetClientByNum(j)) gameLocal.GetClientByNum(j)->ProbeGear(t);
++		return;
++	}
 +	if (getenv("COOP_ROUTE")) {
 +		if((t/256)%4==0) {
 +			const char *names[]={"func_door_1","func_door_9","marscity_sec_checkin_1","scan_anchor","biostart_relay","stepontrigger","trigger_once_15","player_pda"};
@@ -3984,7 +3992,7 @@ index 3df8230..9c578f7 100644
  void idGameLocal::Init( void ) {
  	if ( g_goreBudget.GetInteger()==1 ) g_goreBudget.SetInteger(60);
  	const idDict *dict;
-@@ -356,6 +497,7 @@ void idGameLocal::Init( void ) {
+@@ -356,6 +501,7 @@ void idGameLocal::Init( void ) {
  	declManager->RegisterDeclFolder( "newpdas",			".pda",				DECL_PDA );
  
  	cmdSystem->AddCommand( "listModelDefs", idListDecls_f<DECL_MODELDEF>, CMD_FL_SYSTEM|CMD_FL_GAME, "lists model defs" );
@@ -3992,7 +4000,7 @@ index 3df8230..9c578f7 100644
  	cmdSystem->AddCommand( "printModelDefs", idPrintDecls_f<DECL_MODELDEF>, CMD_FL_SYSTEM|CMD_FL_GAME, "prints a model def", idCmdSystem::ArgCompletion_Decl<DECL_MODELDEF> );
  
  	Clear();
-@@ -680,6 +822,29 @@ const idDict &idGameLocal::GetPersistentPlayerInfo( int clientNum ) {
+@@ -680,6 +826,29 @@ const idDict &idGameLocal::GetPersistentPlayerInfo( int clientNum ) {
  	return persistentPlayerInfo[ clientNum ];
  }
  
@@ -4022,7 +4030,7 @@ index 3df8230..9c578f7 100644
  /*
  ===========
  idGameLocal::SetPersistentPlayerInfo
-@@ -689,6 +854,53 @@ void idGameLocal::SetPersistentPlayerInfo( int clientNum, const idDict &playerIn
+@@ -689,6 +858,53 @@ void idGameLocal::SetPersistentPlayerInfo( int clientNum, const idDict &playerIn
  	persistentPlayerInfo[ clientNum ] = playerInfo;
  }
  
@@ -4076,7 +4084,7 @@ index 3df8230..9c578f7 100644
  /*
  ============
  idGameLocal::Printf
-@@ -725,6 +937,24 @@ void idGameLocal::DPrintf( const char *fmt, ... ) const {
+@@ -725,6 +941,24 @@ void idGameLocal::DPrintf( const char *fmt, ... ) const {
  	common->Printf( "%s", text );
  }
  
@@ -4101,7 +4109,7 @@ index 3df8230..9c578f7 100644
  /*
  ============
  idGameLocal::Warning
-@@ -954,8 +1184,11 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
+@@ -954,8 +1188,11 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
  	memset( entities, 0, sizeof( entities ) );
  	memset( usercmds, 0, sizeof( usercmds ) );
  	memset( spawnIds, -1, sizeof( spawnIds ) );
@@ -4113,7 +4121,7 @@ index 3df8230..9c578f7 100644
  	spawnedEntities.Clear();
  	spawnedEntityCount = 0;
  	activeEntities.Clear();
-@@ -973,7 +1206,12 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
+@@ -973,7 +1210,12 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
  	// even if they aren't all used, so numbers inside that
  	// range are NEVER anything but clients
  	num_entities	= MAX_CLIENTS;
@@ -4126,7 +4134,7 @@ index 3df8230..9c578f7 100644
  
  	// reset the random number generator.
  	random.SetSeed( isMultiplayer ? randseed : 0 );
-@@ -987,6 +1225,7 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
+@@ -987,6 +1229,7 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
  	lastAIAlertTime = 0;
  
  	previousTime	= 0;
@@ -4134,7 +4142,7 @@ index 3df8230..9c578f7 100644
  	time			= 0;
  	framenum		= 0;
  	sessionCommand = "";
-@@ -1038,23 +1277,43 @@ idGameLocal::LocalMapRestart
+@@ -1038,23 +1281,43 @@ idGameLocal::LocalMapRestart
  ===================
  */
  void idGameLocal::LocalMapRestart( ) {
@@ -4179,7 +4187,7 @@ index 3df8230..9c578f7 100644
  	MapClear( false );
  
  	// clear the smoke particle free list
-@@ -1070,26 +1329,112 @@ void idGameLocal::LocalMapRestart( ) {
+@@ -1070,26 +1333,112 @@ void idGameLocal::LocalMapRestart( ) {
  	latchSpawnCount = spawnCount;
  	spawnCount = INITIAL_SPAWN_COUNT;
  
@@ -4292,7 +4300,7 @@ index 3df8230..9c578f7 100644
  }
  
  /*
-@@ -1104,6 +1449,18 @@ void idGameLocal::MapRestart( ) {
+@@ -1104,6 +1453,18 @@ void idGameLocal::MapRestart( ) {
  	int			i;
  	const idKeyValue *keyval, *keyval2;
  
@@ -4311,7 +4319,7 @@ index 3df8230..9c578f7 100644
  	if ( isClient ) {
  		LocalMapRestart();
  	} else {
-@@ -1717,6 +2074,11 @@ void idGameLocal::MapPopulate( void ) {
+@@ -1717,6 +2078,11 @@ void idGameLocal::MapPopulate( void ) {
  	if ( isMultiplayer ) {
  		cvarSystem->SetCVarBool( "r_skipSpecular", false );
  	}
@@ -4323,7 +4331,7 @@ index 3df8230..9c578f7 100644
  	// parse the key/value pairs and spawn entities
  	SpawnMapEntities();
  	SpawnCampaignDoubleShotgun();
-@@ -1740,11 +2102,17 @@ void idGameLocal::MapPopulate( void ) {
+@@ -1740,11 +2106,17 @@ void idGameLocal::MapPopulate( void ) {
  	// mapSpawnCount is used as the max index of map entities, it's the first index of non-map entities
  	mapSpawnCount = MAX_CLIENTS + spawnCount - 1;
  
@@ -4342,7 +4350,7 @@ index 3df8230..9c578f7 100644
  }
  
  /*
-@@ -1754,6 +2122,8 @@ idGameLocal::InitFromNewMap
+@@ -1754,6 +2126,8 @@ idGameLocal::InitFromNewMap
  */
  void idGameLocal::InitFromNewMap( const char *mapName, idRenderWorld *renderWorld, idSoundWorld *soundWorld, bool isServer, bool isClient, int randseed) {
  
@@ -4351,7 +4359,7 @@ index 3df8230..9c578f7 100644
  	this->isServer = isServer;
  	this->isClient = isClient;
  	this->isMultiplayer = isServer || isClient;
-@@ -1773,6 +2143,21 @@ void idGameLocal::InitFromNewMap( const char *mapName, idRenderWorld *renderWorl
+@@ -1773,6 +2147,21 @@ void idGameLocal::InitFromNewMap( const char *mapName, idRenderWorld *renderWorl
  
  	InitScriptForMap();
  
@@ -4373,7 +4381,7 @@ index 3df8230..9c578f7 100644
  	MapPopulate();
  
  	mpGame.Reset();
-@@ -1783,6 +2168,10 @@ void idGameLocal::InitFromNewMap( const char *mapName, idRenderWorld *renderWorl
+@@ -1783,6 +2172,10 @@ void idGameLocal::InitFromNewMap( const char *mapName, idRenderWorld *renderWorl
  	animationLib.FlushUnusedAnims();
  
  	gamestate = GAMESTATE_ACTIVE;
@@ -4384,7 +4392,7 @@ index 3df8230..9c578f7 100644
  }
  
  /*
-@@ -2080,11 +2469,17 @@ void idGameLocal::MapClear( bool clearClients ) {
+@@ -2080,11 +2473,17 @@ void idGameLocal::MapClear( bool clearClients ) {
  	int i;
  
  	for( i = ( clearClients ? 0 : MAX_CLIENTS ); i < MAX_GENTITIES; i++ ) {
@@ -4402,7 +4410,7 @@ index 3df8230..9c578f7 100644
  	}
  
  	entityHash.Clear( 1024, MAX_GENTITIES );
-@@ -2109,6 +2504,34 @@ void idGameLocal::MapClear( bool clearClients ) {
+@@ -2109,6 +2508,34 @@ void idGameLocal::MapClear( bool clearClients ) {
  
  	delete[] locationEntities;
  	locationEntities = NULL;
@@ -4437,7 +4445,7 @@ index 3df8230..9c578f7 100644
  }
  
  /*
-@@ -2497,9 +2920,50 @@ void idGameLocal::SpawnPlayer( int clientNum ) {
+@@ -2497,9 +2924,50 @@ void idGameLocal::SpawnPlayer( int clientNum ) {
  	Printf( "SpawnPlayer: %i\n", clientNum );
  
  	args.SetInt( "spawn_entnum", clientNum );
@@ -4490,7 +4498,7 @@ index 3df8230..9c578f7 100644
  		Error( "Failed to spawn player as '%s'", args.GetString( "classname" ) );
  	}
  
-@@ -2613,6 +3077,61 @@ idPlayer *idGameLocal::GetLocalPlayer() const {
+@@ -2613,6 +3081,61 @@ idPlayer *idGameLocal::GetLocalPlayer() const {
  	return static_cast<idPlayer *>( entities[ localClientNum ] );
  }
  
@@ -4552,7 +4560,7 @@ index 3df8230..9c578f7 100644
  /*
  ================
  idGameLocal::SetupClientPVS
-@@ -2641,6 +3160,9 @@ void idGameLocal::SetupPlayerPVS( void ) {
+@@ -2641,6 +3164,9 @@ void idGameLocal::SetupPlayerPVS( void ) {
  
  	playerPVS.i = -1;
  	for ( i = 0; i < numClients; i++ ) {
@@ -4562,7 +4570,7 @@ index 3df8230..9c578f7 100644
  		ent = entities[i];
  		if ( !ent || !ent->IsType( idPlayer::Type ) ) {
  			continue;
-@@ -2714,6 +3236,44 @@ bool idGameLocal::InPlayerConnectedArea( idEntity *ent ) const {
+@@ -2714,6 +3240,44 @@ bool idGameLocal::InPlayerConnectedArea( idEntity *ent ) const {
  	return pvs.InCurrentPVS( playerConnectedAreas, ent->GetPVSAreas(), ent->GetNumPVSAreas() );
  }
  
@@ -4607,7 +4615,7 @@ index 3df8230..9c578f7 100644
  /*
  ================
  idGameLocal::UpdateGravity
-@@ -2817,16 +3377,6 @@ void idGameLocal::SortActiveEntityList( void ) {
+@@ -2817,16 +3381,6 @@ void idGameLocal::SortActiveEntityList( void ) {
  	sortPushers = false;
  }
  
@@ -4624,7 +4632,7 @@ index 3df8230..9c578f7 100644
  /*
  ================
  idGameLocal::RunFrame
-@@ -2866,10 +3416,10 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
+@@ -2866,10 +3420,10 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
  		// update the game time
  		framenum++;
  		previousTime = time;
@@ -4637,7 +4645,7 @@ index 3df8230..9c578f7 100644
  #ifdef GAME_DLL
  		// allow changing SIMD usage on the fly
  		if ( com_forceGenericSIMD.IsModified() ) {
-@@ -2891,7 +3441,7 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
+@@ -2891,7 +3445,7 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
  
  		// clear any debug lines from a previous frame
  		gameRenderWorld->DebugClearLines( time );
@@ -4646,7 +4654,7 @@ index 3df8230..9c578f7 100644
  		// clear any debug polygons from a previous frame
  		gameRenderWorld->DebugClearPolygons( time );
  
-@@ -2942,14 +3492,18 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
+@@ -2942,14 +3496,18 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
  						ent->GetPhysics()->UpdateTime( time );
  						continue;
  					}
@@ -4669,7 +4677,7 @@ index 3df8230..9c578f7 100644
  				}
  			}
  		}
-@@ -2994,6 +3548,9 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
+@@ -2994,6 +3552,9 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
  		// do multiplayer related stuff
  		if ( isMultiplayer ) {
  			mpGame.Run();
@@ -4679,7 +4687,7 @@ index 3df8230..9c578f7 100644
  		}
  
  		// display how long it took to calculate the current game frame
-@@ -3042,6 +3599,12 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
+@@ -3042,6 +3603,12 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
  		skipCinematic = false;
  	}
  
@@ -4692,7 +4700,7 @@ index 3df8230..9c578f7 100644
  	// show any debug info for this frame
  	RunDebugInfo();
  	D_DrawDebugLines();
-@@ -3076,6 +3639,13 @@ void idGameLocal::CalcFov( float base_fov, float &fov_x, float &fov_y ) const {
+@@ -3076,6 +3643,13 @@ void idGameLocal::CalcFov( float base_fov, float &fov_x, float &fov_y ) const {
  	y = atan2( 480.0f, x );
  	fov_y = y * 360.0f / idMath::PI;
  
@@ -4706,7 +4714,7 @@ index 3df8230..9c578f7 100644
  	// FIXME: somehow, this is happening occasionally
  	assert( fov_y > 0 );
  	if ( fov_y <= 0 ) {
-@@ -3166,6 +3736,11 @@ idGameLocal::HandleESC
+@@ -3166,6 +3740,11 @@ idGameLocal::HandleESC
  */
  escReply_t idGameLocal::HandleESC( idUserInterface **gui ) {
  	if ( isMultiplayer ) {
@@ -4718,13 +4726,11 @@ index 3df8230..9c578f7 100644
  		*gui = StartMenu();
  		// we may set the gui back to NULL to hide it
  		return ESC_GUI;
-@@ -3353,11 +3928,55 @@ void idGameLocal::RunDebugInfo( void ) {
+@@ -3353,11 +3932,55 @@ void idGameLocal::RunDebugInfo( void ) {
  
  	const idVec3 &origin = player->GetPhysics()->GetOrigin();
  
 -	if ( g_showEntityInfo.GetBool() ) {
--		idMat3		axis = player->viewAngles.ToMat3();
--		idVec3		up = axis[ 2 ] * 5.0f;
 +	idMat3		axis = player->viewAngles.ToMat3(); //coop debug
 +	idVec3		up = axis[ 2 ] * 5.0f;  //coop debug
 +	idBounds	viewTextBounds( origin );  //coop debug
@@ -4769,15 +4775,15 @@ index 3df8230..9c578f7 100644
 +
 +	if ( g_showEntityInfo.GetBool() ) {
 +		/*s
-+		idMat3		axis = player->viewAngles.ToMat3();
-+		idVec3		up = axis[ 2 ] * 5.0f;
+ 		idMat3		axis = player->viewAngles.ToMat3();
+ 		idVec3		up = axis[ 2 ] * 5.0f;
  		idBounds	viewTextBounds( origin );
  		idBounds	viewBounds( origin );
 +		*/
  
  		viewTextBounds.ExpandSelf( 128.0f );
  		viewBounds.ExpandSelf( 512.0f );
-@@ -3609,6 +4228,104 @@ bool idGameLocal::CheatsOk( bool requirePlayer ) {
+@@ -3609,6 +4232,104 @@ bool idGameLocal::CheatsOk( bool requirePlayer ) {
  	return false;
  }
  
@@ -4882,7 +4888,7 @@ index 3df8230..9c578f7 100644
  /*
  ===================
  idGameLocal::RegisterEntity
-@@ -3621,14 +4338,23 @@ void idGameLocal::RegisterEntity( idEntity *ent ) {
+@@ -3621,14 +4342,23 @@ void idGameLocal::RegisterEntity( idEntity *ent ) {
  		Error( "idGameLocal::RegisterEntity: spawn count overflow" );
  	}
  
@@ -4893,13 +4899,13 @@ index 3df8230..9c578f7 100644
  	if ( !spawnArgs.GetInt( "spawn_entnum", "0", spawn_entnum ) ) {
 -		while( firstFreeIndex < ENTITYNUM_MAX_NORMAL && entities[firstFreeIndex] ) {
 -			firstFreeIndex++;
+-		}
+-		if ( firstFreeIndex >= ENTITYNUM_MAX_NORMAL ) {
+-			Error( "no free entities" );
 +		int &next = spawnArgs.GetBool("clientside", "0") ? firstFreeCsIndex : firstFreeIndex;
 +		while ( next < ENTITYNUM_MAX_NORMAL && entities[next] ) {
 +			++next;
  		}
--		if ( firstFreeIndex >= ENTITYNUM_MAX_NORMAL ) {
--			Error( "no free entities" );
--		}
 -		spawn_entnum = firstFreeIndex++;
 +		if ( next >= ENTITYNUM_MAX_NORMAL ) Error("no free entities");
 +		spawn_entnum = next++;
@@ -4912,7 +4918,7 @@ index 3df8230..9c578f7 100644
  	}
  
  	entities[ spawn_entnum ] = ent;
-@@ -3636,10 +4362,11 @@ void idGameLocal::RegisterEntity( idEntity *ent ) {
+@@ -3636,10 +4366,11 @@ void idGameLocal::RegisterEntity( idEntity *ent ) {
  	ent->entityNumber = spawn_entnum;
  	ent->spawnNode.AddToEnd( spawnedEntities );
  	++spawnedEntityCount;
@@ -4925,7 +4931,7 @@ index 3df8230..9c578f7 100644
  	}
  }
  
-@@ -3654,7 +4381,7 @@ void idGameLocal::UnregisterEntity( idEntity *ent ) {
+@@ -3654,7 +4385,7 @@ void idGameLocal::UnregisterEntity( idEntity *ent ) {
  	if ( editEntities ) {
  		editEntities->RemoveSelectedEntity( ent );
  	}
@@ -4934,7 +4940,7 @@ index 3df8230..9c578f7 100644
  	if ( ( ent->entityNumber != ENTITYNUM_NONE ) && ( entities[ ent->entityNumber ] == ent ) ) {
  		if ( world && ent != world && gamestate != GAMESTATE_SHUTDOWN ) world->SurfaceRemoved( ent->entityNumber );
  		if ( ent->spawnNode.InList() ) --spawnedEntityCount;
-@@ -3664,7 +4391,58 @@ void idGameLocal::UnregisterEntity( idEntity *ent ) {
+@@ -3664,7 +4395,58 @@ void idGameLocal::UnregisterEntity( idEntity *ent ) {
  		if ( ent->entityNumber >= MAX_CLIENTS && ent->entityNumber < firstFreeIndex ) {
  			firstFreeIndex = ent->entityNumber;
  		}
@@ -4993,7 +4999,7 @@ index 3df8230..9c578f7 100644
  	}
  }
  
-@@ -3704,6 +4482,74 @@ idEntity *idGameLocal::SpawnEntityType( const idTypeInfo &classdef, const idDict
+@@ -3704,6 +4486,74 @@ idEntity *idGameLocal::SpawnEntityType( const idTypeInfo &classdef, const idDict
  	return static_cast<idEntity *>(obj);
  }
  
@@ -5068,7 +5074,7 @@ index 3df8230..9c578f7 100644
  /*
  ===================
  idGameLocal::SpawnEntityDef
-@@ -3712,7 +4558,7 @@ Finds the spawn function for the entity and calls it,
+@@ -3712,7 +4562,7 @@ Finds the spawn function for the entity and calls it,
  returning false if not found
  ===================
  */
@@ -5077,7 +5083,7 @@ index 3df8230..9c578f7 100644
  	const char	*classname;
  	const char	*spawn;
  	idTypeInfo	*cls;
-@@ -3720,6 +4566,11 @@ bool idGameLocal::SpawnEntityDef( const idDict &args, idEntity **ent, bool setDe
+@@ -3720,6 +4570,11 @@ bool idGameLocal::SpawnEntityDef( const idDict &args, idEntity **ent, bool setDe
  	idStr		error;
  	const char  *name;
  
@@ -5089,7 +5095,7 @@ index 3df8230..9c578f7 100644
  	if ( ent ) {
  		*ent = NULL;
  	}
-@@ -3775,6 +4626,11 @@ bool idGameLocal::SpawnEntityDef( const idDict &args, idEntity **ent, bool setDe
+@@ -3775,6 +4630,11 @@ bool idGameLocal::SpawnEntityDef( const idDict &args, idEntity **ent, bool setDe
  
  		if ( ent && obj->IsType( idEntity::Type ) ) {
  			*ent = static_cast<idEntity *>(obj);
@@ -5101,7 +5107,7 @@ index 3df8230..9c578f7 100644
  		}
  
  		return true;
-@@ -3805,7 +4661,13 @@ idGameLocal::FindEntityDef
+@@ -3805,7 +4665,13 @@ idGameLocal::FindEntityDef
  const idDeclEntityDef *idGameLocal::FindEntityDef( const char *name, bool makeDefault ) const {
  	const idDecl *decl = NULL;
  	if ( isMultiplayer ) {
@@ -5116,7 +5122,7 @@ index 3df8230..9c578f7 100644
  	}
  	if ( !decl ) {
  		decl = declManager->FindType( DECL_ENTITYDEF, name, makeDefault );
-@@ -3832,9 +4694,11 @@ bool idGameLocal::InhibitEntitySpawn( idDict &spawnArgs ) {
+@@ -3832,9 +4698,11 @@ bool idGameLocal::InhibitEntitySpawn( idDict &spawnArgs ) {
  
  	bool result = false;
  
@@ -5130,7 +5136,7 @@ index 3df8230..9c578f7 100644
  		spawnArgs.GetBool( "not_easy", "0", result );
  	} else if ( g_skill.GetInteger() == CampaignSkill::Marine || g_skill.GetInteger() == CampaignSkill::UltraViolence ) {
  		spawnArgs.GetBool( "not_medium", "0", result );
-@@ -3850,7 +4714,7 @@ bool idGameLocal::InhibitEntitySpawn( idDict &spawnArgs ) {
+@@ -3850,7 +4718,7 @@ bool idGameLocal::InhibitEntitySpawn( idDict &spawnArgs ) {
  		}
  	}
  
@@ -5139,7 +5145,7 @@ index 3df8230..9c578f7 100644
  		name = spawnArgs.GetString( "classname" );
  		if ( idStr::Icmp( name, "weapon_bfg" ) == 0 || idStr::Icmp( name, "weapon_soulcube" ) == 0 ) {
  			result = true;
-@@ -3908,11 +4772,16 @@ Parses textual entity definitions out of an entstring and spawns gentities.
+@@ -3908,11 +4776,16 @@ Parses textual entity definitions out of an entstring and spawns gentities.
  */
  void idGameLocal::SpawnMapEntities( void ) {
  	int			i;
@@ -5156,7 +5162,7 @@ index 3df8230..9c578f7 100644
  
  	Printf( "Spawning entities\n" );
  
-@@ -3921,7 +4790,9 @@ void idGameLocal::SpawnMapEntities( void ) {
+@@ -3921,7 +4794,9 @@ void idGameLocal::SpawnMapEntities( void ) {
  		return;
  	}
  
@@ -5167,7 +5173,7 @@ index 3df8230..9c578f7 100644
  
  	numEntities = mapFile->GetNumEntities();
  	if ( numEntities == 0 ) {
-@@ -3956,11 +4827,16 @@ void idGameLocal::SpawnMapEntities( void ) {
+@@ -3956,11 +4831,16 @@ void idGameLocal::SpawnMapEntities( void ) {
  	}
  	num = 1;
  	inhibit = 0;
@@ -5185,7 +5191,7 @@ index 3df8230..9c578f7 100644
  		if ( !InhibitEntitySpawn( args ) ) {
  			if ( mapEnt==disposalCall ) args.SetBool("rp_disposal_call",true);
  			if ( mapEnt==disposalLead || mapEnt==disposalRifle ) {
-@@ -3975,7 +4851,22 @@ void idGameLocal::SpawnMapEntities( void ) {
+@@ -3975,7 +4855,22 @@ void idGameLocal::SpawnMapEntities( void ) {
  			}
  			// precache any media specified in the map entity
  			CacheDictionaryMedia( &args );
@@ -5209,7 +5215,7 @@ index 3df8230..9c578f7 100644
  			SpawnEntityDef( args );
  			num++;
  		} else {
-@@ -3983,7 +4874,7 @@ void idGameLocal::SpawnMapEntities( void ) {
+@@ -3983,7 +4878,7 @@ void idGameLocal::SpawnMapEntities( void ) {
  		}
  	}
  
@@ -5218,7 +5224,7 @@ index 3df8230..9c578f7 100644
  }
  
  /*
-@@ -3992,8 +4883,19 @@ idGameLocal::AddEntityToHash
+@@ -3992,8 +4887,19 @@ idGameLocal::AddEntityToHash
  ================
  */
  void idGameLocal::AddEntityToHash( const char *name, idEntity *ent ) {
@@ -5240,7 +5246,7 @@ index 3df8230..9c578f7 100644
  	}
  	entityHash.Add( entityHash.GenerateKey( name, true ), ent->entityNumber );
  }
-@@ -4016,6 +4918,24 @@ bool idGameLocal::RemoveEntityFromHash( const char *name, idEntity *ent ) {
+@@ -4016,6 +4922,24 @@ bool idGameLocal::RemoveEntityFromHash( const char *name, idEntity *ent ) {
  	return false;
  }
  
@@ -5265,7 +5271,7 @@ index 3df8230..9c578f7 100644
  /*
  ================
  idGameLocal::GetTargets
-@@ -4224,6 +5144,10 @@ void idGameLocal::KillBox( idEntity *ent, bool catch_teleport ) {
+@@ -4224,6 +5148,10 @@ void idGameLocal::KillBox( idEntity *ent, bool catch_teleport ) {
  			continue;
  		}
  
@@ -5276,7 +5282,7 @@ index 3df8230..9c578f7 100644
  		// nail it
  		if ( hit->IsType( idPlayer::Type ) && static_cast< idPlayer * >( hit )->IsInTeleport() ) {
  			static_cast< idPlayer * >( hit )->TeleportDeath( ent->entityNumber );
-@@ -4244,22 +5168,28 @@ idGameLocal::RequirementMet
+@@ -4244,22 +5172,28 @@ idGameLocal::RequirementMet
  ================
  */
  bool idGameLocal::RequirementMet( idEntity *activator, const idStr &requires, int removeItem ) {
@@ -5318,7 +5324,7 @@ index 3df8230..9c578f7 100644
  }
  
  /*
-@@ -4270,7 +5200,7 @@ idGameLocal::AlertAI
+@@ -4270,7 +5204,7 @@ idGameLocal::AlertAI
  void idGameLocal::AlertAI( idEntity *ent ) {
  	if ( ent && ent->IsType( idActor::Type ) ) {
  		// alert them for the next frame
@@ -5327,7 +5333,7 @@ index 3df8230..9c578f7 100644
  		lastAIAlertEntity = static_cast<idActor *>( ent );
  	}
  }
-@@ -4293,7 +5223,7 @@ idActor *idGameLocal::GetAlertEntity( void ) {
+@@ -4293,7 +5227,7 @@ idActor *idGameLocal::GetAlertEntity( void ) {
  idGameLocal::RadiusDamage
  ============
  */
@@ -5336,7 +5342,7 @@ index 3df8230..9c578f7 100644
  	float		dist, damageScale, attackerDamageScale, attackerPushScale;
  	idEntity *	ent;
  	idEntity *	entityList[ MAX_GENTITIES ];
-@@ -4382,6 +5312,10 @@ void idGameLocal::RadiusDamage( const idVec3 &origin, idEntity *inflictor, idEnt
+@@ -4382,6 +5316,10 @@ void idGameLocal::RadiusDamage( const idVec3 &origin, idEntity *inflictor, idEnt
  			continue;
  		}
  
@@ -5347,7 +5353,7 @@ index 3df8230..9c578f7 100644
  		// find the distance from the edge of the bounding box
  		for ( i = 0; i < 3; i++ ) {
  			if ( origin[ i ] < ent->GetPhysics()->GetAbsBounds()[0][ i ] ) {
-@@ -4442,6 +5376,40 @@ void idGameLocal::RadiusDamage( const idVec3 &origin, idEntity *inflictor, idEnt
+@@ -4442,6 +5380,40 @@ void idGameLocal::RadiusDamage( const idVec3 &origin, idEntity *inflictor, idEnt
  	}
  }
  
@@ -5388,7 +5394,7 @@ index 3df8230..9c578f7 100644
  /*
  ==============
  idGameLocal::RadiusPush
-@@ -4613,6 +5581,11 @@ void idGameLocal::ProjectDecal( const idVec3 &origin, const idVec3 &dir, float d
+@@ -4613,6 +5585,11 @@ void idGameLocal::ProjectDecal( const idVec3 &origin, const idVec3 &dir, float d
  		idVec3(  1.0f, -1.0f, 0.0f )
  	};
  
@@ -5400,7 +5406,7 @@ index 3df8230..9c578f7 100644
  	if ( !g_decals.GetBool() ) {
  		return;
  	}
-@@ -4677,11 +5650,19 @@ idGameLocal::SetCamera
+@@ -4677,11 +5654,19 @@ idGameLocal::SetCamera
  =============
  */
  void idGameLocal::SetCamera( idCamera *cam ) {
@@ -5420,7 +5426,7 @@ index 3df8230..9c578f7 100644
  	idPlayer *client = GetLocalPlayer();
  	if ( client->health <= 0 || client->AI_DEAD ) {
  		return;
-@@ -4755,7 +5736,7 @@ void idGameLocal::SetCamera( idCamera *cam ) {
+@@ -4755,7 +5740,7 @@ void idGameLocal::SetCamera( idCamera *cam ) {
  
  	} else {
  		inCinematic = false;
@@ -5429,7 +5435,7 @@ index 3df8230..9c578f7 100644
  
  		// restore r_znear
  		cvarSystem->SetCVarFloat( "r_znear", 3.0f );
-@@ -4933,29 +5914,42 @@ void idGameLocal::RandomizeInitialSpawns( void ) {
+@@ -4933,29 +5918,42 @@ void idGameLocal::RandomizeInitialSpawns( void ) {
  	spawnSpot_t	spot;
  	int i, j;
  	idEntity *ent;
@@ -5479,7 +5485,7 @@ index 3df8230..9c578f7 100644
  		for ( i = 0; i < spawnSpots.Num(); i++ ) {
  			initialSpots.Append( spawnSpots[ i ].ent );
  		}
-@@ -4985,19 +5979,22 @@ idEntity *idGameLocal::SelectInitialSpawnPoint( idPlayer *player ) {
+@@ -4985,19 +5983,22 @@ idEntity *idGameLocal::SelectInitialSpawnPoint( idPlayer *player ) {
  	idVec3			pos;
  	float			dist;
  	bool			alone;
@@ -5504,7 +5510,7 @@ index 3df8230..9c578f7 100644
  	} else {
  		// check if we are alone in map
  		alone = true;
-@@ -5009,37 +6006,71 @@ idEntity *idGameLocal::SelectInitialSpawnPoint( idPlayer *player ) {
+@@ -5009,37 +6010,71 @@ idEntity *idGameLocal::SelectInitialSpawnPoint( idPlayer *player ) {
  		}
  		if ( alone ) {
  			// don't do distance-based
@@ -5596,7 +5602,7 @@ index 3df8230..9c578f7 100644
  /*
  ================
  idGameLocal::UpdateServerInfoFlags
-@@ -5055,6 +6086,10 @@ void idGameLocal::UpdateServerInfoFlags() {
+@@ -5055,6 +6090,10 @@ void idGameLocal::UpdateServerInfoFlags() {
  		gameType = GAME_TDM;
  	} else if ( ( idStr::Icmp( serverInfo.GetString( "si_gameType" ), "Last Man" ) == 0 ) ) {
  		gameType = GAME_LASTMAN;
@@ -5607,7 +5613,7 @@ index 3df8230..9c578f7 100644
  	}
  	if ( gameType == GAME_LASTMAN ) {
  		if ( !serverInfo.GetInt( "si_warmup" ) ) {
-@@ -5096,6 +6131,16 @@ int idGameLocal::GetSpawnId( const idEntity* ent ) const {
+@@ -5096,6 +6135,16 @@ int idGameLocal::GetSpawnId( const idEntity* ent ) const {
  	return ( gameLocal.spawnIds[ ent->entityNumber ] << GENTITYNUM_BITS ) | ent->entityNumber;
  }
  
@@ -5624,7 +5630,7 @@ index 3df8230..9c578f7 100644
  /*
  ================
  idGameLocal::ThrottleUserInfo
-@@ -5198,3 +6243,158 @@ idGameLocal::GetMapLoadingGUI
+@@ -5198,3 +6247,158 @@ idGameLocal::GetMapLoadingGUI
  ===============
  */
  void idGameLocal::GetMapLoadingGUI( char gui[ MAX_STRING_CHARS ] ) { }
@@ -11852,7 +11858,7 @@ index 15fc2eb..baa2f8d 100644
  
  ID_INLINE idMultiplayerGame::gameState_t idMultiplayerGame::GetGameState( void ) const {
 diff --git a/Doom3Reprisal/source/neo/game/Player.cpp b/Doom3Reprisal/source/neo/game/Player.cpp
-index 9cd8e07..0d6d755 100644
+index 9cd8e07..cd22c33 100644
 --- a/Doom3Reprisal/source/neo/game/Player.cpp
 +++ b/Doom3Reprisal/source/neo/game/Player.cpp
 @@ -2,7 +2,7 @@
@@ -11884,6 +11890,15 @@ index 9cd8e07..0d6d755 100644
  // distance between ladder rungs (actually is half that distance, but this sounds better)
  const int LADDER_RUNG_DISTANCE = 32;
  
+@@ -367,7 +373,7 @@ static void FreeHeldModelHandle( int& handle )
+ 
+ void idPlayer::InitMeleeMedia()
+ {
+-	if( !gameLocal.isMultiplayer )
++	if( !gameLocal.isMultiplayer || gameLocal.gameType==GAME_COOP )
+ 	{
+ 		// Load first-person foley during map or save loading, before the first contact.
+ 		static const char *const sounds[] = {
 @@ -459,29 +465,33 @@ const idEventDef EV_Player_HideTip( "hideTip" );
  const idEventDef EV_Player_LevelTrigger( "levelTrigger" );
  const idEventDef EV_SpectatorTouch( "spectatorTouch", "et" );
@@ -13403,7 +13418,43 @@ index 9cd8e07..0d6d755 100644
  
  	UpdateDamageEffects();
  
-@@ -12596,12 +13230,57 @@ void idPlayer::WriteToSnapshot( idBitMsgDelta &msg ) const {
+@@ -12584,6 +13218,35 @@ bool idPlayer::GetPhysicsToSoundTransform( idVec3 &origin, idMat3 &axis ) {
+ idPlayer::WriteToSnapshot
+ ================
+ */
++#ifdef COOP_TEST
++void idPlayer::ProbeGear(int t) {
++	if (spectating || health<=0 || t<2000) return;
++	static int step[2]={};
++	int &s=step[entityNumber];
++	if(gameLocal.isServer && s==0 && currentWeapon>=0){
++		s++;
++		if(entityNumber==0){
++			ownsSecurityShield=true;
++			shieldStowed=false;
++			InstallMedUpgrade(MED_COMBAT,0);
++			InstallMedUpgrade(MED_SERUM,0);
++			spawnArgs.SetBool(PISTOL_MODULE_OWNED,true);
++		}else{
++			dualOwned|=1<<currentWeapon;
++			ToggleDualWield();
++		}
++	}
++	if(gameLocal.isClient && entityNumber==gameLocal.localClientNum && s==0 && t>3000){
++		s++;
++		GivePDA("personal",NULL);
++		PerformImpulse(IMPULSE_19);
++	}
++	if(gameLocal.isClient && s==1 && t>6000){s++;PerformImpulse(IMPULSE_19);}
++	if (dualWeapon.GetEntity() && weapon.GetEntity()) gameLocal.Printf("PAIR_AMMO t=%d right=%d left=%d\n",t,weapon.GetEntity()->AmmoInClip(),dualWeapon.GetEntity()->AmmoInClip());
++	gameLocal.Printf("GEAR t=%d p=%d w=%d dual=%d left=%d shield=%d guard=%d parry=%d glory=%d module=%d med=%d pda=%d ui=%d\n",
++		t,entityNumber,currentWeapon,dualSlot,dualWeapon.GetEntity()!=NULL,int(ownsSecurityShield),int(shieldGuard),parryUntil,int(GloryKillsUnlocked()),int(HasWeaponModule(PISTOL_MODULE_OWNED)),MedLevel(*this),inventory.pdas.Num(),int(objectiveSystemOpen));
++}
++#endif
+ void idPlayer::WriteToSnapshot( idBitMsgDelta &msg ) const {
+ 	physicsObj.WriteToSnapshot( msg );
+ 	WriteBindToSnapshot( msg );
+@@ -12596,12 +13259,57 @@ void idPlayer::WriteToSnapshot( idBitMsgDelta &msg ) const {
  	msg.WriteShort( lastDamageLocation );
  	msg.WriteBits( idealWeapon, idMath::BitsForInteger( MAX_WEAPONS ) );
  	msg.WriteBits( inventory.weapons, MAX_WEAPONS );
@@ -13462,7 +13513,7 @@ index 9cd8e07..0d6d755 100644
  }
  
  /*
-@@ -12610,8 +13289,9 @@ idPlayer::ReadFromSnapshot
+@@ -12610,8 +13318,9 @@ idPlayer::ReadFromSnapshot
  ================
  */
  void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
@@ -13474,7 +13525,7 @@ index 9cd8e07..0d6d755 100644
  
  	if ( snapshotSequence - lastSnapshotSequence > 1 ) {
  		stateHitch = true;
-@@ -12624,31 +13304,142 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
+@@ -12624,31 +13333,142 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
  
  	physicsObj.ReadFromSnapshot( msg );
  	ReadBindFromSnapshot( msg );
@@ -13626,7 +13677,7 @@ index 9cd8e07..0d6d755 100644
  	// if not a local client assume the client has all ammo types
  	if ( entityNumber != gameLocal.localClientNum ) {
  		for( i = 0; i < AMMO_NUMTYPES; i++ ) {
-@@ -12662,6 +13453,7 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
+@@ -12662,6 +13482,7 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
  			UpdateDeathSkin( true );
  		}
  		// die
@@ -13634,7 +13685,7 @@ index 9cd8e07..0d6d755 100644
  		AI_DEAD = true;
  		ClearPowerUps();
  		SetAnimState( ANIMCHANNEL_LEGS, "Legs_Death", 4 );
-@@ -12680,8 +13472,11 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
+@@ -12680,8 +13501,11 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
  			weapon.GetEntity()->OwnerDied();
  		}
  	} else if ( oldHealth <= 0 && health > 0 ) {
@@ -13647,7 +13698,7 @@ index 9cd8e07..0d6d755 100644
  		StopRagdoll();
  		SetPhysics( &physicsObj );
  		physicsObj.EnableClip();
-@@ -12690,8 +13485,18 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
+@@ -12690,8 +13514,18 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
  		if ( stateHitch ) {
  			lastDmgTime = gameLocal.time;
  		} else {
@@ -13668,7 +13719,7 @@ index 9cd8e07..0d6d755 100644
  			if ( def ) {
  				playerView.DamageImpulse( lastDamageDir * viewAxis.Transpose(), &def->dict );
  				AI_PAIN = Pain( NULL, NULL, oldHealth - health, lastDamageDir, lastDamageLocation );
-@@ -12712,11 +13517,14 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
+@@ -12712,11 +13546,14 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
  		physicsObj.EnableClip();
  		SetCombatContents( true );
  	}
@@ -13684,7 +13735,7 @@ index 9cd8e07..0d6d755 100644
  		idealWeapon = newIdealWeapon;
  		UpdateHudWeapon();
  	}
-@@ -12760,9 +13568,15 @@ idPlayer::ReadPlayerStateFromSnapshot
+@@ -12760,9 +13597,15 @@ idPlayer::ReadPlayerStateFromSnapshot
  void idPlayer::ReadPlayerStateFromSnapshot( const idBitMsgDelta &msg ) {
  	int i, ammo;
  
@@ -13703,7 +13754,7 @@ index 9cd8e07..0d6d755 100644
  	inventory.weapons = msg.ReadShort();
  	inventory.armor = msg.ReadByte();
  
-@@ -12810,6 +13624,26 @@ bool idPlayer::ClientReceiveEvent( int event, int time, const idBitMsg &msg ) {
+@@ -12810,6 +13653,26 @@ bool idPlayer::ClientReceiveEvent( int event, int time, const idBitMsg &msg ) {
  	bool start;
  
  	switch ( event ) {
@@ -13730,7 +13781,7 @@ index 9cd8e07..0d6d755 100644
  		case EVENT_EXIT_TELEPORTER:
  			Event_ExitTeleporter();
  			return true;
-@@ -12907,6 +13741,7 @@ idPlayer::ShowTip
+@@ -12907,6 +13770,7 @@ idPlayer::ShowTip
  ===============
  */
  void idPlayer::ShowTip( const char *title, const char *tip, bool autoHide ) {
@@ -13738,7 +13789,7 @@ index 9cd8e07..0d6d755 100644
  	if ( tipUp ) {
  		return;
  	}
-@@ -13140,7 +13975,7 @@ void idPlayer::InterpolateRenderView( renderView_t& view ) const
+@@ -13140,7 +14004,7 @@ void idPlayer::InterpolateRenderView( renderView_t& view ) const
  
  
  bool idPlayer::HasMeleeControl() const {
@@ -13747,7 +13798,7 @@ index 9cd8e07..0d6d755 100644
  	       !gameLocal.inCinematic && !privateCameraView && !gameLocal.GetCamera() &&
  	       !focusCharacter && influenceActive == INFLUENCE_NONE;
  }
-@@ -13192,7 +14027,7 @@ bool idPlayer::SupportsOffhandItem( int slot ) const {
+@@ -13192,7 +14056,7 @@ bool idPlayer::SupportsOffhandItem( int slot ) const {
  // pickups, and dual wield continue to use their original, narrower allowlist.
  bool idPlayer::ShieldShotgun( int slot ) const {
  	if(!cvarSystem->GetCVarBool("g_allowBreach")) return false;
@@ -13756,7 +13807,7 @@ index 9cd8e07..0d6d755 100644
  	const char *name=spawnArgs.GetString(va("def_weapon%d",slot));
  	return ( !idStr::Icmp(name,"weapon_shotgun") || !idStr::Icmp(name,"weapon_shotgun_double") ) &&
  	       CombatSteroid(*this, MED_HEAVY_GRIP);
-@@ -16615,3 +17450,348 @@ void idPlayer::PresentMelee( const renderView_t& view )
+@@ -16615,3 +17479,348 @@ void idPlayer::PresentMelee( const renderView_t& view )
  	}
  }
  
@@ -14106,7 +14157,7 @@ index 9cd8e07..0d6d755 100644
 +	}
 +}
 diff --git a/Doom3Reprisal/source/neo/game/Player.h b/Doom3Reprisal/source/neo/game/Player.h
-index 86df51b..09d6d40 100644
+index 86df51b..0c9eb74 100644
 --- a/Doom3Reprisal/source/neo/game/Player.h
 +++ b/Doom3Reprisal/source/neo/game/Player.h
 @@ -26,6 +26,26 @@ If you have questions concerning this license or the applicable additional terms
@@ -14187,15 +14238,18 @@ index 86df51b..09d6d40 100644
  
  public:
  	CLASS_PROTOTYPE( idPlayer );
-@@ -380,6 +416,7 @@ public:
+@@ -380,6 +416,10 @@ public:
  	void					SetupWeaponEntity( void );
  	void					SelectInitialSpawnPoint( idVec3 &origin, idAngles &angles );
  	void					SpawnFromSpawnSpot( void );
 +	bool FindCoopSpawn(idVec3 &origin);
++#ifdef COOP_TEST
++ void ProbeGear(int t);
++#endif
  	void					SpawnToPoint( const idVec3	&spawn_origin, const idAngles &spawn_angles );
  	void					SetClipModel( void );	// spectator mode uses a different bbox size
  
-@@ -411,12 +448,13 @@ public:
+@@ -411,12 +451,13 @@ public:
  	virtual void			DamageFeedback( idEntity *victim, idEntity *inflictor, int &damage );
  	void					CalcDamagePoints(  idEntity *inflictor, idEntity *attacker, const idDict *damageDef,
  							   const float damageScale, const int location, int *health, int *armor );
@@ -14210,7 +14264,7 @@ index 86df51b..09d6d40 100644
  
  	void					Kill( bool delayRespawn, bool nodamage );
  	virtual void			Killed( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location );
-@@ -488,7 +526,7 @@ public:
+@@ -488,7 +529,7 @@ public:
  	void					RemoveInventoryItem( const char *name );
  	idDict *				FindInventoryItem( const char *name );
  
@@ -14219,7 +14273,7 @@ index 86df51b..09d6d40 100644
  	void					GiveVideo( const char *videoName, idDict *item );
  	void					GiveEmail( const char *emailName );
  	void					GiveSecurity( const char *security );
-@@ -608,6 +646,38 @@ public:
+@@ -608,6 +649,38 @@ public:
  	bool					SelfSmooth( void );
  	void					SetSelfSmooth( bool b );
  
@@ -14258,7 +14312,7 @@ index 86df51b..09d6d40 100644
  private:
  	jointHandle_t			hipJoint;
  	jointHandle_t			chestJoint;
-@@ -651,6 +721,8 @@ private:
+@@ -651,6 +724,8 @@ private:
  	bool					weaponEnabled;
  	bool					showWeaponViewModel;
  
@@ -14267,7 +14321,7 @@ index 86df51b..09d6d40 100644
  	const idDeclSkin *		skin;
  	const idDeclSkin *		powerUpSkin;
  	idStr					baseSkinName;
-@@ -662,6 +734,7 @@ private:
+@@ -662,6 +737,7 @@ private:
  	int						airTics;				// set to pm_airTics at start, drops in vacuum
  	int						lastAirDamage;
  	int						recyclingGasContact = -1;
@@ -14275,7 +14329,7 @@ index 86df51b..09d6d40 100644
  
  	bool					gibDeath;
  	bool					gibsLaunched;
-@@ -723,11 +796,14 @@ private:
+@@ -723,11 +799,14 @@ private:
  	unsigned int			lastSnapshotSequence;	// track state hitches on clients
  	bool					weaponCatchup;			// raise up the weapon silently ( state catchups )
  	int						MPAim;					// player num in aim
@@ -14290,7 +14344,7 @@ index 86df51b..09d6d40 100644
  
  	idPlayerIcon			playerIcon;
  
-@@ -937,6 +1013,12 @@ private:
+@@ -937,6 +1016,12 @@ private:
  	void					Event_Gibbed( void );
  	void					Event_GetIdealWeapon( void );
  	int						flashlightSlot = -1;
