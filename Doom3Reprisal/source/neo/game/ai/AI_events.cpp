@@ -1157,6 +1157,7 @@ idAI::Event_AllowDamage
 =====================
 */
 void idAI::Event_AllowDamage( void ) {
+	if(gameLocal.gameType==GAME_COOP)spawnArgs.SetInt("coop_script_damage",1);
 	fl.takedamage = true;
 }
 
@@ -1166,6 +1167,7 @@ idAI::Event_IgnoreDamage
 =====================
 */
 void idAI::Event_IgnoreDamage( void ) {
+	if(gameLocal.gameType==GAME_COOP)spawnArgs.SetInt("coop_script_damage",-1);
 	fl.takedamage = false;
 }
 

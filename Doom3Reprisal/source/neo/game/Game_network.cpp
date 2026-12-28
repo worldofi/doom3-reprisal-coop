@@ -2801,7 +2801,11 @@ void idGameLocal::ServerWriteSnapshotCoop(int clientNum, int sequence, idBitMsg&
 		// An elevator can be called from a different portal area than the cabin.
 		const bool nearRemains=ent->health<=0 && ent->IsType(idAI::Type) &&
 			(ent->GetPhysics()->GetOrigin()-spectated->GetPhysics()->GetOrigin()).LengthSqr()<Square(384.f);
-		if ( !nearRemains && !ent->IsType(idElevator::Type) && !ent->PhysicsTeamInPVS( pvsHandle ) ) {
+		// Nearby speaking characters can be behind a portal when a client joins.
+		const bool nearNpc=ent->health>0 && ent->IsType(idAI::Type) && !ent->IsHidden() &&
+			(ent->GetPhysics()->GetOrigin()-spectated->GetPhysics()->GetOrigin()).LengthSqr()<Square(512.f) &&
+			(!idStr::Icmp(ent->spawnArgs.GetString("scriptobject"),"character") || !idStr::Icmpn(ent->GetEntityDefName(),"char_",5));
+		if ( !nearNpc && !nearRemains && !ent->IsType(idElevator::Type) && !ent->PhysicsTeamInPVS( pvsHandle ) ) {
 			if (!ent->forceSnapshotUpdateOrigin && ent->PhysicsTeamInPVS_snapshot( pvsHandle, clientNum )) {
 				//ent->ClearPVSAreas_snapshot(clientNum);
 				//ent->lastSnapshotOrigin[clientNum] = ent->GetRenderEntity()->origin;

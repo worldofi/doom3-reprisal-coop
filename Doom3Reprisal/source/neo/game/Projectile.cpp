@@ -1587,7 +1587,8 @@ bool idProjectile::Impact( const trace_t &collision, const idVec3 &velocity, boo
 		(!idStr::Icmpn(damageDefName,"damage_bullet_",14) || !idStr::Icmpn(GetEntityDefName(),"projectile_bullet_shotgun",25));
 	if(coopRemains){
 		if(fallen && corpseSpeed<=0)fallen->PushRagdollAt(collision,dir,38.f,100.f,dir*22.f);
-		corpseGore::FatalContact(ent,collision.c.point,dir,collision.c.id,0,true,true,damageDefName);
+		if(idStr::Icmp(GetEntityDefName(),"projectile_bullet_pistol"))
+			corpseGore::FatalContact(ent,collision.c.point,dir,collision.c.id,0,true,true,damageDefName);
 	}
 	const bool hitCorpse = coopRemains || torsoOpened || spentOnHardware || (!metalHit &&
 		corpseGore::Hit( ent, collision.c.point, dir, damageDefName, damageScale, collision.c.id, throwPiece ));

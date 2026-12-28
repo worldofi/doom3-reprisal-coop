@@ -8338,6 +8338,7 @@ void idAI::Show( void ) {
 	}
 	physicsObj.GetClipModel()->Link( gameLocal.clip );
 	fl.takedamage = !spawnArgs.GetBool( "noDamage" );
+	if(gameLocal.gameType==GAME_COOP && spawnArgs.FindKey("coop_script_damage"))fl.takedamage=spawnArgs.GetInt("coop_script_damage")>0;
 	SetChatSound();
 	StartSound( "snd_ambient", SND_CHANNEL_AMBIENT, 0, false, NULL );
 }
@@ -8852,6 +8853,56 @@ void idAI::ReadAnimFromSnapshot(const idBitMsgDelta& msg) {
 ================
 */
 namespace corpseGore { void WritePieces(const idAI &,idBitMsgDelta &); void ReadPieces(idAI &,const idBitMsgDelta &,int,const idVec3 &); }
+// Story characters also use the all-body channel directly, bypassing
+// idActor's last requested torso/legs animation. Transmit the actual blends.
+static const int npcChannels[]={ANIMCHANNEL_ALL,ANIMCHANNEL_TORSO,ANIMCHANNEL_LEGS,ANIMCHANNEL_HEAD};
+static void WriteNpcPose(idBitMsgDelta &msg,idAnimator &model,idAnimator *face){
+	for(int i=0;i<5;i++){
+		idAnimator *anim=i==4?face:&model;
+		idAnimBlend *blend=anim?anim->CurrentAnim(i==4?ANIMCHANNEL_ALL:npcChannels[i]):NULL;
+		const int index=blend?blend->AnimNum():0;
+		msg.WriteShort(index);
+		if(index>0){
+			msg.WriteInt(blend->GetStartTime());
+			msg.WriteShort(blend->GetCycleCount());
+			msg.WriteFloat(blend->GetPlaybackRate());
+		}
+	}
+}
+static void ReadNpcPose(const idBitMsgDelta &msg,idAnimator &model,idAnimator *face){
+	bool bodyMotion=false,allMotion=false;
+	for(int i=0;i<5;i++){
+		const int channel=i==4?ANIMCHANNEL_ALL:npcChannels[i];
+		idAnimator *anim=i==4?face:&model;
+		const int index=msg.ReadShort();
+		if(index<=0){
+			if(anim && i!=0 && anim->CurrentAnim(channel)->AnimNum())anim->Clear(channel,gameLocal.time,60);
+			continue;
+		}
+		const int start=msg.ReadInt(),cycles=msg.ReadShort();
+		const float rate=msg.ReadFloat();
+		if(!anim || !anim->GetAnim(index))continue;
+		if(i<3)bodyMotion=true;
+		if(i==0)allMotion=true;
+		idAnimBlend *blend=anim->CurrentAnim(channel);
+		if(blend->AnimNum()!=index || blend->GetStartTime()!=start || blend->GetCycleCount()!=cycles){
+			if(cycles<0)anim->CycleAnim(channel,index,gameLocal.time,60);
+			else anim->PlayAnim(channel,index,gameLocal.time,60);
+			blend=anim->CurrentAnim(channel);
+			blend->SetCycleCount(cycles);
+			blend->SetStartTime(start);
+		}
+		if(blend->GetPlaybackRate()!=rate)blend->SetPlaybackRate(gameLocal.time,rate);
+		anim->SetAllowFrameCommands(channel,false);
+	}
+	if(!bodyMotion){
+		int idle=model.GetAnim("idle");
+		if(idle>0 && model.CurrentAnim(ANIMCHANNEL_ALL)->AnimNum()!=idle)model.CycleAnim(ANIMCHANNEL_ALL,idle,gameLocal.time,0);
+	}else if(!allMotion && model.CurrentAnim(ANIMCHANNEL_ALL)->AnimNum()){
+		model.Clear(ANIMCHANNEL_ALL,gameLocal.time,60);
+	}
+}
+
 void idAI::WriteToSnapshot( idBitMsgDelta &msg ) const {
 
 	if (!gameLocal.mpGame.IsGametypeCoopBased()) {
@@ -8963,13 +9014,16 @@ void idAI::WriteToSnapshot( idBitMsgDelta &msg ) const {
 		msg.WriteInt( blink_time );
 		msg.WriteInt( focusTime );
 	}
+	const bool npcPose=health>0 && (!idStr::Icmp(spawnArgs.GetString("scriptobject"),"character") ||
+		!idStr::Icmpn(GetEntityDefName(),"char_",5));
+	msg.WriteBits(npcPose,1);
+	if(npcPose)WriteNpcPose(msg,const_cast<idAnimator&>(animator),head.GetEntity()?head.GetEntity()->GetAnimator():NULL);
 	// The root was sent above. Bound the extra payload to 120 bytes per corpse.
 	if(health<=0){
 		const idPhysics_AF *rig=af.GetPhysics();
 		int count=af.IsActive() && !IsHidden()?rig->GetNumBodies():0;
 		if(count>16)count=0;
 		msg.WriteBits(count,5);
-		msg.WriteBits(count && rig->IsAtRest(),1);
 		for(int j=0;j<count;j++){
 			const idAFBody *body=rig->GetBody(j);
 			const idVec3 offset=body->GetWorldOrigin()-GetPhysics()->GetOrigin();
@@ -9128,13 +9182,13 @@ void idAI::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 		blink_time = msg.ReadInt();
 		focusTime = msg.ReadInt();
 	}
+	const bool npcPose=msg.ReadBits(1)!=0;
+	if(npcPose)ReadNpcPose(msg,animator,head.GetEntity()?head.GetEntity()->GetAnimator():NULL);
 	int bones=0;
-	bool sleeping=false;
 	idVec3 positions[16];
 	idMat3 rotations[16];
 	if(health<=0){
 		bones=msg.ReadBits(5);
-		sleeping=msg.ReadBits(1)!=0;
 		if(bones>16){gameLocal.Error("Invalid coop AF snapshot");return;}
 		for(int j=0;j<bones;j++){
 			idCQuat q;
@@ -9207,7 +9261,7 @@ void idAI::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 			rig->UpdateClipModels();
 			af.UpdateAnimation();
 			if(!spawnArgs.GetBool("coop_sync_pose"))spawnArgs.SetBool("coop_sync_pose",true);
-			if(sleeping)rig->PutToRest();
+			// Client poses follow the server and must never be latched at rest.
 			UpdateVisuals();
 		}
 		if (oldHealth <= 0) {
@@ -9215,14 +9269,14 @@ void idAI::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 			return; //Don't play animations in dead bodies in case the server didn't receive the death info yet!
 		}
 
-		CSProcessAnimations(snapshotTorsoAnim, headAnimId, snapshotLegsAnim, snapshotAnimType, snapshotInCinematic);
-		if (headEntityReceivedInfo && head.GetEntity() && currentHeadAnim != headAnimId) {
+		if(!npcPose)CSProcessAnimations(snapshotTorsoAnim, headAnimId, snapshotLegsAnim, snapshotAnimType, snapshotInCinematic);
+		if (!npcPose && headEntityReceivedInfo && head.GetEntity() && currentHeadAnim != headAnimId) {
 			head.GetEntity()->GetAnimator()->SetAllowFrameCommands(ANIMCHANNEL_ALL, headAllowCommandsFrame);
 		}
 	} else {
 		gameLocal.DebugPrintf("current anim: %d\n", current_cinematic);
-		CSProcessAnimations(snapshotTorsoAnim, headAnimId, snapshotLegsAnim, snapshotAnimType, snapshotInCinematic);
-		if (headEntityReceivedInfo && head.GetEntity() && currentHeadAnim != headAnimId) {
+		if(!npcPose)CSProcessAnimations(snapshotTorsoAnim, headAnimId, snapshotLegsAnim, snapshotAnimType, snapshotInCinematic);
+		if (!npcPose && headEntityReceivedInfo && head.GetEntity() && currentHeadAnim != headAnimId) {
 			head.GetEntity()->GetAnimator()->SetAllowFrameCommands(ANIMCHANNEL_ALL, headAllowCommandsFrame);
 		}
 	}
@@ -9246,6 +9300,7 @@ bool  idAI::ServerReceiveEvent( int event, int time, const idBitMsg &msg ) {
 	// client->server events
 	switch( event ) {
 		case EVENT_CLIENTKILL: {
+			if(gameLocal.gameType==GAME_COOP && (!g_clientsideDamage.GetBool() || !fl.takedamage || !idStr::Icmp(spawnArgs.GetString("scriptobject"),"character")))return true;
 			int clientEntityNum, damageToInflict, location;
 			bool gibEntity=false;
 			idVec3 tmpDir = vec3_zero;

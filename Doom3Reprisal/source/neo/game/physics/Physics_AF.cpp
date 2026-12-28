@@ -6574,7 +6574,8 @@ bool idPhysics_AF::Evaluate( int timeStepMSec, int endTimeMSec ) {
 	}
 
 	// test if the simulation can be suspended because the whole figure is at rest
-	bool suspend = comeToRest && TestIfAtRest( timeStep );
+	const bool keepMoving=gameLocal.gameType==GAME_COOP && self && self->health<=0 && self->IsType(idAI::Type) && !self->IsHidden();
+	bool suspend = !keepMoving && comeToRest && TestIfAtRest( timeStep );
 	if ( suspend && IsFreeCorpse() && !HasExternalSupport() ) {
 		// Slow motion at death, the apex of a fall and the AF's maximum movement
 		// time can all satisfy the normal rest test while still in midair.

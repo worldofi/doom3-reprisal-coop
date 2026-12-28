@@ -352,7 +352,19 @@ static void InvalidateTemporalHistory( void *, const idCmdArgs & ) {
 
 #ifdef COOP_TEST
 void CoopSample() {
-	if (!getenv("COOP_TEST") || gameLocal.numClients<2) return;
+	if (!getenv("COOP_TEST"))return;
+	if(gameLocal.numClients<2){
+		static bool seeded=false;
+		if(getenv("COOP_VERIFY") && gameLocal.isServer && gameLocal.numClients==1 && !seeded){
+			idPlayer *first=gameLocal.GetClientByNum(0);
+			if(first && !first->spectating){
+				seeded=true;
+				gameLocal.Printf("EARLY NPC clients=1 time=%d\n",gameLocal.time);
+				first->ProbeGear(1700);
+			}
+		}
+		return;
+	}
 	static int start=gameLocal.time, last=-1000, stage=0;
 	int t=gameLocal.time-start;
 	static idStr previous;
@@ -3475,7 +3487,7 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 		if ( g_timeentities.GetFloat() ) {
 			num = 0;
 			for( ent = activeEntities.Next(); ent != NULL; ent = ent->activeNode.Next() ) {
-				if ( g_cinematic.GetBool() && inCinematic && !ent->cinematic ) {
+				if ( g_cinematic.GetBool() && inCinematic && !ent->cinematic && !(gameType==GAME_COOP && (ent->spawnArgs.GetBool("coop_live_piece") || (ent->health<=0 && ent->IsType(idAI::Type) && static_cast<idAI*>(ent)->IsActiveAF()))) ) {
 					ent->GetPhysics()->UpdateTime( time );
 					continue;
 				}
@@ -3493,7 +3505,7 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 			if ( inCinematic ) {
 				num = 0;
 				for( ent = activeEntities.Next(); ent != NULL; ent = ent->activeNode.Next() ) {
-					if ( g_cinematic.GetBool() && !ent->cinematic ) {
+					if ( g_cinematic.GetBool() && !ent->cinematic && !(gameType==GAME_COOP && (ent->spawnArgs.GetBool("coop_live_piece") || (ent->health<=0 && ent->IsType(idAI::Type) && static_cast<idAI*>(ent)->IsActiveAF()))) ) {
 						ent->GetPhysics()->UpdateTime( time );
 						continue;
 					}

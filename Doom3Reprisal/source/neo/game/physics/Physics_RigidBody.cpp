@@ -289,6 +289,7 @@ idPhysics_RigidBody::TestIfAtRest
 ================
 */
 bool idPhysics_RigidBody::TestIfAtRest( void ) const {
+	if(gameLocal.gameType==GAME_COOP && self && self->spawnArgs.GetBool("coop_live_piece"))return false;
 	int i;
 	float gv;
 	idVec3 v, av, normal, point;

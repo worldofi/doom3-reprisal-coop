@@ -2332,6 +2332,15 @@ void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir
 	if ( !fl.takedamage ) {
 		return;
 	}
+	// Script damage and monster attacks must still drive story events.
+	if(gameLocal.gameType==GAME_COOP && gameLocal.isServer && health>0 && IsType(idAI::Type) &&
+	   attacker && attacker->IsType(idPlayer::Type)){
+		idAI *npc=static_cast<idAI*>(this);
+		const int rule=spawnArgs.GetInt("coop_script_damage");
+		if(rule<0 || (!rule && (spawnArgs.GetBool("noDamage") ||
+		   (npc->GetEnemy()!=attacker && (!idStr::Icmp(spawnArgs.GetString("scriptobject"),"character") ||
+		   (team==0 && (cinematic || gameLocal.inCinematic)))))))return;
+	}
 
 	if ( !inflictor ) {
 		inflictor = gameLocal.world;
@@ -3737,6 +3746,7 @@ bool idActor::ServerReceiveEvent( int event, int time, const idBitMsg &msg ) {
 	// client->server events
 	switch( event ) {
 		case EVENT_CLIENTDAMAGE: {
+			if(gameLocal.gameType==GAME_COOP && (!g_clientsideDamage.GetBool() || !fl.takedamage || !idStr::Icmp(spawnArgs.GetString("scriptobject"),"character")))return true;
 			int clientEntityNum, damageToInflict, location;
 			idVec3 tmpDir = vec3_zero;
 			

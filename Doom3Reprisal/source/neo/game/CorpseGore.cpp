@@ -1198,6 +1198,10 @@ void idCorpsePiece::UpdateWaistFall( int age ) {
 }
 
 void idCorpsePiece::Think() {
+	if(gameLocal.isClient && spawnArgs.GetBool("coop_live_piece")){
+		Present();
+		return;
+	}
 	if ( spawnArgs.FindKey("reprisal_club_owner") ) {
 		idEntityPtr<idPlayer> ref;
 		ref.SetSpawnId(spawnArgs.GetInt("reprisal_club_owner"));
@@ -2791,7 +2795,8 @@ void CoopPieces(idAI &actor,int added,const idVec3 &direction) {
 			delete piece;continue;
 		}
 		actor.spawnArgs.SetInt(va("coop_piece_%d",bit),gameLocal.GetSpawnId(piece));
-		piece->GetPhysics()->SetContents(0);
+		piece->spawnArgs.SetBool("coop_live_piece",true);
+		piece->GetPhysics()->SetContents(gameLocal.isServer?CONTENTS_CORPSE:0);
 		piece->GetPhysics()->SetLinearVelocity(direction*115.f+idVec3(0,0,85));
 		piece->GetPhysics()->SetAngularVelocity(idVec3(3,4,bit&10?5:-5));
 		// The server retires pieces through the bounded remains queue.
@@ -2846,7 +2851,8 @@ void ReadPieces(idAI &actor,const idBitMsgDelta &msg,int added,const idVec3 &dir
 		if(idEntity *piece=CoopPiece(actor,bit)){
 			piece->GetPhysics()->SetOrigin(p);
 			piece->GetPhysics()->SetAxis(q.ToMat3());
-			piece->GetPhysics()->PutToRest();
+			// Server transforms are authoritative, including rotation after contact.
+			piece->GetPhysics()->Activate();
 			piece->UpdateVisuals();
 #ifdef COOP_TEST
 			if(getenv("COOP_FOCUS") && !(gameLocal.framenum%30))gameLocal.Printf("POSE bit=%d pos=%s\n",bit,piece->GetPhysics()->GetOrigin().ToString());
@@ -3525,7 +3531,7 @@ static void FatalWound( idAFEntity_Base *body, const idDict &profile, int bit, c
 	const bool severLimb = aimedShot && bit && bit != HEAD && bit != SECOND_HEAD;
 	if ( gameLocal.isMultiplayer ) {
 		// Only detachable regions defined by the active mesh profile.
-		if ( CoopFatalLimb(body,aimedShot) && (bit==HEAD || bit==SECOND_HEAD || bit==2 || bit==4 || bit==8 || bit==16 || (bit>=FIRST_DISTAL && bit<=LAST_DISTAL && !(bit&(bit-1)))) &&
+		if ( idStr::Icmp(damageName,"damage_bullet_pistol") && CoopFatalLimb(body,aimedShot) && (bit==HEAD || bit==SECOND_HEAD || bit==2 || bit==4 || bit==8 || bit==16 || (bit>=FIRST_DISTAL && bit<=LAST_DISTAL && !(bit&(bit-1)))) &&
 		     profile.FindKey(va("root%d",bit)) ) {
 			if(body->spawnArgs.GetInt(MASK_KEY)&(bit|profile.GetInt(va("parent%d",bit))))return;
 			body->spawnArgs.SetInt(MASK_KEY,body->spawnArgs.GetInt(MASK_KEY) | bit);
@@ -3581,7 +3587,7 @@ static int HitPart( idAFEntity_Base *body, const idDict &profile, idEntity *targ
 
 // Use the struck joint (or actual surface trace) and only the damage paid in HP.
 void CoopWound(idAI &actor,const idProjectile &shot,int location,int damage,const idVec3 &dir,const char *name){
-	if(!BallisticLimbShot(name) || !g_bloodEffects.GetBool() || damage<=0 || actor.cinematic ||
+	if(!BallisticLimbShot(name) || !idStr::Icmp(name,"damage_bullet_pistol") || !g_bloodEffects.GetBool() || damage<=0 || actor.cinematic ||
 	   actor.IsHidden() || actor.spawnArgs.GetBool("boss") || actor.spawnArgs.GetBool("big_monster"))return;
 	const idDict *profile=Profile(&actor);
 	if(!profile)return;

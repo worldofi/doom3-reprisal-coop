@@ -13241,6 +13241,29 @@ void idPlayer::ProbeGear(int t) {
 		if(t<3000 || (t>10500 && t<12100))gameLocal.Printf("START p=%d pistol=%d weapon=%d bits=%d dual=%d spec=%d\n",entityNumber,pistol>=0 && !!(inventory.weapons&(1<<pistol)),currentWeapon,inventory.weapons,dualOwned,spectating);
 		if(entityNumber!=0)return;
 		static int phase=0;
+		static int npcStep=0;
+		if(gameLocal.isServer && !npcStep){
+			idDict args;args.Set("classname","char_betruger");args.Set("name","probe_actor");
+			args.SetVector("origin",physicsObj.GetOrigin()+idVec3(-64,0,4));
+			SetViewAngles(idAngles(0,0,0));args.SetBool("neverDormant",true);
+			idEntity *npc=NULL;gameLocal.SpawnEntityDef(args,&npc);npcStep++;
+			if(npc){
+				int hp=npc->health;
+				npc->Damage(this,this,idVec3(1,0,0),"damage_bullet_pistol",30,INVALID_JOINT);
+				gameLocal.Printf("PROTECT hp=%d/%d damageable=%d\n",hp,npc->health,npc->fl.takedamage);
+			}
+		}
+		for(idEntity *e=gameLocal.spawnedEntities.Next();e;e=e->spawnNode.Next()){
+			if(!e->IsType(idAI::Type) || idStr::Icmp(e->GetEntityDefName(),"char_betruger") || e->IsHidden())continue;
+			idAnimator *model=e->GetAnimator();
+			if(gameLocal.isServer && npcStep<=3 && t>npcStep*2000){
+				const char *anims[]={"","idle","walk","operate_computer6"};
+				int num=model->GetAnim(anims[npcStep++]);
+				if(num>0)model->CycleAnim(ANIMCHANNEL_ALL,num,gameLocal.time,0);
+			}
+			idAnimBlend *b=model->CurrentAnim(ANIMCHANNEL_ALL);
+			gameLocal.Printf("NPC t=%d clock=%d front=%d hp=%d joints=%d anim=%d frame=%d\n",t,gameLocal.time,int((e->GetPhysics()->GetOrigin()-physicsObj.GetOrigin())*viewAngles.ToForward()>0),e->health,model->NumJoints(),b->AnimNum(),b->GetFrameNumber(gameLocal.time));
+		}
 		if(gameLocal.isServer && phase==0 && t>=2500){
 			phase=1;
 			idDict args;args.Set("classname","monster_demon_imp");args.Set("name","probe_persist");
@@ -13256,9 +13279,21 @@ void idPlayer::ProbeGear(int t) {
 			idEntity *e=NULL;gameLocal.SpawnEntityDef(args,&e);
 			if(e && e->IsType(idAI::Type)){
 				idAI *ai=static_cast<idAI*>(e);
-				ai->Damage(this,this,idVec3(1,0,0),"damage_reprisal_stomp",float(ai->health+1),INVALID_JOINT);
 				const int j=ai->GetAnimator()->GetJointHandle("Lshldr");
-				corpseGore::FatalHit(ai,j,idVec3(1,0,0),1,true,true,"damage_bullet_pistol");
+				idDict def;def.Set("classname","projectile_bullet_pistol");
+				idEntity *shot=NULL;gameLocal.SpawnEntityDef(def,&shot);
+				if(shot && shot->IsType(idProjectile::Type)){
+					static_cast<idProjectile*>(shot)->Create(this,GetEyePosition(),viewAngles.ToForward());
+					int before=ai->health;
+					ai->Damage(shot,this,idVec3(1,0,0),"damage_bullet_pistol",4.f,j);
+					int alive=ai->health,first=ai->spawnArgs.GetInt("remake_sever_mask");
+					ai->Damage(shot,this,idVec3(1,0,0),"damage_bullet_pistol",12.f,j);
+					corpseGore::FatalHit(ai,j,idVec3(1,0,0),1,true,true,"damage_bullet_pistol");
+					corpseGore::FatalHit(ai,ai->GetAnimator()->GetJointHandle("Neck"),idVec3(1,0,0),1,true,true,"damage_bullet_pistol");
+					gameLocal.Printf("PISTOL hp=%d/%d/%d masks=%d/%d\n",before,alive,ai->health,first,ai->spawnArgs.GetInt("remake_sever_mask"));
+					shot->PostEventMS(&EV_Remove,0);
+				}
+				corpseGore::FatalHit(ai,j,idVec3(1,0,0),1,true,true,"damage_bullet_shotgun");
 			}
 		}
 		for(idEntity *e=gameLocal.spawnedEntities.Next();e;e=e->spawnNode.Next()){
@@ -13266,10 +13301,10 @@ void idPlayer::ProbeGear(int t) {
 			idEntityPtr<idEntity> ref;ref.SetSpawnId(e->spawnArgs.GetInt("coop_piece_2"));
 			if(gameLocal.isServer && phase==1 && t>=9600){
 				phase=2;
-				e->GetPhysics()->PutToRest();
 				e->ApplyImpulse(this,0,e->GetPhysics()->GetOrigin(),idVec3(800,0,2400));
 				gameLocal.Printf("WAKE active=%d\n",!e->GetPhysics()->IsAtRest());
 			}
+			if(ref.GetEntity())gameLocal.Printf("PART rest=%d pos=%s\n",ref.GetEntity()->GetPhysics()->IsAtRest(),ref.GetEntity()->GetPhysics()->GetOrigin().ToString());
 			gameLocal.Printf("PERSIST t=%d hp=%d hidden=%d af=%d piece=%d rest=%d bones=%d synced=%d pos=%s\n",t,e->health,e->IsHidden(),static_cast<idAI*>(e)->IsActiveAF(),ref.GetEntity()!=NULL,e->GetPhysics()->IsAtRest(),static_cast<idAI*>(e)->GetAFPhysics()->GetNumBodies(),e->spawnArgs.GetBool("coop_sync_pose"),e->GetPhysics()->GetOrigin().ToString());
 		}
 		return;
