@@ -8833,6 +8833,7 @@ void idAI::ReadAnimFromSnapshot(const idBitMsgDelta& msg) {
  idAI::WriteToSnapshot
 ================
 */
+namespace corpseGore { void WritePieces(const idAI &,idBitMsgDelta &); void ReadPieces(idAI &,const idBitMsgDelta &,int,const idVec3 &); }
 void idAI::WriteToSnapshot( idBitMsgDelta &msg ) const {
 
 	if (!gameLocal.mpGame.IsGametypeCoopBased()) {
@@ -8851,8 +8852,9 @@ void idAI::WriteToSnapshot( idBitMsgDelta &msg ) const {
 		normalizedLastDamageDir = lastDamageDir;
 	}
 
-	msg.WriteBits( forceSnapshotUpdateOrigin, 1 );
-	if (forceSnapshotUpdateOrigin) {
+	const bool sendOrigin=forceSnapshotUpdateOrigin || health<=0;
+	msg.WriteBits( sendOrigin, 1 );
+	if (sendOrigin) {
 		//sending origin position
 		msg.WriteFloat(GetPhysics()->GetOrigin().x);
 		msg.WriteFloat(GetPhysics()->GetOrigin().y);
@@ -8870,8 +8872,19 @@ void idAI::WriteToSnapshot( idBitMsgDelta &msg ) const {
 	msg.WriteDeltaFloat( 0.0f , deltaViewAngles.yaw);
 	msg.WriteShort( health );
 	msg.WriteInt(spawnArgs.GetInt("remake_sever_mask"));
+	if(spawnArgs.GetInt("remake_sever_mask")){
+		idVec3 dir=lastDamageDir;
+		if(dir.Normalize()<0.001f)dir=idVec3(0,0,1);
+		msg.WriteDir(dir,16);
+	}
 	msg.WriteInt(spawnArgs.GetInt("reprisal_hanging"));
 	msg.WriteInt(renderEntity.burnedParts);
+	corpseGore::WritePieces(*this,msg);
+	for(int bit=2;bit<=16;bit<<=1){
+		int value=spawnArgs.GetInt(va("reprisal_limb_damage_%d",bit));
+		msg.WriteBits(value>0,1);
+		if(value>0)msg.WriteBits(Min(65535,value),16);
+	}
 	msg.WriteShort(spawnArgs.GetInt("reprisal_daze_kind"));
 	msg.WriteInt(spawnArgs.GetInt("reprisal_daze_end"));
 	msg.WriteBits( move.moveType, idMath::BitsForInteger(NUM_MOVETYPES)); 
@@ -8976,7 +8989,17 @@ void idAI::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	deltaViewAngles[2] = msg.ReadDeltaFloat( 0.0f );
 	deltaViewAngles.yaw = msg.ReadDeltaFloat( 0.0f );
 	health = msg.ReadShort();
-	const int sever=msg.ReadInt(), hanging=msg.ReadInt(), burned=msg.ReadInt();
+	// A first snapshot can already contain a dead actor. Place its hull before
+	// constructing the AF, otherwise the ragdoll starts at the spawn default.
+	if(getOriginInfo && health<=0 && oldHealth>0)
+		physicsObj.SetOrigin(tmpOrigin + idVec3(0,0,CM_CLIP_EPSILON));
+	const int sever=msg.ReadInt();
+	const idVec3 cutDir=sever?msg.ReadDir(16):vec3_origin;
+	const int hanging=msg.ReadInt(), burned=msg.ReadInt();
+	const int added=sever & ~spawnArgs.GetInt("remake_sever_mask");
+#ifdef COOP_TEST
+	if(getenv("COOP_FOCUS") && sever && oldHealth>0) gameLocal.Printf("DEATH id=%d old=%d hp=%d origin=%s explicit=%d\n",entityNumber,oldHealth,health,tmpOrigin.ToString(),getOriginInfo);
+#endif
 	if(sever!=spawnArgs.GetInt("remake_sever_mask") ||
 	   hanging!=spawnArgs.GetInt("reprisal_hanging") || burned!=renderEntity.burnedParts) {
 		spawnArgs.SetInt("remake_sever_mask",sever);
@@ -8984,6 +9007,17 @@ void idAI::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 		renderEntity.burnedParts=burned;
 		if(g_bloodEffects.GetBool()) corpseGore::ApplyAppearance(this);
 		UpdateVisuals();
+	}
+	corpseGore::ReadPieces(*this,msg,added,cutDir);
+	for(int bit=2;bit<=16;bit<<=1){
+		const int value=msg.ReadBits(1)?msg.ReadBits(16):0;
+		const idStr key=va("reprisal_limb_damage_%d",bit);
+		if(value!=spawnArgs.GetInt(key)){
+			spawnArgs.SetInt(key,value);
+#ifdef COOP_TEST
+			if(getenv("COOP_FOCUS"))gameLocal.Printf("WOUND part=%d damage=%d hp=%d\n",bit,value,health);
+#endif
+		}
 	}
 	const int dazeKind=msg.ReadShort(), dazeEnd=msg.ReadInt();
 	if(dazeKind && health>0) {
@@ -9131,7 +9165,7 @@ void idAI::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 		}
 	}
 	if ( msg.HasChanged() ) {
-		if (getOriginInfo) { //lets update origin then
+		if (getOriginInfo && health>0) { // dead actors were positioned before CSKilled
 			physicsObj.SetOrigin( tmpOrigin + idVec3( 0, 0, CM_CLIP_EPSILON ) );
 		}
 		ClientProcessNetAction(newNetAction);

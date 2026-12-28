@@ -417,6 +417,9 @@ void idChoiceWindow::PostParse() {
 	if(injectResolutions) {
 		choicesStr.Set( R_GetVidModeListString(injectCustomMode) );
 		choiceVals.Set( R_GetVidModeValsString(injectCustomMode) );
+#ifdef COOP_TEST
+		if(getenv("COOP_FOCUS"))common->Printf("RESLIST %s %s %s\n",GetGui()->GetSourceFile(),GetName(),R_GetVidModeListString(injectCustomMode).c_str());
+#endif
 	}
 	// DG end
 

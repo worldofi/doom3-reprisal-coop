@@ -2526,6 +2526,12 @@ bool idSessionLocal::ProcessEvent( const sysEvent_t *event ) {
 			}
 		}
 		StartMenu();
+#ifdef COOP_TEST
+		if(getenv("COOP_FOCUS")){
+			common->Printf("COOPMENU gui=%s\n",guiActive?guiActive->Name():"none");
+			if(guiActive==guiMainMenu)ExitMenu();
+		}
+#endif
 		return true;
 	}
 
@@ -2882,6 +2888,7 @@ idSessionLocal::Frame
 extern bool CheckOpenALDeviceAndRecoverIfNeeded();
 extern int g_screenshotFormat;
 void idSessionLocal::Frame() {
+
 	D3P_ScopedCPUSample(Session_Frame);
 
 	if ( com_asyncSound.GetInteger() == 0 ) {

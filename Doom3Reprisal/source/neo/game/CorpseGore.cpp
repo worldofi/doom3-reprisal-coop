@@ -1796,7 +1796,7 @@ void idCorpsePiece::Event_PiecePool( int attempt ) {
 void idCorpsePiece::Present() {
 	const bool changed = (thinkFlags & TH_UPDATEVISUALS) != 0 || !combat;
 	idEntity::Present();
-	if ( changed && modelDefHandle >= 0 && !IsHidden() && !spawnArgs.GetBool("remake_launcher_debris") ) {
+	if ( !gameLocal.isClient && changed && modelDefHandle >= 0 && !IsHidden() && !spawnArgs.GetBool("remake_launcher_debris") ) {
 		if ( !combat ) combat = new idClipModel( modelDefHandle );
 		combat->Link( gameLocal.clip, this, 0, renderEntity.origin, renderEntity.axis, modelDefHandle );
 	}
@@ -2765,6 +2765,89 @@ static bool ReadCannonWear( idAFEntity_Base &body ) {
 	return left > 0 || right > 0;
 }
 
+static idRenderModel *CappedHeadModel(idRenderModel *original);
+// Only server rigid bodies drive the transforms transmitted with the parent AI.
+void CoopPieces(idAI &actor,int added,const idVec3 &direction) {
+	if(!g_bloodEffects.GetBool() || !added || actor.IsHidden())return;
+	const idDict *profile=Profile(&actor);
+	if(!profile)return;
+	idRenderModel *mesh=renderModelManager->CheckModel(profile->GetString("mesh"));
+	if(!mesh || mesh->IsDefaultModel())return;
+	actor.UpdateVisuals();
+	for(int bit=1;bit<=LAST_DISTAL;bit<<=1){
+		if(!(added&bit) || (bit>SECOND_HEAD && bit<FIRST_DISTAL) || !profile->FindKey(va("root%d",bit)))continue;
+		const int parent=profile->GetInt(va("parent%d",bit));
+		if(parent && (actor.spawnArgs.GetInt(MASK_KEY)&parent))continue;
+		idDict args;args.SetBool("clientside",true);
+		idCorpsePiece *piece=static_cast<idCorpsePiece*>(gameLocal.SpawnEntityType(idCorpsePiece::Type,&args,true));
+		if(!piece)continue;
+		piece->fl.coopNetworkSync=false;
+		piece->allowClientsideThink=true;
+		idAFAttachment *head=bit==HEAD?actor.CorpseHead():NULL;
+		idEntity *source=head?static_cast<idEntity*>(head):&actor;
+		idRenderModel *pieceMesh=head?CappedHeadModel(head->GetAnimator()->ModelHandle()):mesh;
+		int pieceMask=head?0:bit|(actor.spawnArgs.GetInt(MASK_KEY)&profile->GetInt(va("child%d",bit)));
+		if(!piece->Init(source,pieceMesh,pieceMask,direction,true)){
+			delete piece;continue;
+		}
+		actor.spawnArgs.SetInt(va("coop_piece_%d",bit),gameLocal.GetSpawnId(piece));
+		piece->GetPhysics()->SetContents(0);
+		piece->GetPhysics()->SetLinearVelocity(direction*115.f+idVec3(0,0,85));
+		piece->GetPhysics()->SetAngularVelocity(idVec3(3,4,bit&10?5:-5));
+		piece->PostEventMS(&EV_Remove,6000);
+#ifdef COOP_TEST
+		if(getenv("COOP_FOCUS"))gameLocal.Printf("PIECE bit=%d pos=%s\n",bit,piece->GetPhysics()->GetOrigin().ToString());
+#endif
+	}
+}
+
+static idEntity *CoopPiece(const idAI &actor,int bit){
+	idEntityPtr<idEntity> ref;
+	if(!ref.SetSpawnId(actor.spawnArgs.GetInt(va("coop_piece_%d",bit))))return NULL;
+	idEntity *e=ref.GetEntity();
+	return e && e->IsType(idCorpsePiece::Type)?e:NULL;
+}
+
+void WritePieces(const idAI &actor,idBitMsgDelta &msg){
+	const int cuts=actor.spawnArgs.GetInt(MASK_KEY);
+	for(int bit=1;bit<=LAST_DISTAL;bit<<=1){
+		if(!(cuts&bit) || (bit>SECOND_HEAD && bit<FIRST_DISTAL))continue;
+		idEntity *piece=CoopPiece(actor,bit);
+		msg.WriteBits(piece!=NULL,1);
+		if(!piece)continue;
+		const idVec3 p=piece->GetPhysics()->GetOrigin();
+		const idCQuat q=piece->GetPhysics()->GetAxis().ToCQuat();
+		for(int j=0;j<3;j++)msg.WriteFloat(p[j]);
+		for(int j=0;j<3;j++)msg.WriteFloat(q[j]);
+#ifdef COOP_TEST
+		if(getenv("COOP_FOCUS") && !(gameLocal.framenum%30))gameLocal.Printf("POSE bit=%d pos=%s\n",bit,p.ToString());
+#endif
+	}
+}
+void ReadPieces(idAI &actor,const idBitMsgDelta &msg,int added,const idVec3 &dir){
+	const int cuts=actor.spawnArgs.GetInt(MASK_KEY);
+	for(int bit=1;bit<=LAST_DISTAL;bit<<=1){
+		if(!(cuts&bit) || (bit>SECOND_HEAD && bit<FIRST_DISTAL))continue;
+		if(!msg.ReadBits(1)){
+			if(idEntity *e=CoopPiece(actor,bit))e->PostEventMS(&EV_Remove,0);
+			continue;
+		}
+		idVec3 p;idCQuat q;
+		for(int j=0;j<3;j++)p[j]=msg.ReadFloat();
+		for(int j=0;j<3;j++)q[j]=msg.ReadFloat();
+		if(added&bit)CoopPieces(actor,bit,dir);
+		if(idEntity *piece=CoopPiece(actor,bit)){
+			piece->GetPhysics()->SetOrigin(p);
+			piece->GetPhysics()->SetAxis(q.ToMat3());
+			piece->GetPhysics()->PutToRest();
+			piece->UpdateVisuals();
+#ifdef COOP_TEST
+			if(getenv("COOP_FOCUS") && !(gameLocal.framenum%30))gameLocal.Printf("POSE bit=%d pos=%s\n",bit,piece->GetPhysics()->GetOrigin().ToString());
+#endif
+		}
+	}
+}
+
 void ApplyAppearance( idAFEntity_Base *body ) {
 	const int mask = body->spawnArgs.GetInt( MASK_KEY );
 	const bool worn = ReadCannonWear( *body );
@@ -3434,10 +3517,12 @@ static void FatalWound( idAFEntity_Base *body, const idDict &profile, int bit, c
 	// of damage on health. Head and blast wounds retain their own thresholds.
 	const bool severLimb = aimedShot && bit && bit != HEAD && bit != SECOND_HEAD;
 	if ( gameLocal.isMultiplayer ) {
-		// Primary arm and leg regions only. Do not spawn unsynchronized physics pieces.
-		if ( CoopFatalLimb(body,aimedShot) && (bit==2 || bit==4 || bit==8 || bit==16) &&
+		// Only detachable regions defined by the active mesh profile.
+		if ( CoopFatalLimb(body,aimedShot) && (bit==HEAD || bit==SECOND_HEAD || bit==2 || bit==4 || bit==8 || bit==16 || (bit>=FIRST_DISTAL && bit<=LAST_DISTAL && !(bit&(bit-1)))) &&
 		     profile.FindKey(va("root%d",bit)) ) {
+			if(body->spawnArgs.GetInt(MASK_KEY)&(bit|profile.GetInt(va("parent%d",bit))))return;
 			body->spawnArgs.SetInt(MASK_KEY,body->spawnArgs.GetInt(MASK_KEY) | bit);
+			CoopPieces(*static_cast<idAI*>(body),bit,dir);
 			ApplyAppearance(body);
 		}
 		return;
@@ -3485,6 +3570,33 @@ static int HitPart( idAFEntity_Base *body, const idDict &profile, idEntity *targ
 		if ( distance < best ) { best=distance; bit=profile.GetInt(joints[j].name); }
 	}
 	return bit;
+}
+
+// Use the struck joint (or actual surface trace) and only the damage paid in HP.
+void CoopWound(idAI &actor,const idProjectile &shot,int location,int damage,const idVec3 &dir,const char *name){
+	if(!BallisticLimbShot(name) || !g_bloodEffects.GetBool() || damage<=0 || actor.cinematic ||
+	   actor.IsHidden() || actor.spawnArgs.GetBool("boss") || actor.spawnArgs.GetBool("big_monster"))return;
+	const idDict *profile=Profile(&actor);
+	if(!profile)return;
+	int part=0;
+	if(location>=0 && location<actor.GetAnimator()->NumJoints())
+		part=profile->GetInt(actor.GetAnimator()->GetJointName(static_cast<jointHandle_t>(location)));
+	const trace_t *tr=shot.DirectDamageContact();
+	if(!part && tr && tr->c.entityNum==actor.entityNumber)
+		part=HitPart(&actor,*profile,&actor,tr->c.point,dir,tr->c.id,true);
+	const int upper=part>=FIRST_DISTAL?profile->GetInt(va("parent%d",part)):part;
+	if(upper!=2 && upper!=4 && upper!=8 && upper!=16)return;
+	if((actor.spawnArgs.GetInt(MASK_KEY)&(upper|part)) || !profile->FindKey(va("root%d",part)))return;
+	const idStr key=va("reprisal_limb_damage_%d",upper);
+	const int total=Min(65535,actor.spawnArgs.GetInt(key)+damage);
+	actor.spawnArgs.SetInt(key,total);
+	if(total<Threshold(profile->GetBool("limbsOnly"),upper))return;
+	// Preserve the casting arm on an imp and leg support until a lethal hit.
+	if(upper>=8 || idStr::Icmp(actor.GetEntityDefName(),"monster_demon_imp") ||
+	   (actor.spawnArgs.GetInt(MASK_KEY)&(2|4|(1<<16)|(1<<17))))return;
+	actor.spawnArgs.SetInt(MASK_KEY,actor.spawnArgs.GetInt(MASK_KEY)|part);
+	CoopPieces(actor,part,dir);
+	ApplyAppearance(&actor);
 }
 
 int LivingLimbContact( idAI &actor, const trace_t &hit, const idVec3 &dir, const char *damageName ) {

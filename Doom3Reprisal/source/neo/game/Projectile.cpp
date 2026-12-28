@@ -1581,7 +1581,11 @@ bool idProjectile::Impact( const trace_t &collision, const idVec3 &velocity, boo
 	// Hardware already spent this round on its local integrity. A living Pinky still takes its ordinary actor damage.
 	const bool spentOnHardware = metalHit && (ent->health <= 0 || !ent->IsType(idAI::Type));
 	if ( spentOnHardware ) corpseGore::DirectBlast( ent, collision.c.point, damageDefName );
-	const bool hitCorpse = torsoOpened || spentOnHardware || (!metalHit &&
+	const bool coopRemains=gameLocal.isServer && gameLocal.gameType==GAME_COOP && playerOwned &&
+		!metalHit && ent->health<=0 && ent->IsType(idAI::Type) && damageScale>0 &&
+		(!idStr::Icmpn(damageDefName,"damage_bullet_",14) || !idStr::Icmpn(GetEntityDefName(),"projectile_bullet_shotgun",25));
+	if(coopRemains)corpseGore::FatalContact(ent,collision.c.point,dir,collision.c.id,0,true,true,damageDefName);
+	const bool hitCorpse = coopRemains || torsoOpened || spentOnHardware || (!metalHit &&
 		corpseGore::Hit( ent, collision.c.point, dir, damageDefName, damageScale, collision.c.id, throwPiece ));
 	if ( !hitCorpse && ent->fl.takedamage ) {
 		if ( playerOwned && body != owner.GetEntity() && ent->IsType( idActor::Type ) ) {

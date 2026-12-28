@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Licensee.h"
 #include "framework/Game.h"
 #include "framework/Session_local.h"
+#include "framework/KeyInput.h"
 #include "sound/sound.h"
 
 #include "framework/async/AsyncClient.h"
@@ -684,6 +685,12 @@ void idAsyncClient::SendUsercmdsToServer( void ) {
 #ifdef COOP_TEST
 	if(getenv("COOP_FOCUS")){
 		static int first=gameTime;
+		static bool opened=false;
+		if(!opened && gameTime-first>2800){
+			opened=true;
+			sysEvent_t key={};key.evType=SE_KEY;key.evValue=K_ESCAPE;key.evValue2=1;
+			session->ProcessEvent(&key);
+		}
 		if(clientNum==1 && gameTime-first>5100 && gameTime-first<6300) userCmds[index][clientNum].buttons|=BUTTON_6;
 	}else if(getenv("COOP_GEAR")){
 		static int first=gameTime;

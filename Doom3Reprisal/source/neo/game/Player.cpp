@@ -13273,6 +13273,19 @@ void idPlayer::ProbeGear(int t) {
 		for(idEntity *e=gameLocal.spawnedEntities.Next();e;e=e->spawnNode.Next()){
 			if(!e->IsType(idAI::Type)||(e->GetPhysics()->GetOrigin()-physicsObj.GetOrigin()).Length()>180)continue;
 			idAI *ai=static_cast<idAI*>(e);
+			if(gameLocal.isServer && limb && atoi(getenv("COOP_LIMB"))==8 && phase>=4 && phase<=7 &&
+			   ai->health<=0 && ai==gameLocal.FindEntity("probe_imp") && t>5000+600*(phase-4)){
+				const int cuts[]={2,4,16,1};
+				int part=cuts[phase++-4];
+				const idDict *profile=gameLocal.FindEntityDefDict(va("remake_gore/%s",ai->GetAnimator()->ModelHandle()->Name()),false);
+				for(int j=0;profile && j<ai->GetAnimator()->NumJoints();++j){
+					const char *joint=ai->GetAnimator()->GetJointName(static_cast<jointHandle_t>(j));
+					if(profile->GetInt(joint)!=part)continue;
+					corpseGore::FatalContact(ai,ai->GetPhysics()->GetOrigin(),viewAngles.ToForward(),JOINT_HANDLE_TO_CLIPMODEL_ID(j),0,true,true,"damage_bullet_pistol");
+					gameLocal.Printf("CUT joint=%s bit=%d mask=%d\n",joint,part,ai->spawnArgs.GetInt("remake_sever_mask"));
+					break;
+				}
+			}
 			if(gameLocal.isServer && phase==2 && t>(limb?3500:8500) && ai->health>0){
 				if(limb){
 					phase=4;
@@ -13287,7 +13300,9 @@ void idPlayer::ProbeGear(int t) {
 							const char *joint=ai->GetAnimator()->GetJointName(static_cast<jointHandle_t>(j));
 							if(profile->GetInt(joint)!=part)continue;
 							gameLocal.Printf("LIMB joint=%s part=%d damage=%s\n",joint,part,shot->spawnArgs.GetString("def_damage"));
-							ai->Damage(shot,this,viewAngles.ToForward(),shot->spawnArgs.GetString("def_damage"),10.f,j);
+							const float scale=part==2?4.f:10.f;
+							ai->Damage(shot,this,viewAngles.ToForward(),shot->spawnArgs.GetString("def_damage"),scale,j);
+							gameLocal.Printf("WOUND part=%d damage=%d hp=%d\n",part,ai->spawnArgs.GetInt(va("reprisal_limb_damage_%d",part)),ai->health);
 							break;
 						}
 						shot->PostEventMS(&EV_Remove,0);
@@ -13398,6 +13413,20 @@ void idPlayer::WriteToSnapshot( idBitMsgDelta &msg ) const {
 		msg.WriteShort(spawnArgs.GetInt(gloryStyle,"-1"));
 		msg.WriteShort(spawnArgs.GetInt(gloryMove,"-1"));
 		msg.WriteBits(spawnArgs.GetBool(gloryShield),1);
+		idEntityPtr<idEntity> target;
+		if(spawnArgs.FindKey("reprisal_stomp_target"))target.SetSpawnId(spawnArgs.GetInt("reprisal_stomp_target"));
+		const int finishId=target.GetEntity() && target.GetEntity()->fl.coopNetworkSync?gameLocal.GetCoopId(target.GetEntity()):0;
+		msg.WriteInt(finishId);
+		if(finishId){
+			const idVec3 point=spawnArgs.GetVector("reprisal_stomp_point");
+			for(int j=0;j<3;j++)msg.WriteFloat(point[j]);
+			msg.WriteShort(spawnArgs.GetInt("reprisal_boot_hit"));
+			msg.WriteShort(spawnArgs.GetInt("rp_signature"));
+			msg.WriteShort(spawnArgs.GetInt(gloryApproach));
+			msg.WriteShort(spawnArgs.GetInt("reprisal_glory_slot"));
+		}
+		msg.WriteShort(spawnArgs.GetInt("rp_close_move"));
+		msg.WriteBits(spawnArgs.GetBool("remake_kick_contact"),1);
 	}
 }
 
@@ -13522,11 +13551,44 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 		meleeEndTime=msg.ReadInt();
 		const int style=msg.ReadShort(), move=msg.ReadShort();
 		const bool guard=msg.ReadBits(1)!=0;
+		const int target=msg.ReadInt();
+		const bool beginFinish=target && spawnArgs.GetInt("coop_finish_target")!=target;
+		if(target){
+			idVec3 point;
+			for(int j=0;j<3;j++)point[j]=msg.ReadFloat();
+			spawnArgs.SetVector("reprisal_stomp_point",point);
+			spawnArgs.SetInt("reprisal_boot_hit",msg.ReadShort());
+			spawnArgs.SetInt("rp_signature",msg.ReadShort());
+			spawnArgs.SetInt(gloryApproach,msg.ReadShort());
+			spawnArgs.SetInt("reprisal_glory_slot",msg.ReadShort());
+		}else if(spawnArgs.FindKey("coop_finish_target")){
+			spawnArgs.Delete("reprisal_stomp_point");
+			spawnArgs.Delete("reprisal_boot_hit");
+			spawnArgs.Delete("rp_signature");
+			spawnArgs.Delete(gloryApproach);
+			spawnArgs.Delete("reprisal_glory_slot");
+		}
+		const int closeMove=msg.ReadShort();
+		const bool contact=msg.ReadBits(1)!=0;
+		if(target || spawnArgs.FindKey("coop_finish_target")){
+			if(target)spawnArgs.SetInt("coop_finish_target",target);
+			else spawnArgs.Delete("coop_finish_target");
+			spawnArgs.SetInt("rp_close_move",closeMove);
+			spawnArgs.SetBool("remake_kick_contact",contact);
+#ifdef COOP_TEST
+			if(getenv("COOP_FOCUS")) gameLocal.Printf("FINISH target=%d style=%d contact=%d\n",target,style,contact);
+#endif
+		}
 		if(style>=0) spawnArgs.SetInt(gloryStyle,style);
 		else if(spawnArgs.FindKey(gloryStyle)) spawnArgs.Delete(gloryStyle);
 		if(move>=0) spawnArgs.SetInt(gloryMove,move);
 		else if(spawnArgs.FindKey(gloryMove)) spawnArgs.Delete(gloryMove);
 		if(guard!=spawnArgs.GetBool(gloryShield)) spawnArgs.SetBool(gloryShield,guard);
+		if(beginFinish && entityNumber==gameLocal.localClientNum){
+			int serverEnd=meleeEndTime;
+			PlayMeleeAnimation();
+			meleeEndTime=serverEnd;
+		}
 		if (entityNumber != gameLocal.localClientNum || !net_clientSideMovement.GetBool() || !allowClientsideMovement) {
 			stamina = newStamina;
 		}
@@ -17502,7 +17564,7 @@ void idPlayer::PresentMelee( const renderView_t& view )
 	}
 	renderEntity_t leg = {};
 	const bool sprint = active && spawnArgs.GetBool( "reprisal_sprint_kick" );
-	const bool stomp = active && spawnArgs.FindKey(stompKey);
+	const bool stomp = active && (spawnArgs.FindKey(stompKey) || spawnArgs.FindKey("coop_finish_target"));
 	idMat3 stance = mat3_identity;
 	if ( stomp ) {
 		const idVec3 line = spawnArgs.GetVector(stompPoint)-physicsObj.GetOrigin();

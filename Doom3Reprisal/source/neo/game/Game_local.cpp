@@ -62,6 +62,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Licensee.h" // DG: for ID__DATE__
 
 #include "Game_local.h"
+#include "framework/KeyInput.h"
 #include "Target.h"
 
 #ifndef GAME_DLL
@@ -3745,6 +3746,7 @@ escReply_t idGameLocal::HandleESC( idUserInterface **gui ) {
 			player->PerformImpulse(IMPULSE_21);
 			return ESC_IGNORE;
 		}
+		if ( gameType == GAME_COOP && !idKeyInput::IsDown(K_CTRL) && !idKeyInput::IsDown(K_TAB) ) return ESC_MAIN;
 		*gui = StartMenu();
 		// we may set the gui back to NULL to hide it
 		return ESC_GUI;

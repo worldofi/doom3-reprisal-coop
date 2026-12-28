@@ -2321,6 +2321,7 @@ Bleeding wounds and surface overlays are applied in the collision code that
 calls Damage()
 ============
 */
+namespace corpseGore { void CoopWound(idAI &,const idProjectile &,int,int,const idVec3 &,const char *); }
 void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir,
 					  const char *damageDefName, const float damageScale, const int location, const bool canBeClientDamage ) {
 
@@ -2386,6 +2387,9 @@ void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir
 			if ( impact && impact->c.entityNum == entityNumber ) impChestHit = corpseGore::DamageImpChest(*this,*impact,dir,damage,impLimit,shot);
 		}
 		health -= damage;
+		if(health>0 && gameLocal.isServer && gameLocal.gameType==GAME_COOP && IsType(idAI::Type) &&
+		   attacker->IsType(idPlayer::Type) && inflictor->IsType(idProjectile::Type))
+			corpseGore::CoopWound(*static_cast<idAI*>(this),*static_cast<idProjectile*>(inflictor),location,damage,dir,damageDefName);
 
 		if (wasAlive && gameLocal.isClient) {
 			clientsideDamageLocation = location; // for g_clientsideDamage 1
