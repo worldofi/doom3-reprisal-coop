@@ -1,5 +1,5 @@
 diff --git a/Doom3Reprisal/source/neo/framework/BuildDefines.h b/Doom3Reprisal/source/neo/framework/BuildDefines.h
-index 691dc5c..bad71ea 100644
+index 691dc5c..dce79ba 100644
 --- a/Doom3Reprisal/source/neo/framework/BuildDefines.h
 +++ b/Doom3Reprisal/source/neo/framework/BuildDefines.h
 @@ -106,7 +106,7 @@ DOOM III gold:	33
@@ -7,7 +7,7 @@ index 691dc5c..bad71ea 100644
  Doom 3 Reprisal	43 (larger magazine snapshots)
  */
 -#define ASYNC_PROTOCOL_MINOR	(43)
-+#define ASYNC_PROTOCOL_MINOR	(1052) // Private Reprisal COOP snapshot format; reject incompatible clients.
++#define ASYNC_PROTOCOL_MINOR	(1053) // Private Reprisal COOP snapshot format; reject incompatible clients.
  #define ASYNC_PROTOCOL_VERSION	(( ASYNC_PROTOCOL_MAJOR << 16 ) + ASYNC_PROTOCOL_MINOR)
  
  #define MAX_ASYNC_CLIENTS		(32)
@@ -12564,7 +12564,7 @@ index 15fc2eb..baa2f8d 100644
  
  ID_INLINE idMultiplayerGame::gameState_t idMultiplayerGame::GetGameState( void ) const {
 diff --git a/Doom3Reprisal/source/neo/game/Player.cpp b/Doom3Reprisal/source/neo/game/Player.cpp
-index 9cd8e07..1419592 100644
+index 9cd8e07..1665c40 100644
 --- a/Doom3Reprisal/source/neo/game/Player.cpp
 +++ b/Doom3Reprisal/source/neo/game/Player.cpp
 @@ -2,7 +2,7 @@
@@ -14918,7 +14918,30 @@ index 9cd8e07..1419592 100644
  	}
  	const float dt = Max( 0, gameLocal.time - gameLocal.previousTime );
  	const bool committed = bashing && (gameLocal.time - meleeStartTime) * KickRate( spawnArgs ) <
-@@ -16537,7 +17749,7 @@ void idPlayer::PresentMelee( const renderView_t& view )
+@@ -16472,7 +17684,7 @@ void idPlayer::PresentMelee( const renderView_t& view )
+ 		const idMat3 offset = renderView->viewaxis.Transpose() * view.viewaxis;
+ 		leftPose.origin = view.vieworg + ( leftPose.origin - renderView->vieworg ) * offset;
+ 		leftPose.axis *= offset;
+-		if ( renderDraw != simDraw ) {
++		if ( !leftGun->InterpolateCoopViewModel( leftPose, view, fraction, poseTime ) && renderDraw != simDraw ) {
+ 			leftPose.origin += ( leftGun->DualDrawOffset( renderDraw ) - leftGun->DualDrawOffset( simDraw ) ) * view.viewaxis;
+ 			leftPose.axis = leftGun->DualDrawTilt( renderDraw ) * leftGun->DualDrawTilt( simDraw ).Transpose() * leftPose.axis;
+ 		}
+@@ -16482,9 +17694,11 @@ void idPlayer::PresentMelee( const renderView_t& view )
+ 		posedGun = *gun->GetRenderEntity();
+ 		const idMat3 offset = renderView->viewaxis.Transpose() * view.viewaxis;
+ 		posedGun.origin = view.vieworg + ( posedGun.origin - renderView->vieworg ) * offset;
+-		if ( renderDraw != simDraw ) posedGun.origin += ( gun->DualDrawOffset( renderDraw ) - gun->DualDrawOffset( simDraw ) ) * view.viewaxis;
+-		posedGun.origin += rightOffset * view.viewaxis;
+ 		posedGun.axis *= offset;
++		if ( !gun->InterpolateCoopViewModel( posedGun, view, fraction, poseTime ) && renderDraw != simDraw ) {
++			posedGun.origin += ( gun->DualDrawOffset( renderDraw ) - gun->DualDrawOffset( simDraw ) ) * view.viewaxis;
++		}
++		posedGun.origin += rightOffset * view.viewaxis;
+ 		if ( guardYaw != 0.0f ) {
+ 			posedGun.axis *= view.viewaxis.Transpose() * idAngles( 0, guardYaw, 0 ).ToMat3() * view.viewaxis;
+ 		}
+@@ -16537,7 +17751,7 @@ void idPlayer::PresentMelee( const renderView_t& view )
  	}
  	renderEntity_t leg = {};
  	const bool sprint = active && spawnArgs.GetBool( "reprisal_sprint_kick" );
@@ -14927,7 +14950,7 @@ index 9cd8e07..1419592 100644
  	idMat3 stance = mat3_identity;
  	if ( stomp ) {
  		const idVec3 line = spawnArgs.GetVector(stompPoint)-physicsObj.GetOrigin();
-@@ -16615,3 +17827,348 @@ void idPlayer::PresentMelee( const renderView_t& view )
+@@ -16615,3 +17829,348 @@ void idPlayer::PresentMelee( const renderView_t& view )
  	}
  }
  
@@ -17410,7 +17433,7 @@ index 3076cd2..6a50ad4 100644
  	void				Event_Trigger( idEntity *activator );
  };
 diff --git a/Doom3Reprisal/source/neo/game/Weapon.cpp b/Doom3Reprisal/source/neo/game/Weapon.cpp
-index e5997ad..3da83a6 100644
+index e5997ad..b875a65 100644
 --- a/Doom3Reprisal/source/neo/game/Weapon.cpp
 +++ b/Doom3Reprisal/source/neo/game/Weapon.cpp
 @@ -165,6 +165,7 @@ idWeapon::idWeapon() {
@@ -17443,7 +17466,18 @@ index e5997ad..3da83a6 100644
  	assert( !owner );
  	owner = _owner;
  	SetName( va( IsLeftGun() ? "%s_leftweapon" : "%s_weapon", owner->name.c_str() ) );
-@@ -2239,7 +2248,7 @@ idWeapon::Raise
+@@ -738,6 +747,10 @@ idWeapon::Clear
+ ================
+ */
+ void idWeapon::Clear( void ) {
++	Mem_Free16( presentationJoints );
++	presentationJoints = NULL;
++	presentationJointCount = 0;
++	previousViewModel.tick = currentViewModel.tick = -1;
+ 	borePuff=-1;
+ 	traceLayers=handLayers=wearLayers=0;
+ 	spawnArgs.Delete("reprisal_pin_cycle");
+@@ -2239,7 +2252,7 @@ idWeapon::Raise
  void idWeapon::Raise( void ) {
  	if ( quickDraw == QD_LOWERING ) quickDraw = QD_NONE;
  	if ( isLinked ) {
@@ -17452,7 +17486,57 @@ index e5997ad..3da83a6 100644
  		WEAPON_RAISEWEAPON = true;
  	}
  }
-@@ -4217,7 +4226,12 @@ idWeapon::WriteToSnapshot
+@@ -3526,6 +3539,31 @@ void idWeapon::HotBarrel(bool visible) {
+ 	if ( g_debugDamage.GetBool() ) gameLocal.Printf("Barrel effects %d %d at %s\n",int(smoke),int(shimmer),tip.ToString(1));
+ }
+ 
++bool idWeapon::InterpolateCoopViewModel( renderEntity_t &pose, const renderView_t &view, float fraction, int poseTime ) {
++	if ( gameLocal.gameType != GAME_COOP || fraction >= 1.0f || currentViewModel.tick != gameLocal.framenum ||
++		currentViewModel.model != pose.hModel || previousViewModel.model != pose.hModel ||
++		previousViewModel.tick != currentViewModel.tick - 1 ) {
++		return false;
++	}
++	idVec3 relative;
++	relative.Lerp( previousViewModel.origin, currentViewModel.origin, fraction );
++	idQuat rotation;
++	rotation.Slerp( previousViewModel.rotation, currentViewModel.rotation, fraction );
++	pose.origin = view.vieworg + relative * view.viewaxis;
++	pose.axis = rotation.ToMat3() * view.viewaxis;
++	if ( pose.numJoints > 0 ) {
++		if ( presentationJointCount != pose.numJoints ) {
++			Mem_Free16( presentationJoints );
++			presentationJoints = static_cast<idJointMat *>( Mem_Alloc16( pose.numJoints * sizeof( idJointMat ) ) );
++			presentationJointCount = pose.numJoints;
++		}
++		if ( animator.SamplePresentationJoints( poseTime, presentationJoints ) ) {
++			pose.joints = presentationJoints;
++		}
++	}
++	return true;
++}
++
+ void idWeapon::PresentWeapon( bool showViewModel ) {
+ 	playerViewOrigin = owner->firstPersonViewOrigin;
+ 	playerViewAxis = owner->firstPersonViewAxis;
+@@ -3604,6 +3642,17 @@ void idWeapon::PresentWeapon( bool showViewModel ) {
+ 	}
+ 	UpdateAnimation();
+ 
++	if ( gameLocal.gameType == GAME_COOP && owner->entityNumber == gameLocal.localClientNum && showViewModel ) {
++		if ( currentViewModel.tick != gameLocal.framenum ) {
++			previousViewModel = currentViewModel;
++		}
++		const idMat3 localAxis = owner->firstPersonViewAxis.Transpose();
++		currentViewModel.tick = gameLocal.framenum;
++		currentViewModel.model = renderEntity.hModel;
++		currentViewModel.origin = ( renderEntity.origin - owner->firstPersonViewOrigin ) * localAxis;
++		currentViewModel.rotation = ( renderEntity.axis * localAxis ).ToQuat();
++	}
++
+ 	// only show the surface in player view
+ 	if ( weaponDef && !idStr::Icmp(weaponDef->GetName(),"weapon_reaper") ) {
+ 		// Three independently lit panels. No GUI texture or dynamic light.
+@@ -4217,7 +4266,12 @@ idWeapon::WriteToSnapshot
  */
  void idWeapon::WriteToSnapshot( idBitMsgDelta &msg ) const {
  	msg.WriteBits( ammoClip, ASYNC_PLAYER_INV_CLIP_BITS );
@@ -17466,7 +17550,7 @@ index e5997ad..3da83a6 100644
  	msg.WriteBits( lightOn, 1 );
  	msg.WriteBits( isFiring ? 1 : 0, 1 );
  }
-@@ -4229,9 +4243,18 @@ idWeapon::ReadFromSnapshot
+@@ -4229,9 +4283,18 @@ idWeapon::ReadFromSnapshot
  */
  void idWeapon::ReadFromSnapshot( const idBitMsgDelta &msg ) {
  	ammoClip = msg.ReadBits( ASYNC_PLAYER_INV_CLIP_BITS );
@@ -17486,7 +17570,7 @@ index e5997ad..3da83a6 100644
  
  	// WEAPON_NETFIRING is only turned on for other clients we're predicting. not for local client
  	if ( owner && gameLocal.localClientNum != owner->entityNumber && WEAPON_NETFIRING.IsLinked() ) {
-@@ -4279,7 +4302,20 @@ bool idWeapon::ClientReceiveEvent( int event, int time, const idBitMsg &msg ) {
+@@ -4279,7 +4342,20 @@ bool idWeapon::ClientReceiveEvent( int event, int time, const idBitMsg &msg ) {
  		}
  		case EVENT_CHANGESKIN: {
  			int index = gameLocal.ClientRemapDecl( DECL_SKIN, msg.ReadInt() );
@@ -17508,7 +17592,7 @@ index e5997ad..3da83a6 100644
  			UpdateVisuals();
  			if ( worldModel.GetEntity() ) {
  				worldModel.GetEntity()->SetSkin( renderEntity.customSkin );
-@@ -5079,7 +5115,7 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
+@@ -5079,7 +5155,7 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
  	}
  
  	const bool cubeInHand = owner->SoulCubeOffhandPresented() && !owner->soulCubeProjectile.GetEntity();
@@ -17517,7 +17601,7 @@ index e5997ad..3da83a6 100644
  		spread = weaponDef->dict.GetFloat( "shieldSpread" );
  	}
  
-@@ -5306,6 +5342,7 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
+@@ -5306,6 +5382,7 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
  			if ( shotDef.GetBool( "net_instanthit" ) ) {
  				// don't synchronize this on top of the already predicted effect
  				ent->fl.networkSync = false;
@@ -17525,7 +17609,7 @@ index e5997ad..3da83a6 100644
  			}
  
  			proj = static_cast<idProjectile *>(ent);
-@@ -5759,7 +5796,14 @@ void idWeapon::Event_Melee( void ) {
+@@ -5759,7 +5836,14 @@ void idWeapon::Event_Melee( void ) {
  				corpseGore::ToothImpact(ent,tr.c.point,playerViewAxis[0],false);
  			const bool berserkFists = owner->PowerUpActive( BERSERK ) && !idStr::Icmp( meleeDefName, "damage_fists" ) &&
  				!idStr::Icmp( weaponDef->dict.GetString( "weapon_scriptobject" ), "weapon_fists" );
@@ -17541,7 +17625,7 @@ index e5997ad..3da83a6 100644
  			     corpseGore::Hit( ent, tr.c.point, muzzleAxis[0], meleeDefName, damageScale, tr.c.id ) ) {
  				hit = true;
  			} else if ( ent->fl.takedamage ) {
-@@ -5986,3 +6030,81 @@ idWeapon::ClientPredictionThink
+@@ -5986,3 +6070,81 @@ idWeapon::ClientPredictionThink
  void idWeapon::ClientPredictionThink( void ) {
  	UpdateAnimation();
  }
@@ -17625,10 +17709,33 @@ index e5997ad..3da83a6 100644
 +} 
 \ No newline at end of file
 diff --git a/Doom3Reprisal/source/neo/game/Weapon.h b/Doom3Reprisal/source/neo/game/Weapon.h
-index de1abca..c81d74b 100644
+index de1abca..bba0564 100644
 --- a/Doom3Reprisal/source/neo/game/Weapon.h
 +++ b/Doom3Reprisal/source/neo/game/Weapon.h
-@@ -414,6 +414,9 @@ private:
+@@ -166,6 +166,7 @@ public:
+ 	void                    FinishPhaseFrame();
+ 	void                    UpdateDoomstickHook( bool available );
+ 	void                    PresentWeaponAttachment( const renderView_t &view );
++	bool InterpolateCoopViewModel( renderEntity_t &pose, const renderView_t &view, float fraction, int poseTime );
+ 	idVec3					DualDrawOffset( float blend ) const;
+ 	idMat3					DualDrawTilt( float blend ) const;
+ 	void					ApplyWeaponModuleModel();
+@@ -290,6 +291,14 @@ private:
+ 	idMat3					playerViewAxis;
+ 
+ 	// the view weapon render entity parms
++	struct viewModelSample_t {
++		int tick = -1;
++		const idRenderModel *model = NULL;
++		idVec3 origin = vec3_zero;
++		idQuat rotation = idQuat( 0, 0, 0, 1 );
++	} previousViewModel, currentViewModel;
++	idJointMat *presentationJoints = NULL;
++	int presentationJointCount = 0;
+ 	idVec3					viewWeaponOrigin;
+ 	idMat3					viewWeaponAxis;
+ 
+@@ -414,6 +423,9 @@ private:
  	void					UpdateNozzleFx( void );
  	void					UpdateFlashPosition( void );
  
@@ -17747,7 +17854,7 @@ index 279781c..3d4708e 100644
  	// Disposable indices. Entity spawn arguments already persist the death
  	// time, so neither the save layout nor the user's preference is serialized.
 diff --git a/Doom3Reprisal/source/neo/game/ai/AI.cpp b/Doom3Reprisal/source/neo/game/ai/AI.cpp
-index e514a3f..033825e 100644
+index e514a3f..69731f8 100644
 --- a/Doom3Reprisal/source/neo/game/ai/AI.cpp
 +++ b/Doom3Reprisal/source/neo/game/ai/AI.cpp
 @@ -30,6 +30,8 @@ If you have questions concerning this license or the applicable additional terms
@@ -17915,6 +18022,20 @@ index e514a3f..033825e 100644
  		}
  
  		current_yaw += deltaViewAngles.yaw;
+@@ -2335,11 +2397,11 @@ void idAI::Think( void ) {
+ 		else RunPhysics();
+ 	}
+ 
+-	if ( af_push_moveables && !af.IsActive() ) {
++	if ( !AI_DEAD && af_push_moveables && !af.IsActive() ) {
+ 		PushWithAF();
+ 	}
+ 
+-	if ( fl.hidden && allowHiddenMovement ) {
++	if ( !AI_DEAD && fl.hidden && allowHiddenMovement ) {
+ 		// UpdateAnimation won't call frame commands when hidden, so call them here when we allow hidden movement
+ 		animator.ServiceAnims( gameLocal.previousTime, gameLocal.time );
+ 	}
 @@ -3734,6 +3796,10 @@ void idAI::ApplyImpulse( idEntity *ent, int id, const idVec3 &point, const idVec
  	// instead of a spawnArg flag.. Sabaoth is the only slide monster ( and should be the only one for D3 )
  	// and we don't want him taking physics impulses as it can knock him off the path
@@ -18063,6 +18184,20 @@ index e514a3f..033825e 100644
 +
  	return ( AI_PAIN != 0 );
  }
+ 
+@@ -4743,10 +4829,10 @@ void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const id
+ 		if ( pooled ) *pooled = 0;
+ 	}
+ 
+-	// stop all voice sounds
+-	StopSound( SND_CHANNEL_VOICE, false );
++	// Breathing and armor loops can use body, voice or the default channel.
++	StopSound( SND_CHANNEL_ANY, false );
+ 	if ( head.GetEntity() ) {
+-		head.GetEntity()->StopSound( SND_CHANNEL_VOICE, false );
++		head.GetEntity()->StopSound( SND_CHANNEL_ANY, false );
+ 		head.GetEntity()->GetAnimator()->ClearAllAnims( gameLocal.time, 100 );
+ 	}
  
 @@ -4773,7 +4859,8 @@ void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const id
  
@@ -18538,7 +18673,7 @@ index e514a3f..033825e 100644
  
  	// set the next chat time
  	chat_time = gameLocal.time + chat_min + gameLocal.random.RandomFloat() * ( chat_max - chat_min );
-@@ -8395,87 +8689,1242 @@ bool idAI::UpdateAnimationControllers( void ) {
+@@ -8395,87 +8689,1256 @@ bool idAI::UpdateAnimationControllers( void ) {
  	return true;
  }
  
@@ -18629,8 +18764,11 @@ index e514a3f..033825e 100644
 -	savefile->ReadBool( disabled );
 -}
 +	// NPC movement and root motion were already integrated on the server.
-+	if(coopNpcPose && health>0 && !GetBindMaster()){
++	if(coopNpcPose && health>0){
++		// The snapshot already contains server root motion and facing.
++		// Do not run client navigation, turning or animation movement again.
 +		viewAxis=idAngles(0,current_yaw,0).ToMat3();
++		if ( GetBindMaster() ) RunPhysics();
 +		UpdateVisuals();
 +		UpdateAnimation();
 +		idAFAttachment *face=head.GetEntity();
@@ -18838,10 +18976,11 @@ index e514a3f..033825e 100644
 +			msg.WriteInt(blend->GetStartTime());
 +			msg.WriteShort(blend->GetCycleCount());
 +			msg.WriteFloat(blend->GetPlaybackRate());
++			msg.WriteInt(blend->GetPlaybackOffset());
 +		}
 +	}
 +}
-+static void ReadNpcPose(const idBitMsgDelta &msg,idAnimator &model,idAnimator *face){
++static void ReadNpcPose(const idBitMsgDelta &msg,idAnimator &model,idAnimator *face,bool scriptedActor){
 +	bool bodyMotion=false,allMotion=false;
 +	for(int i=0;i<5;i++){
 +		const int channel=i==4?ANIMCHANNEL_ALL:npcChannels[i];
@@ -18853,6 +18992,7 @@ index e514a3f..033825e 100644
 +		}
 +		const int start=msg.ReadInt(),cycles=msg.ReadShort();
 +		const float rate=msg.ReadFloat();
++		const int playbackOffset=msg.ReadInt();
 +		if(!anim || !anim->GetAnim(index))continue;
 +		if(i<3)bodyMotion=true;
 +		if(i==0)allMotion=true;
@@ -18864,8 +19004,8 @@ index e514a3f..033825e 100644
 +			blend->SetCycleCount(cycles);
 +			blend->SetStartTime(start);
 +		}
-+		if(blend->GetPlaybackRate()!=rate)blend->SetPlaybackRate(gameLocal.time,rate);
-+		anim->SetAllowFrameCommands(channel,false);
++		blend->SetPlaybackTiming( rate, playbackOffset );
++		if ( scriptedActor ) anim->SetAllowFrameCommands(channel,false);
 +	}
 +	if(!bodyMotion){
 +		int idle=model.GetAnim("idle");
@@ -18986,8 +19126,7 @@ index e514a3f..033825e 100644
 +		msg.WriteInt( blink_time );
 +		msg.WriteInt( focusTime );
 +	}
-+	const bool npcPose=health>0 && (!idStr::Icmp(spawnArgs.GetString("scriptobject"),"character") ||
-+		!idStr::Icmpn(GetEntityDefName(),"char_",5));
++	const bool npcPose = health > 0;
 +	msg.WriteBits(npcPose,1);
 +	if(npcPose)WriteNpcPose(msg,const_cast<idAnimator&>(animator),head.GetEntity()?head.GetEntity()->GetAnimator():NULL);
 +	// The root was sent above. Bound the extra payload to 120 bytes per corpse.
@@ -19050,7 +19189,7 @@ index e514a3f..033825e 100644
 +	health = msg.ReadShort();
 +	// A first snapshot can already contain a dead actor. Place its hull before
 +	// constructing the AF, otherwise the ragdoll starts at the spawn default.
-+	if(getOriginInfo && health<=0 && oldHealth>0)
++	if(getOriginInfo && health<=0 && !AI_DEAD)
 +		physicsObj.SetOrigin(tmpOrigin + idVec3(0,0,CM_CLIP_EPSILON));
 +	const int sever=msg.ReadInt();
 +	const idVec3 cutDir=sever?msg.ReadDir(16):vec3_origin;
@@ -19099,6 +19238,7 @@ index e514a3f..033825e 100644
 +	move.moveDir = msg.ReadDir( 9 );
 +	move.anim = msg.ReadShort();
 +	current_yaw = msg.ReadFloat();
++	viewAxis = idAngles( 0, current_yaw, 0 ).ToMat3();
 +	ideal_yaw = msg.ReadFloat();
 +
 +	newNetAction = static_cast<netActionType_t>(msg.ReadByte());
@@ -19157,7 +19297,9 @@ index e514a3f..033825e 100644
 +	const bool npcPose=msg.ReadBits(1)!=0;
 +	coopNpcPose=npcPose;
 +	if(npcPose){
-+		ReadNpcPose(msg,animator,head.GetEntity()?head.GetEntity()->GetAnimator():NULL);
++		const bool scriptedActor = !idStr::Icmp( spawnArgs.GetString( "scriptobject" ), "character" ) ||
++			!idStr::Icmpn( GetEntityDefName(), "char_", 5 );
++		ReadNpcPose(msg,animator,head.GetEntity()?head.GetEntity()->GetAnimator():NULL,scriptedActor);
 +		if(!GetBindMaster()){
 +			physicsObj.LinkSnapshotOrigin();
 +			if(getenv("COOP_CHECK") && !(gameLocal.framenum%60))
@@ -19201,9 +19343,13 @@ index e514a3f..033825e 100644
 +
 +	}
 +
-+	if (!snapshotInCinematic || !num_cinematics) {
++	if ( health <= 0 && !AI_DEAD ) {
++		CSKilled();
++	}
 +
-+		if (oldHealth <= 0 && health > 0) { //Resurrected
++	if (!snapshotInCinematic || !num_cinematics || health <= 0) {
++
++		if (AI_DEAD && health > 0) { //Resurrected
 +			if (g_clientsideDamage.GetBool()) {
 +				idBitMsg	msg;
 +				byte		msgBuf[MAX_EVENT_PARAM_SIZE];
@@ -19222,9 +19368,6 @@ index e514a3f..033825e 100644
 +			else {
 +				CSResurrected();
 +			}
-+		}
-+		else if (oldHealth > 0 && health <= 0) {
-+			CSKilled();
 +		}
 +		else if (health < oldHealth && health > 0) {
 +			//pain
@@ -19252,7 +19395,7 @@ index e514a3f..033825e 100644
 +			// Client poses follow the server and must never be latched at rest.
 +			UpdateVisuals();
 +		}
-+		if (oldHealth <= 0) {
++		if (health <= 0) {
 +			UpdateVisuals(); 
 +			return; //Don't play animations in dead bodies in case the server didn't receive the death info yet!
 +		}
@@ -19272,7 +19415,7 @@ index e514a3f..033825e 100644
 +		if (getOriginInfo && health>0 && !npcPose) { // dead actors were positioned before CSKilled
 +			physicsObj.SetOrigin( tmpOrigin + idVec3( 0, 0, CM_CLIP_EPSILON ) );
 +		}
-+		ClientProcessNetAction(newNetAction);
++		if ( !npcPose ) ClientProcessNetAction(newNetAction);
 +		UpdateVisuals();
 +	}
 +}
@@ -19687,10 +19830,10 @@ index e514a3f..033825e 100644
 +	idAngles ang;
 +	const char *modelDeath;
 +
-+	// stop all voice sounds
-+	StopSound( SND_CHANNEL_VOICE, false );
++	// Breathing and armor loops can use body, voice or the default channel.
++	StopSound( SND_CHANNEL_ANY, false );
 +	if ( head.GetEntity() ) {
-+		head.GetEntity()->StopSound( SND_CHANNEL_VOICE, false );
++		head.GetEntity()->StopSound( SND_CHANNEL_ANY, false );
 +		head.GetEntity()->GetAnimator()->ClearAllAnims( gameLocal.time, 100 );
 +	}
 +
@@ -19732,7 +19875,13 @@ index e514a3f..033825e 100644
 +	restartParticles = false;
 +		
 +	SetWaitState( "" );
-+	animator.ClearAllJoints(); //should this happen?
++	animator.ClearAllJoints();
++	animator.ClearAllAnims( gameLocal.time, 0 );
++	EndAttack();
++	ClearEnemy();
++	if ( getenv( "COOP_CHECK" ) ) {
++		gameLocal.Printf( "COOP death %s af=%d anim=%d\n", name.c_str(), af.IsActive(), animator.CurrentAnim( ANIMCHANNEL_ALL )->AnimNum() );
++	}
 +}
 +
 +/*
@@ -19853,7 +20002,7 @@ index e514a3f..033825e 100644
  	min_height = org.z - height * 0.5f;
  	max_height = min_height + height;
  
-@@ -8610,3 +10059,12 @@ void idCombatNode::Event_MarkUsed( void ) {
+@@ -8610,3 +10073,12 @@ void idCombatNode::Event_MarkUsed( void ) {
  		disabled = true;
  	}
  }
@@ -20407,7 +20556,7 @@ index a9f6252..cd7e50f 100644
  }
 +
 diff --git a/Doom3Reprisal/source/neo/game/anim/Anim.h b/Doom3Reprisal/source/neo/game/anim/Anim.h
-index 34ff1ba..8b6240c 100644
+index 34ff1ba..ffdb2e2 100644
 --- a/Doom3Reprisal/source/neo/game/anim/Anim.h
 +++ b/Doom3Reprisal/source/neo/game/anim/Anim.h
 @@ -263,7 +263,7 @@ public:
@@ -20419,7 +20568,16 @@ index 34ff1ba..8b6240c 100644
  
  	void					GetOrigin( idVec3 &offset, int currentTime, int cyclecount ) const;
  	void					GetOriginRotation( idQuat &rotation, int time, int cyclecount ) const;
-@@ -448,6 +448,8 @@ public:
+@@ -436,6 +436,8 @@ public:
+ 	void						SetCycleCount( int count );
+ 	void						SetPlaybackRate( int currentTime, float newRate );
+ 	float						GetPlaybackRate( void ) const;
++	int GetPlaybackOffset() const { return timeOffset; }
++	void SetPlaybackTiming( float newRate, int offset );
+ 	void						SetStartTime( int startTime );
+ 	int							GetStartTime( void ) const;
+ 	int							GetEndTime( void ) const;
+@@ -448,6 +450,8 @@ public:
  	void						AllowFrameCommands( bool allow );
  	const idAnim				*Anim( void ) const;
  	int							AnimNum( void ) const;
@@ -20428,7 +20586,15 @@ index 34ff1ba..8b6240c 100644
  };
  
  /*
-@@ -570,6 +572,10 @@ public:
+@@ -526,6 +530,7 @@ public:
+ 	void						ForceUpdate( void );
+ 	void						ClearForceUpdate( void );
+ 	bool						CreateFrame( int animtime, bool force );
++	bool SamplePresentationJoints( int time, idJointMat *output );
+ 	bool						FrameHasChanged( int animtime ) const;
+ 	void						GetDelta( int fromtime, int totime, idVec3 &delta ) const;
+ 	bool						GetDeltaRotation( int fromtime, int totime, idMat3 &delta ) const;
+@@ -570,6 +575,10 @@ public:
  	int							AnimLength( int animnum ) const;
  	const idVec3				&TotalMovementDelta( int animnum ) const;
  
@@ -20440,7 +20606,7 @@ index 34ff1ba..8b6240c 100644
  	void						FreeData( void );
  	void						PushAnims( int channel, int currentTime, int blendTime );
 diff --git a/Doom3Reprisal/source/neo/game/anim/Anim_Blend.cpp b/Doom3Reprisal/source/neo/game/anim/Anim_Blend.cpp
-index f4b02ab..66efc77 100644
+index f4b02ab..5e0175c 100644
 --- a/Doom3Reprisal/source/neo/game/anim/Anim_Blend.cpp
 +++ b/Doom3Reprisal/source/neo/game/anim/Anim_Blend.cpp
 @@ -366,6 +366,7 @@ const char *idAnim::AddFrameCommand( const idDeclModelDef *modelDef, int framenu
@@ -20562,7 +20728,22 @@ index f4b02ab..66efc77 100644
  	if ( _anim->GetAnimFlags().random_cycle_start ) {
  		// start the animation at a random time so that characters don't walk in sync
  		starttime = currentTime - gameLocal.random.RandomFloat() * _anim->Length();
-@@ -1737,7 +1778,7 @@ int idAnimBlend::GetFrameNumber( int currentTime ) const {
+@@ -1575,6 +1616,14 @@ void idAnimBlend::SetPlaybackRate( int currentTime, float newRate ) {
+ idAnimBlend::GetPlaybackRate
+ =====================
+ */
++void idAnimBlend::SetPlaybackTiming( float newRate, int offset ) {
++	if ( rate != newRate || timeOffset != offset ) {
++		rate = newRate;
++		timeOffset = offset;
++		SetCycleCount( cycle );
++	}
++}
++
+ float idAnimBlend::GetPlaybackRate( void ) const {
+ 	return rate;
+ }
+@@ -1737,7 +1786,7 @@ int idAnimBlend::GetFrameNumber( int currentTime ) const {
  
  	md5anim = anim->MD5Anim( 0 );
  	animTime = AnimTime( currentTime );
@@ -20571,7 +20752,7 @@ index f4b02ab..66efc77 100644
  
  	return frameinfo.frame1 + 1;
  }
-@@ -1776,8 +1817,8 @@ void idAnimBlend::CallFrameCommands( idEntity *ent, int fromtime, int totime ) c
+@@ -1776,8 +1825,8 @@ void idAnimBlend::CallFrameCommands( idEntity *ent, int fromtime, int totime ) c
  	}
  
  	md5anim = anim->MD5Anim( 0 );
@@ -20582,7 +20763,7 @@ index f4b02ab..66efc77 100644
  
  	if ( fromFrameTime <= 0 ) {
  		// make sure first frame is called
-@@ -1838,7 +1879,7 @@ bool idAnimBlend::BlendAnim( int currentTime, int channel, int numJoints, idJoin
+@@ -1838,7 +1887,7 @@ bool idAnimBlend::BlendAnim( int currentTime, int channel, int numJoints, idJoin
  		if ( frame ) {
  			md5anim->GetSingleFrame( frame - 1, jointFrame, modelDef->GetChannelJoints( channel ), modelDef->NumJointsOnChannel( channel ) );
  		} else {
@@ -20591,7 +20772,7 @@ index f4b02ab..66efc77 100644
  			md5anim->GetInterpolatedFrame( frametime, jointFrame, modelDef->GetChannelJoints( channel ), modelDef->NumJointsOnChannel( channel ) );
  		}
  	} else {
-@@ -1849,7 +1890,7 @@ bool idAnimBlend::BlendAnim( int currentTime, int channel, int numJoints, idJoin
+@@ -1849,7 +1898,7 @@ bool idAnimBlend::BlendAnim( int currentTime, int channel, int numJoints, idJoin
  		mixFrame = ( idJointQuat * )_alloca16( numJoints * sizeof( *jointFrame ) );
  
  		if ( !frame ) {
@@ -20600,7 +20781,7 @@ index f4b02ab..66efc77 100644
  		}
  
  		ptr = jointFrame;
-@@ -3607,6 +3648,21 @@ void idAnimator::SetFrame( int channelNum, int animNum, int frame, int currentTi
+@@ -3607,6 +3656,21 @@ void idAnimator::SetFrame( int channelNum, int animNum, int frame, int currentTi
  	}
  }
  
@@ -20622,7 +20803,7 @@ index f4b02ab..66efc77 100644
  /*
  =====================
  idAnimator::CycleAnim
-@@ -3679,6 +3735,34 @@ void idAnimator::SyncAnimChannels( int channelNum, int fromChannelNum, int curre
+@@ -3679,6 +3743,34 @@ void idAnimator::SyncAnimChannels( int channelNum, int fromChannelNum, int curre
  	}
  }
  
@@ -20657,7 +20838,7 @@ index f4b02ab..66efc77 100644
  /*
  =====================
  idAnimator::SetJointPos
-@@ -4200,6 +4284,7 @@ void idAnimator::ServiceAnims( int fromtime, int totime ) {
+@@ -4200,6 +4292,7 @@ void idAnimator::ServiceAnims( int fromtime, int totime ) {
  	}
  
  	if ( modelDef->ModelHandle() ) {
@@ -20665,7 +20846,26 @@ index f4b02ab..66efc77 100644
  		blend = channels[ 0 ];
  		for( i = 0; i < ANIM_NumAnimChannels; i++ ) {
  			for( j = 0; j < ANIM_MaxAnimsPerChannel; j++, blend++ ) {
-@@ -6626,7 +6711,7 @@ void idGameEdit::ANIM_CreateAnimFrame( const idRenderModel *model, const idMD5An
+@@ -5773,6 +5866,18 @@ static void ShapeWounds( idEntity &actor, const idDeclModelDef &rig, int now, id
+ 	}
+ }
+ 
++bool idAnimator::SamplePresentationJoints( int time, idJointMat *output ) {
++	idJointMat *simulationJoints = joints;
++	const int simulationTime = lastTransformTime;
++	const bool wasStopped = stoppedAnimatingUpdate;
++	joints = output;
++	const bool sampled = CreateFrame( time, true );
++	joints = simulationJoints;
++	lastTransformTime = simulationTime;
++	stoppedAnimatingUpdate = wasStopped;
++	return sampled;
++}
++
+ bool idAnimator::CreateFrame( int currentTime, bool force ) {
+ 	int					i, j;
+ 	int					numJoints;
+@@ -6626,7 +6731,7 @@ void idGameEdit::ANIM_CreateAnimFrame( const idRenderModel *model, const idMD5An
  	}
  
  	// create the frame

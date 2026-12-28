@@ -33,7 +33,7 @@ class Reprisal : Form {
    AutoScaleMode=AutoScaleMode.Dpi;FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
    StartPosition=FormStartPosition.CenterScreen;ClientSize=new Size(500,415);
    Add(new Label{Text="REPRISAL  /  COOP",Font=new Font("Segoe UI",19,FontStyle.Bold),ForeColor=amber},30,18,350,43);
-   LabelAt("0.4.0-dev",403,30,75);
+   LabelAt("0.4.1-dev",403,30,75);
    LabelAt("IPv4 hostitele    ·    vlastní pro založení, vzdálená pro připojení",32,76,455);
    ip=ListAt(32,101,436);ip.DropDownStyle=ComboBoxStyle.DropDown;
    foreach(var a in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==System.Net.NetworkInformation.OperationalStatus.Up).OrderByDescending(n=>n.GetIPProperties().GatewayAddresses.Any(g=>g.Address.AddressFamily==AddressFamily.InterNetwork)).SelectMany(n=>n.GetIPProperties().UnicastAddresses).Select(u=>u.Address).Where(Private))ip.Items.Add(a.ToString());

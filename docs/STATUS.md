@@ -171,3 +171,8 @@ Klient interpoluje kameru a pózy první osoby podle fáze predikce. Prezentačn
 Běžné zásoby mají serverový záznam o sebrání pro každého hráče. Příběhové předměty, karty a skriptované předání úvodní pistole používají společná pravidla. Výbavu po smrti server umísťuje podle dosavadních pravidel. Pro hráče vyhledá schůdné místo u bodu smrti a při neúspěchu použije původní checkpoint nebo start.
 
 Test mars_city2, dva klienti (VSync 0 a 1) a dedikovaný server. Oba klienti v ustálených vzorcích dosáhli přibližně 75 FPS (13,3 ms). Testovací server přidělil 25 HP zvlášť oběma hráčům ze stejné lékárničky a zamítl opakované sebrání prvním hráčem. Po vynucení smrti server provedl respawn za 12,4 jednotky od bodu smrti se 100 HP. Záznam je v logs/run-20261228-144011. Test proběhl řízeným vyvoláním herních metod. Vizuální ověření rukou a zbraní v boji, použití karet a sběr všech druhů vybavení během kampaně jsou otevřené. Kód testovacího scénáře v distribučních binárkách není.
+
+## 0.4.1-dev (1.1053)
+První osoba interpoluje pozici a rotaci zbraně vůči kameře mezi simulačními ticky a vzorkuje skelet přebíjení do oddělené paměti pro vykreslení. Server řídí orientaci a pohyb AI. Klienti přebírají aktivní animační kanály, začátek a fázi animace bez opakované simulace pohybu. Po smrti klient ukončí živou animaci, útok a zvukové smyčky. Ragdoll zůstává aktivní.
+
+Krátký test na mars_city2, logs/run-20261228-163406. Klienti dosáhli 60 FPS (16,7 ms) a 75 FPS (13,3 ms). Oba po testovacím zabití impa zaznamenali aktivní ragdoll a prázdný hlavní animační kanál. Vizuální třes při přebíjení, poslech smyček, přesnost útoků v kampani a 120 FPS samostatně neověřeny.
