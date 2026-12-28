@@ -1,6 +1,6 @@
 # Doom 3 Reprisal COOP 0.3-dev
 
-Aktuální výsledky jsou na konci v oddílu 0.3.5-dev. Verze je experimentální.
+Aktuální výsledky jsou na konci v oddílu 0.3.6-dev. Verze je experimentální.
 
 ## Archiv 0.1-dev
 
@@ -154,3 +154,9 @@ Krátké testy Focus03.ps1 v sestavení COOP_TEST, dva klienti a dedikovaný ser
 ## 0.3.5-dev
 Windows x64, protokol 1.1049. Testy 022903 a 023109 na mars_city1 se dvěma klienty. HD vrstva 006 > 005 > 004 před Reprisalem, pouze obrázky bez kolizí s jeho cestami. 6786 unikátních názvů, HDREAD JPG i TGA z hd004, AF 16, down 0/0/0. Oba hráči bez pistole. Předání v mc_underground a dual nezkoušeno.
 První běh odhalil propad těla na klientech. Po opravě shodná poloha impa, část těla přes 10 s, probuzení přímým impulzem. Během úvodu se po impulzu poloha nezměnila. Detailní synchronizace do 16 těles AF. Limity 32/96, vyřazování při překročení ani jednotlivé zbraně neotestovány.
+
+## 0.3.6-dev
+14dce22, Windows x64, protokol 1.1050, UDP 27676. HD vrstva ponechána. COOP_TEST na mars_city2, server a dva klienti, bez průchodu kampaní. Běh 093128 s HD vyčerpal čas načítáním. Další krátké testy bez HD. Neplatné umístění NPC v 093400 a 093534 opraveno v testu.
+- 093227 a 093706. Server bez automatického uspávání těl a částí, klient přebírá transformace. Tělo impa i paže rest=0, poslední poloha těla na obou klientech shodná. Limity 32/96 trvají. Samostatná hlava ani dlouhodobý výkon neověřeny.
+- Proti 888c73a zachovány příznaky poškození a přidána ochrana postav character proti hráčům s výjimkou explicitního povolení skriptem. Test char_betruger 1 → 1 HP. V 093706 NPC vzniklo před příchodem druhého klienta za zády hráče. Oba klienti přehráli vynucené animace 9/11/15 (idle, chůze, gesto). Vizuální shoda všech NPC a filmových scén neověřena.
+- Pistole imp 130 → 74 → −94 HP, maska 0 i po zásahu mrtvoly. Přímý test silnějšího zásahu oddělil paži. Krvácení, sekera a pila vizuálně neověřeny.

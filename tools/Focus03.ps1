@@ -1,4 +1,4 @@
-param([string]$VerifyGame,[ValidateSet(0,2,4,8,16)][int]$Limb=0,[string]$Map='game/mars_city2',[ValidateRange(15,45)][int]$Seconds=25,[int]$BasePort=31666,[switch]$FriendlyFire,[ValidateRange(1,200)][int]$MinHP=100)
+param([switch]$LateJoin,[string]$VerifyGame,[ValidateSet(0,2,4,8,16)][int]$Limb=0,[string]$Map='game/mars_city2',[ValidateRange(15,45)][int]$Seconds=25,[int]$BasePort=31666,[switch]$FriendlyFire,[ValidateRange(1,200)][int]$MinHP=100)
 $ErrorActionPreference='Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
 $bin=Resolve-Path build/route03/Release
@@ -21,7 +21,7 @@ try{
   foreach($k in $params.Keys){foreach($a in '+set',$k,([string]$params[$k])){$info.ArgumentList.Add($a)}}
   if($role -eq 'server'){$info.ArgumentList.Add('+spawnServer')}else{$info.ArgumentList.Add('+connect');$info.ArgumentList.Add("127.0.0.1:$BasePort")}
   $children+=[Diagnostics.Process]::Start($info)
-  Start-Sleep 3
+  if($LateJoin -and $role -eq 'one'){Start-Sleep 10}else{Start-Sleep 3}
  }
  Start-Sleep $Seconds
  foreach($p in $children){if($p.HasExited){throw "Early exit $($p.ExitCode)"}}
