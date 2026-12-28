@@ -2798,7 +2798,8 @@ void idGameLocal::ServerWriteSnapshotCoop(int clientNum, int sequence, idBitMsg&
 			continue;
 		}
 
-		if ( !ent->PhysicsTeamInPVS( pvsHandle ) ) {
+		// An elevator can be called from a different portal area than the cabin.
+		if ( !ent->IsType(idElevator::Type) && !ent->PhysicsTeamInPVS( pvsHandle ) ) {
 			if (!ent->forceSnapshotUpdateOrigin && ent->PhysicsTeamInPVS_snapshot( pvsHandle, clientNum )) {
 				//ent->ClearPVSAreas_snapshot(clientNum);
 				//ent->lastSnapshotOrigin[clientNum] = ent->GetRenderEntity()->origin;

@@ -3423,16 +3423,30 @@ void SeverHeads( idAFEntity_Base *body, const idVec3 &direction, const char *dam
 	if ( profile->FindKey( "root32" ) ) Wound( body, *profile, SECOND_HEAD, 0.0f, direction, damageName, true, true );
 }
 
+static bool CoopFatalLimb( idEntity *target, bool aimedShot ) {
+	return aimedShot && gameLocal.isServer && gameLocal.gameType == GAME_COOP && g_bloodEffects.GetBool() &&
+		target && target->IsType(idAI::Type) && target->health <= 0 && !target->IsHidden() && !target->spawnArgs.GetBool("boss");
+}
+
 static void FatalWound( idAFEntity_Base *body, const idDict &profile, int bit, const idVec3 &dir,
                         int excess, bool throwPiece, bool aimedShot, const char *damageName ) {
 	// A direct killing round can take the limb even if it spent its last point
 	// of damage on health. Head and blast wounds retain their own thresholds.
 	const bool severLimb = aimedShot && bit && bit != HEAD && bit != SECOND_HEAD;
+	if ( gameLocal.isMultiplayer ) {
+		// Primary arm and leg regions only. Do not spawn unsynchronized physics pieces.
+		if ( CoopFatalLimb(body,aimedShot) && (bit==2 || bit==4 || bit==8 || bit==16) &&
+		     profile.FindKey(va("root%d",bit)) ) {
+			body->spawnArgs.SetInt(MASK_KEY,body->spawnArgs.GetInt(MASK_KEY) | bit);
+			ApplyAppearance(body);
+		}
+		return;
+	}
 	Wound( body, profile, bit, excess, dir, damageName, throwPiece, severLimb );
 }
 
 void FatalHit( idAFEntity_Base *body, int location, const idVec3 &dir, int excess, bool throwPiece, bool aimedShot, const char *damageName ) {
-	if ( !Corpse(body) || location < 0 || location >= body->GetAnimator()->NumJoints() ) return;
+	if ( (!CoopFatalLimb(body,aimedShot) && !Corpse(body)) || location < 0 || location >= body->GetAnimator()->NumJoints() ) return;
 	const idDict *profile = Profile( body );
 	if ( profile ) FatalWound( body, *profile, profile->GetInt(body->GetAnimator()->GetJointName(static_cast<jointHandle_t>(location))),
 	                           dir, excess, throwPiece, aimedShot, damageName );
@@ -4650,7 +4664,7 @@ void LethalHeadshot( idAI *body, int part, const trace_t &hit, const idVec3 &dir
 }
 
 void FatalContact( idEntity *target, const idVec3 &point, const idVec3 &dir, int clipId, int excess, bool throwPiece, bool aimedShot, const char *damageName ) {
-	idAFEntity_Base *body = Corpse( target );
+	idAFEntity_Base *body = CoopFatalLimb(target,aimedShot) ? static_cast<idAFEntity_Base*>(target) : Corpse( target );
 	if ( !body ) return;
 	const idDict *profile = Profile( body );
 	if ( profile ) FatalWound( body, *profile, HitPart(body,*profile,target,point,dir,clipId,aimedShot), dir, excess, throwPiece, aimedShot, damageName );

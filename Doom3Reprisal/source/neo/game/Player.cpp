@@ -13223,6 +13223,11 @@ void idPlayer::ProbeGear(int t) {
 	if (spectating || health<=0 || t<2000) return;
 	if(getenv("COOP_FOCUS")){
 		static int phases[2]={};
+		const bool limb=getenv("COOP_LIMB")!=NULL;
+		if(limb && !entityNumber && t>3500){
+			idEntity *lift=gameLocal.FindEntity("func_elevator_1");
+			if(lift)gameLocal.Printf("LIFT t=%d z=%g\n",t,lift->GetPhysics()->GetOrigin().z);
+		}
 		int &phase=phases[entityNumber];
 		if(gameLocal.isServer && !phase && currentWeapon>=0){
 			phase++;
@@ -13231,18 +13236,21 @@ void idPlayer::ProbeGear(int t) {
 			}
 		}
 		if(!entityNumber){
-			if(gameLocal.isServer && phase==1 && t>4200){
+			idEntity *item=gameLocal.FindEntity("item_armor_security_6");
+			if(limb && item && t>5000)gameLocal.Printf("CAB t=%d hidden=%d contents=%d\n",t,item->IsHidden(),item->GetPhysics()->GetContents());
+			bool cabinet=limb && phase>=2 && phase<=4 && t>6000;
+			if(gameLocal.isServer && ((phase==1 && t>4200) || cabinet)){
 				phase++;
-				idEntity *panel=gameLocal.FindEntity("func_static_53017");
+				idEntity *panel=gameLocal.FindEntity(cabinet?"func_static_2027":limb?"func_static_4362":"func_static_53017");
 				if(panel && panel->GetRenderEntity()->gui[0]){
 					focusGUIent=panel; focusUI=panel->GetRenderEntity()->gui[0];
-					sync_guip.guiId=1;sync_guip.x=320;sync_guip.y=240;
+					sync_guip.guiId=1;sync_guip.x=cabinet?(phase==3?425:phase==4?530:320):320;sync_guip.y=cabinet?(phase==5?330:260):240;
 					health=50;
 					focusUI->SetStateInt("player_health",health);
 					focusUI->Activate(true,gameLocal.time);
 					sysEvent_t ev=sys->GenerateMouseMoveEvent(-2000,-2000);
 					focusUI->HandleEvent(&ev,gameLocal.time);
-					ev=sys->GenerateMouseMoveEvent(320,240);focusUI->HandleEvent(&ev,gameLocal.time);
+					ev=sys->GenerateMouseMoveEvent(sync_guip.x,sync_guip.y);focusUI->HandleEvent(&ev,gameLocal.time);
 					int stock=panel->spawnArgs.GetInt("gui_parm1");
 					const int saved=oldButtons,buttons=usercmd.buttons;
 					oldButtons=0;usercmd.buttons=BUTTON_ATTACK;Weapon_GUI();
@@ -13265,7 +13273,27 @@ void idPlayer::ProbeGear(int t) {
 		for(idEntity *e=gameLocal.spawnedEntities.Next();e;e=e->spawnNode.Next()){
 			if(!e->IsType(idAI::Type)||(e->GetPhysics()->GetOrigin()-physicsObj.GetOrigin()).Length()>180)continue;
 			idAI *ai=static_cast<idAI*>(e);
-			if(gameLocal.isServer && phase==2 && t>8500 && ai->health>0){
+			if(gameLocal.isServer && phase==2 && t>(limb?3500:8500) && ai->health>0){
+				if(limb){
+					phase=4;
+					const idDict *profile=gameLocal.FindEntityDefDict(va("remake_gore/%s",ai->GetAnimator()->ModelHandle()->Name()),false);
+					idDict args;args.Set("classname","projectile_bullet_pistol");
+					idEntity *e=NULL;
+					if(profile && gameLocal.SpawnEntityDef(args,&e) && e && e->IsType(idProjectile::Type)){
+						idProjectile *shot=static_cast<idProjectile*>(e);
+						shot->Create(this,GetEyePosition(),viewAngles.ToForward());
+						int part=atoi(getenv("COOP_LIMB"));
+						for(int j=0;j<ai->GetAnimator()->NumJoints();++j){
+							const char *joint=ai->GetAnimator()->GetJointName(static_cast<jointHandle_t>(j));
+							if(profile->GetInt(joint)!=part)continue;
+							gameLocal.Printf("LIMB joint=%s part=%d damage=%s\n",joint,part,shot->spawnArgs.GetString("def_damage"));
+							ai->Damage(shot,this,viewAngles.ToForward(),shot->spawnArgs.GetString("def_damage"),10.f,j);
+							break;
+						}
+						shot->PostEventMS(&EV_Remove,0);
+					}
+					continue;
+				}
 				phase++;ai->TryGloryStagger(ai->health,true);
 				idVec3 toPlayer=physicsObj.GetOrigin()-ai->GetPhysics()->GetOrigin();
 				toPlayer.z=0;
@@ -13278,7 +13306,7 @@ void idPlayer::ProbeGear(int t) {
 				gameLocal.Printf("FOCUS try allow=%d melee=%d weapon=%d/%d target=%d dist=%g perk=%d\n",cvarSystem->GetCVarBool("g_allowFinishers"),CanMelee(),currentWeapon,idealWeapon,ai->GloryTarget(),(ai->GetPhysics()->GetOrigin()-physicsObj.GetOrigin()).Length(),GloryKillsUnlocked());
 				StartGloryStomp();
 			}
-			gameLocal.Printf("FOCUS t=%d p=%d ai=%d h=%d daze=%s stomp=%s mask=%d\n",t,health,ai->entityNumber,ai->health,ai->spawnArgs.GetString("reprisal_daze_kind"),spawnArgs.GetString("reprisal_stomp_target"),ai->spawnArgs.GetInt("remake_sever_mask"));
+			gameLocal.Printf("FOCUS t=%d p=%d ai=%d h=%d daze=%s stomp=%s mask=%d render=%g\n",t,health,ai->entityNumber,ai->health,ai->spawnArgs.GetString("reprisal_daze_kind"),spawnArgs.GetString("reprisal_stomp_target"),ai->spawnArgs.GetInt("remake_sever_mask"),ai->GetRenderEntity()->shaderParms[SHADERPARM_MD5_CORPSE_PARTS]);
 		}
 		return;
 	}

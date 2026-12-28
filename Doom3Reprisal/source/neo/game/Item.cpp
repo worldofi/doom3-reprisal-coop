@@ -877,6 +877,9 @@ bool idItem::ClientReceiveEvent( int event, int time, const idBitMsg &msg ) {
 	switch( event ) {
 		case EVENT_CANPICKUP: {
 			canPickUp = msg.ReadBits( 1 );
+#ifdef COOP_TEST
+		if(getenv("COOP_LIMB")) gameLocal.Printf("UNLOCK %s pickup=%d\n",GetName(),canPickUp);
+#endif
 			return true;
 		}
 
@@ -967,6 +970,9 @@ void idItem::Event_Trigger( idEntity *activator ) {
 
 	if ( !canPickUp && spawnArgs.GetBool( "triggerFirst" ) ) {
 		canPickUp = true;
+#ifdef COOP_TEST
+		if(getenv("COOP_LIMB")) gameLocal.Printf("UNLOCK %s pickup=%d\n",GetName(),canPickUp);
+#endif
 		if ( gameLocal.isServer && gameLocal.mpGame.IsGametypeCoopBased() ) {
 			idBitMsg	msg;
 			byte		msgBuf[MAX_EVENT_PARAM_SIZE];
