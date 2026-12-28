@@ -160,3 +160,8 @@ První běh odhalil propad těla na klientech. Po opravě shodná poloha impa, �
 - 093227 a 093706. Server bez automatického uspávání těl a částí, klient přebírá transformace. Tělo impa i paže rest=0, poslední poloha těla na obou klientech shodná. Limity 32/96 trvají. Samostatná hlava ani dlouhodobý výkon neověřeny.
 - Proti 888c73a zachovány příznaky poškození a přidána ochrana postav character proti hráčům s výjimkou explicitního povolení skriptem. Test char_betruger 1 → 1 HP. V 093706 NPC vzniklo před příchodem druhého klienta za zády hráče. Oba klienti přehráli vynucené animace 9/11/15 (idle, chůze, gesto). Vizuální shoda všech NPC a filmových scén neověřena.
 - Pistole imp 130 → 74 → −94 HP, maska 0 i po zásahu mrtvoly. Přímý test silnějšího zásahu oddělil paži. Krvácení, sekera a pila vizuálně neověřeny.
+
+## 0.3.8-dev (1.1051)
+Server posílá příznaky inv_name a pdaSecurity při změně. Klient obnoví i otevřený panel. Autorizační pravidla beze změny. NPC používají pozici ze snapshotu přímo pro kolizní model bez druhé simulace chůze. Omezeny duplicitní výpočty ragdollů.
+Check038, mars_city1, 2 klienti 1080p D3HDP, 36 s. Oba přijali prázdnou sadu oprávnění, 56 shodných kombinací NPC, pozic a animací. Neověřen skutečný průchod kartou, chůze po trase, vizuální T-pose a ragdolly v boji.
+Závěr měření 59–61 FPS (16,4–16,9 ms), Windows 74 Hz, VSync 0. Session.cpp vypíná nezávislé vykreslování v síťové hře. Změna odložena.

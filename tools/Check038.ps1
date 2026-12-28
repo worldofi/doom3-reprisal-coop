@@ -1,0 +1,32 @@
+param([string]$Map='game/mars_city1',[ValidateRange(15,45)][int]$Seconds=36,[int]$BasePort=31666,[switch]$FriendlyFire,[ValidateRange(1,200)][int]$MinHP=100)
+$ErrorActionPreference='Stop'
+Set-Location (Split-Path $PSScriptRoot -Parent)
+$bin=Resolve-Path build/release03/Release
+foreach($dll in 'SDL2.dll','OpenAL32.dll','libcurl-4.dll'){Copy-Item "runtime/coop/bin/$dll" $bin -Force}
+$run=New-Item -ItemType Directory "logs/run-$(Get-Date -Format yyyyMMdd-HHmmss)"
+$run.FullName
+$children=@()
+try{
+ foreach($role in 'server','one','two'){
+  $homeDir=New-Item -ItemType Directory (Join-Path $run $role)
+  $exe=if($role -eq 'server'){'dhewm3ded.exe'}else{'dhewm3.exe'}
+  $info=[Diagnostics.ProcessStartInfo]::new((Join-Path $bin $exe))
+  $info.UseShellExecute=$false; $info.Environment["COOP_CHECK"]="1"
+  $info.WorkingDirectory=$bin.Path
+  $info.Environment['REPRISAL_COOP_HOME']=$homeDir.FullName
+  $params=@{si_coopFriendlyFire=[int]$FriendlyFire.IsPresent;si_coopRespawnHealth=$MinHP;fs_basepath=(Resolve-Path dist/reprisal-coop-0.3.8-dev-win64/.local/game).Path;fs_savepath=$homeDir.FullName;fs_configpath=$homeDir.FullName;fs_game='Doom3Reprisal';net_ip='127.0.0.1';net_port=($BasePort+$children.Count);net_LANServer=1;net_clientDownload=0;net_serverDownload=0;g_clientsideDamage=0;net_clientSideMovement=0;logFile=2;g_spawnInCheckpoints=1;si_pure=0;si_maxPlayers=2;si_gameType='Coop';g_skill=1;si_map=$Map;r_fullscreen=0;r_mode=15;com_showFPS=2;r_swapInterval=0;net_serverSnapshotDelay=16;net_clientMaxRate=512000;net_serverMaxClientRate=512000;image_downSize=0;image_downSizeBump=0;image_downSizeSpecular=0;image_anisotropy=16;s_noSound=1;ui_name=$role}
+  foreach($k in $params.Keys){foreach($a in '+set',$k,([string]$params[$k])){$info.ArgumentList.Add($a)}}
+  if($role -eq 'server'){$info.ArgumentList.Add('+spawnServer')}else{$info.ArgumentList.Add('+connect');$info.ArgumentList.Add("127.0.0.1:$BasePort")}
+  $children+=[Diagnostics.Process]::Start($info)
+  Start-Sleep 3
+ }
+ Start-Sleep $Seconds
+ foreach($p in $children){if($p.HasExited){throw "Early exit $($p.ExitCode)"}}
+}finally{
+ foreach($p in $children){if(!$p.HasExited){$p.Kill();$null=$p.WaitForExit(5000)}}
+}
+
+
+
+
+
