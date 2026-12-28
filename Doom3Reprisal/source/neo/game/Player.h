@@ -417,6 +417,9 @@ public:
 	void					SelectInitialSpawnPoint( idVec3 &origin, idAngles &angles );
 	void					SpawnFromSpawnSpot( void );
 	bool FindCoopSpawn(idVec3 &origin);
+#ifdef COOP_TEST
+ void ProbeGear(int t);
+#endif
 	void					SpawnToPoint( const idVec3	&spawn_origin, const idAngles &spawn_angles );
 	void					SetClipModel( void );	// spectator mode uses a different bbox size
 

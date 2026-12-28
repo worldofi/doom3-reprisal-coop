@@ -372,6 +372,10 @@ void CoopSample() {
 	}
 	idPlayer *p=gameLocal.GetClientByNum(0);
 	if (!p) return;
+	if(getenv("COOP_GEAR")){
+		for(int j=0;j<2;j++) if(gameLocal.GetClientByNum(j)) gameLocal.GetClientByNum(j)->ProbeGear(t);
+		return;
+	}
 	if (getenv("COOP_ROUTE")) {
 		if((t/256)%4==0) {
 			const char *names[]={"func_door_1","func_door_9","marscity_sec_checkin_1","scan_anchor","biostart_relay","stepontrigger","trigger_once_15","player_pda"};

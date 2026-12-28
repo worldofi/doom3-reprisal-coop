@@ -373,7 +373,7 @@ static void FreeHeldModelHandle( int& handle )
 
 void idPlayer::InitMeleeMedia()
 {
-	if( !gameLocal.isMultiplayer )
+	if( !gameLocal.isMultiplayer || gameLocal.gameType==GAME_COOP )
 	{
 		// Load first-person foley during map or save loading, before the first contact.
 		static const char *const sounds[] = {
@@ -13218,6 +13218,35 @@ bool idPlayer::GetPhysicsToSoundTransform( idVec3 &origin, idMat3 &axis ) {
 idPlayer::WriteToSnapshot
 ================
 */
+#ifdef COOP_TEST
+void idPlayer::ProbeGear(int t) {
+	if (spectating || health<=0 || t<2000) return;
+	static int step[2]={};
+	int &s=step[entityNumber];
+	if(gameLocal.isServer && s==0 && currentWeapon>=0){
+		s++;
+		if(entityNumber==0){
+			ownsSecurityShield=true;
+			shieldStowed=false;
+			InstallMedUpgrade(MED_COMBAT,0);
+			InstallMedUpgrade(MED_SERUM,0);
+			spawnArgs.SetBool(PISTOL_MODULE_OWNED,true);
+		}else{
+			dualOwned|=1<<currentWeapon;
+			ToggleDualWield();
+		}
+	}
+	if(gameLocal.isClient && entityNumber==gameLocal.localClientNum && s==0 && t>3000){
+		s++;
+		GivePDA("personal",NULL);
+		PerformImpulse(IMPULSE_19);
+	}
+	if(gameLocal.isClient && s==1 && t>6000){s++;PerformImpulse(IMPULSE_19);}
+	if (dualWeapon.GetEntity() && weapon.GetEntity()) gameLocal.Printf("PAIR_AMMO t=%d right=%d left=%d\n",t,weapon.GetEntity()->AmmoInClip(),dualWeapon.GetEntity()->AmmoInClip());
+	gameLocal.Printf("GEAR t=%d p=%d w=%d dual=%d left=%d shield=%d guard=%d parry=%d glory=%d module=%d med=%d pda=%d ui=%d\n",
+		t,entityNumber,currentWeapon,dualSlot,dualWeapon.GetEntity()!=NULL,int(ownsSecurityShield),int(shieldGuard),parryUntil,int(GloryKillsUnlocked()),int(HasWeaponModule(PISTOL_MODULE_OWNED)),MedLevel(*this),inventory.pdas.Num(),int(objectiveSystemOpen));
+}
+#endif
 void idPlayer::WriteToSnapshot( idBitMsgDelta &msg ) const {
 	physicsObj.WriteToSnapshot( msg );
 	WriteBindToSnapshot( msg );
