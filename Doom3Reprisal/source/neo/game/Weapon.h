@@ -166,6 +166,7 @@ public:
 	void                    FinishPhaseFrame();
 	void                    UpdateDoomstickHook( bool available );
 	void                    PresentWeaponAttachment( const renderView_t &view );
+	bool InterpolateCoopViewModel( renderEntity_t &pose, const renderView_t &view, float fraction, int poseTime );
 	idVec3					DualDrawOffset( float blend ) const;
 	idMat3					DualDrawTilt( float blend ) const;
 	void					ApplyWeaponModuleModel();
@@ -290,6 +291,14 @@ private:
 	idMat3					playerViewAxis;
 
 	// the view weapon render entity parms
+	struct viewModelSample_t {
+		int tick = -1;
+		const idRenderModel *model = NULL;
+		idVec3 origin = vec3_zero;
+		idQuat rotation = idQuat( 0, 0, 0, 1 );
+	} previousViewModel, currentViewModel;
+	idJointMat *presentationJoints = NULL;
+	int presentationJointCount = 0;
 	idVec3					viewWeaponOrigin;
 	idMat3					viewWeaponAxis;
 

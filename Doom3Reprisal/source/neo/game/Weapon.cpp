@@ -747,6 +747,10 @@ idWeapon::Clear
 ================
 */
 void idWeapon::Clear( void ) {
+	Mem_Free16( presentationJoints );
+	presentationJoints = NULL;
+	presentationJointCount = 0;
+	previousViewModel.tick = currentViewModel.tick = -1;
 	borePuff=-1;
 	traceLayers=handLayers=wearLayers=0;
 	spawnArgs.Delete("reprisal_pin_cycle");
@@ -3535,6 +3539,31 @@ void idWeapon::HotBarrel(bool visible) {
 	if ( g_debugDamage.GetBool() ) gameLocal.Printf("Barrel effects %d %d at %s\n",int(smoke),int(shimmer),tip.ToString(1));
 }
 
+bool idWeapon::InterpolateCoopViewModel( renderEntity_t &pose, const renderView_t &view, float fraction, int poseTime ) {
+	if ( gameLocal.gameType != GAME_COOP || fraction >= 1.0f || currentViewModel.tick != gameLocal.framenum ||
+		currentViewModel.model != pose.hModel || previousViewModel.model != pose.hModel ||
+		previousViewModel.tick != currentViewModel.tick - 1 ) {
+		return false;
+	}
+	idVec3 relative;
+	relative.Lerp( previousViewModel.origin, currentViewModel.origin, fraction );
+	idQuat rotation;
+	rotation.Slerp( previousViewModel.rotation, currentViewModel.rotation, fraction );
+	pose.origin = view.vieworg + relative * view.viewaxis;
+	pose.axis = rotation.ToMat3() * view.viewaxis;
+	if ( pose.numJoints > 0 ) {
+		if ( presentationJointCount != pose.numJoints ) {
+			Mem_Free16( presentationJoints );
+			presentationJoints = static_cast<idJointMat *>( Mem_Alloc16( pose.numJoints * sizeof( idJointMat ) ) );
+			presentationJointCount = pose.numJoints;
+		}
+		if ( animator.SamplePresentationJoints( poseTime, presentationJoints ) ) {
+			pose.joints = presentationJoints;
+		}
+	}
+	return true;
+}
+
 void idWeapon::PresentWeapon( bool showViewModel ) {
 	playerViewOrigin = owner->firstPersonViewOrigin;
 	playerViewAxis = owner->firstPersonViewAxis;
@@ -3612,6 +3641,17 @@ void idWeapon::PresentWeapon( bool showViewModel ) {
 		PoseSupportArm( withdrawal );
 	}
 	UpdateAnimation();
+
+	if ( gameLocal.gameType == GAME_COOP && owner->entityNumber == gameLocal.localClientNum && showViewModel ) {
+		if ( currentViewModel.tick != gameLocal.framenum ) {
+			previousViewModel = currentViewModel;
+		}
+		const idMat3 localAxis = owner->firstPersonViewAxis.Transpose();
+		currentViewModel.tick = gameLocal.framenum;
+		currentViewModel.model = renderEntity.hModel;
+		currentViewModel.origin = ( renderEntity.origin - owner->firstPersonViewOrigin ) * localAxis;
+		currentViewModel.rotation = ( renderEntity.axis * localAxis ).ToQuat();
+	}
 
 	// only show the surface in player view
 	if ( weaponDef && !idStr::Icmp(weaponDef->GetName(),"weapon_reaper") ) {

@@ -1616,6 +1616,14 @@ void idAnimBlend::SetPlaybackRate( int currentTime, float newRate ) {
 idAnimBlend::GetPlaybackRate
 =====================
 */
+void idAnimBlend::SetPlaybackTiming( float newRate, int offset ) {
+	if ( rate != newRate || timeOffset != offset ) {
+		rate = newRate;
+		timeOffset = offset;
+		SetCycleCount( cycle );
+	}
+}
+
 float idAnimBlend::GetPlaybackRate( void ) const {
 	return rate;
 }
@@ -5856,6 +5864,18 @@ static void ShapeWounds( idEntity &actor, const idDeclModelDef &rig, int now, id
 			            idVec3(.9f-1.1f*tap,-side*tap,.6f-wipe),burn);
 		}
 	}
+}
+
+bool idAnimator::SamplePresentationJoints( int time, idJointMat *output ) {
+	idJointMat *simulationJoints = joints;
+	const int simulationTime = lastTransformTime;
+	const bool wasStopped = stoppedAnimatingUpdate;
+	joints = output;
+	const bool sampled = CreateFrame( time, true );
+	joints = simulationJoints;
+	lastTransformTime = simulationTime;
+	stoppedAnimatingUpdate = wasStopped;
+	return sampled;
 }
 
 bool idAnimator::CreateFrame( int currentTime, bool force ) {

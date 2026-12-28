@@ -2397,11 +2397,11 @@ void idAI::Think( void ) {
 		else RunPhysics();
 	}
 
-	if ( af_push_moveables && !af.IsActive() ) {
+	if ( !AI_DEAD && af_push_moveables && !af.IsActive() ) {
 		PushWithAF();
 	}
 
-	if ( fl.hidden && allowHiddenMovement ) {
+	if ( !AI_DEAD && fl.hidden && allowHiddenMovement ) {
 		// UpdateAnimation won't call frame commands when hidden, so call them here when we allow hidden movement
 		animator.ServiceAnims( gameLocal.previousTime, gameLocal.time );
 	}
@@ -4829,10 +4829,10 @@ void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const id
 		if ( pooled ) *pooled = 0;
 	}
 
-	// stop all voice sounds
-	StopSound( SND_CHANNEL_VOICE, false );
+	// Breathing and armor loops can use body, voice or the default channel.
+	StopSound( SND_CHANNEL_ANY, false );
 	if ( head.GetEntity() ) {
-		head.GetEntity()->StopSound( SND_CHANNEL_VOICE, false );
+		head.GetEntity()->StopSound( SND_CHANNEL_ANY, false );
 		head.GetEntity()->GetAnimator()->ClearAllAnims( gameLocal.time, 100 );
 	}
 
@@ -8719,8 +8719,11 @@ void idAI::ClientPredictionThink( void ) {
 	}
 
 	// NPC movement and root motion were already integrated on the server.
-	if(coopNpcPose && health>0 && !GetBindMaster()){
+	if(coopNpcPose && health>0){
+		// The snapshot already contains server root motion and facing.
+		// Do not run client navigation, turning or animation movement again.
 		viewAxis=idAngles(0,current_yaw,0).ToMat3();
+		if ( GetBindMaster() ) RunPhysics();
 		UpdateVisuals();
 		UpdateAnimation();
 		idAFAttachment *face=head.GetEntity();
@@ -8913,10 +8916,11 @@ static void WriteNpcPose(idBitMsgDelta &msg,idAnimator &model,idAnimator *face){
 			msg.WriteInt(blend->GetStartTime());
 			msg.WriteShort(blend->GetCycleCount());
 			msg.WriteFloat(blend->GetPlaybackRate());
+			msg.WriteInt(blend->GetPlaybackOffset());
 		}
 	}
 }
-static void ReadNpcPose(const idBitMsgDelta &msg,idAnimator &model,idAnimator *face){
+static void ReadNpcPose(const idBitMsgDelta &msg,idAnimator &model,idAnimator *face,bool scriptedActor){
 	bool bodyMotion=false,allMotion=false;
 	for(int i=0;i<5;i++){
 		const int channel=i==4?ANIMCHANNEL_ALL:npcChannels[i];
@@ -8928,6 +8932,7 @@ static void ReadNpcPose(const idBitMsgDelta &msg,idAnimator &model,idAnimator *f
 		}
 		const int start=msg.ReadInt(),cycles=msg.ReadShort();
 		const float rate=msg.ReadFloat();
+		const int playbackOffset=msg.ReadInt();
 		if(!anim || !anim->GetAnim(index))continue;
 		if(i<3)bodyMotion=true;
 		if(i==0)allMotion=true;
@@ -8939,8 +8944,8 @@ static void ReadNpcPose(const idBitMsgDelta &msg,idAnimator &model,idAnimator *f
 			blend->SetCycleCount(cycles);
 			blend->SetStartTime(start);
 		}
-		if(blend->GetPlaybackRate()!=rate)blend->SetPlaybackRate(gameLocal.time,rate);
-		anim->SetAllowFrameCommands(channel,false);
+		blend->SetPlaybackTiming( rate, playbackOffset );
+		if ( scriptedActor ) anim->SetAllowFrameCommands(channel,false);
 	}
 	if(!bodyMotion){
 		int idle=model.GetAnim("idle");
@@ -9061,8 +9066,7 @@ void idAI::WriteToSnapshot( idBitMsgDelta &msg ) const {
 		msg.WriteInt( blink_time );
 		msg.WriteInt( focusTime );
 	}
-	const bool npcPose=health>0 && (!idStr::Icmp(spawnArgs.GetString("scriptobject"),"character") ||
-		!idStr::Icmpn(GetEntityDefName(),"char_",5));
+	const bool npcPose = health > 0;
 	msg.WriteBits(npcPose,1);
 	if(npcPose)WriteNpcPose(msg,const_cast<idAnimator&>(animator),head.GetEntity()?head.GetEntity()->GetAnimator():NULL);
 	// The root was sent above. Bound the extra payload to 120 bytes per corpse.
@@ -9125,7 +9129,7 @@ void idAI::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	health = msg.ReadShort();
 	// A first snapshot can already contain a dead actor. Place its hull before
 	// constructing the AF, otherwise the ragdoll starts at the spawn default.
-	if(getOriginInfo && health<=0 && oldHealth>0)
+	if(getOriginInfo && health<=0 && !AI_DEAD)
 		physicsObj.SetOrigin(tmpOrigin + idVec3(0,0,CM_CLIP_EPSILON));
 	const int sever=msg.ReadInt();
 	const idVec3 cutDir=sever?msg.ReadDir(16):vec3_origin;
@@ -9174,6 +9178,7 @@ void idAI::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	move.moveDir = msg.ReadDir( 9 );
 	move.anim = msg.ReadShort();
 	current_yaw = msg.ReadFloat();
+	viewAxis = idAngles( 0, current_yaw, 0 ).ToMat3();
 	ideal_yaw = msg.ReadFloat();
 
 	newNetAction = static_cast<netActionType_t>(msg.ReadByte());
@@ -9232,7 +9237,9 @@ void idAI::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	const bool npcPose=msg.ReadBits(1)!=0;
 	coopNpcPose=npcPose;
 	if(npcPose){
-		ReadNpcPose(msg,animator,head.GetEntity()?head.GetEntity()->GetAnimator():NULL);
+		const bool scriptedActor = !idStr::Icmp( spawnArgs.GetString( "scriptobject" ), "character" ) ||
+			!idStr::Icmpn( GetEntityDefName(), "char_", 5 );
+		ReadNpcPose(msg,animator,head.GetEntity()?head.GetEntity()->GetAnimator():NULL,scriptedActor);
 		if(!GetBindMaster()){
 			physicsObj.LinkSnapshotOrigin();
 			if(getenv("COOP_CHECK") && !(gameLocal.framenum%60))
@@ -9276,9 +9283,13 @@ void idAI::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 
 	}
 
-	if (!snapshotInCinematic || !num_cinematics) {
+	if ( health <= 0 && !AI_DEAD ) {
+		CSKilled();
+	}
 
-		if (oldHealth <= 0 && health > 0) { //Resurrected
+	if (!snapshotInCinematic || !num_cinematics || health <= 0) {
+
+		if (AI_DEAD && health > 0) { //Resurrected
 			if (g_clientsideDamage.GetBool()) {
 				idBitMsg	msg;
 				byte		msgBuf[MAX_EVENT_PARAM_SIZE];
@@ -9297,9 +9308,6 @@ void idAI::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 			else {
 				CSResurrected();
 			}
-		}
-		else if (oldHealth > 0 && health <= 0) {
-			CSKilled();
 		}
 		else if (health < oldHealth && health > 0) {
 			//pain
@@ -9327,7 +9335,7 @@ void idAI::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 			// Client poses follow the server and must never be latched at rest.
 			UpdateVisuals();
 		}
-		if (oldHealth <= 0) {
+		if (health <= 0) {
 			UpdateVisuals(); 
 			return; //Don't play animations in dead bodies in case the server didn't receive the death info yet!
 		}
@@ -9347,7 +9355,7 @@ void idAI::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 		if (getOriginInfo && health>0 && !npcPose) { // dead actors were positioned before CSKilled
 			physicsObj.SetOrigin( tmpOrigin + idVec3( 0, 0, CM_CLIP_EPSILON ) );
 		}
-		ClientProcessNetAction(newNetAction);
+		if ( !npcPose ) ClientProcessNetAction(newNetAction);
 		UpdateVisuals();
 	}
 }
@@ -9762,10 +9770,10 @@ void idAI::CSKilled( void ) {
 	idAngles ang;
 	const char *modelDeath;
 
-	// stop all voice sounds
-	StopSound( SND_CHANNEL_VOICE, false );
+	// Breathing and armor loops can use body, voice or the default channel.
+	StopSound( SND_CHANNEL_ANY, false );
 	if ( head.GetEntity() ) {
-		head.GetEntity()->StopSound( SND_CHANNEL_VOICE, false );
+		head.GetEntity()->StopSound( SND_CHANNEL_ANY, false );
 		head.GetEntity()->GetAnimator()->ClearAllAnims( gameLocal.time, 100 );
 	}
 
@@ -9807,7 +9815,13 @@ void idAI::CSKilled( void ) {
 	restartParticles = false;
 		
 	SetWaitState( "" );
-	animator.ClearAllJoints(); //should this happen?
+	animator.ClearAllJoints();
+	animator.ClearAllAnims( gameLocal.time, 0 );
+	EndAttack();
+	ClearEnemy();
+	if ( getenv( "COOP_CHECK" ) ) {
+		gameLocal.Printf( "COOP death %s af=%d anim=%d\n", name.c_str(), af.IsActive(), animator.CurrentAnim( ANIMCHANNEL_ALL )->AnimNum() );
+	}
 }
 
 /*

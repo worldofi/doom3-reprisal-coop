@@ -436,6 +436,8 @@ public:
 	void						SetCycleCount( int count );
 	void						SetPlaybackRate( int currentTime, float newRate );
 	float						GetPlaybackRate( void ) const;
+	int GetPlaybackOffset() const { return timeOffset; }
+	void SetPlaybackTiming( float newRate, int offset );
 	void						SetStartTime( int startTime );
 	int							GetStartTime( void ) const;
 	int							GetEndTime( void ) const;
@@ -528,6 +530,7 @@ public:
 	void						ForceUpdate( void );
 	void						ClearForceUpdate( void );
 	bool						CreateFrame( int animtime, bool force );
+	bool SamplePresentationJoints( int time, idJointMat *output );
 	bool						FrameHasChanged( int animtime ) const;
 	void						GetDelta( int fromtime, int totime, idVec3 &delta ) const;
 	bool						GetDeltaRotation( int fromtime, int totime, idMat3 &delta ) const;

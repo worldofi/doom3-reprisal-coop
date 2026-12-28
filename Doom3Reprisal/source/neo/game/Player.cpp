@@ -17684,7 +17684,7 @@ void idPlayer::PresentMelee( const renderView_t& view )
 		const idMat3 offset = renderView->viewaxis.Transpose() * view.viewaxis;
 		leftPose.origin = view.vieworg + ( leftPose.origin - renderView->vieworg ) * offset;
 		leftPose.axis *= offset;
-		if ( renderDraw != simDraw ) {
+		if ( !leftGun->InterpolateCoopViewModel( leftPose, view, fraction, poseTime ) && renderDraw != simDraw ) {
 			leftPose.origin += ( leftGun->DualDrawOffset( renderDraw ) - leftGun->DualDrawOffset( simDraw ) ) * view.viewaxis;
 			leftPose.axis = leftGun->DualDrawTilt( renderDraw ) * leftGun->DualDrawTilt( simDraw ).Transpose() * leftPose.axis;
 		}
@@ -17694,9 +17694,11 @@ void idPlayer::PresentMelee( const renderView_t& view )
 		posedGun = *gun->GetRenderEntity();
 		const idMat3 offset = renderView->viewaxis.Transpose() * view.viewaxis;
 		posedGun.origin = view.vieworg + ( posedGun.origin - renderView->vieworg ) * offset;
-		if ( renderDraw != simDraw ) posedGun.origin += ( gun->DualDrawOffset( renderDraw ) - gun->DualDrawOffset( simDraw ) ) * view.viewaxis;
-		posedGun.origin += rightOffset * view.viewaxis;
 		posedGun.axis *= offset;
+		if ( !gun->InterpolateCoopViewModel( posedGun, view, fraction, poseTime ) && renderDraw != simDraw ) {
+			posedGun.origin += ( gun->DualDrawOffset( renderDraw ) - gun->DualDrawOffset( simDraw ) ) * view.viewaxis;
+		}
+		posedGun.origin += rightOffset * view.viewaxis;
 		if ( guardYaw != 0.0f ) {
 			posedGun.axis *= view.viewaxis.Transpose() * idAngles( 0, guardYaw, 0 ).ToMat3() * view.viewaxis;
 		}

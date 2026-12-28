@@ -106,7 +106,7 @@ DOOM III gold:	33
 dhewm WIP		42
 Doom 3 Reprisal	43 (larger magazine snapshots)
 */
-#define ASYNC_PROTOCOL_MINOR	(1052) // Private Reprisal COOP snapshot format; reject incompatible clients.
+#define ASYNC_PROTOCOL_MINOR	(1053) // Private Reprisal COOP snapshot format; reject incompatible clients.
 #define ASYNC_PROTOCOL_VERSION	(( ASYNC_PROTOCOL_MAJOR << 16 ) + ASYNC_PROTOCOL_MINOR)
 
 #define MAX_ASYNC_CLIENTS		(32)
