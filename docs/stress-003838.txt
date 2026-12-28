@@ -1,0 +1,8 @@
+{ duration: 1185.8725671, intervals: 79, min: 100 }
+FAIL runtime
+server 0 4607 gap 256 positions 2251 respawn 100,100,100,100,100,100,100
+server 1 4606 gap 256 positions 2128 respawn 100,100,100,100,100,100
+one 0 4592 gap 352 positions 2400 respawn 100,100,100,100,100,100,100
+one 1 4591 gap 352 positions 2324 respawn 100,100,100,100,100,100
+two 0 4588 gap 448 positions 2404 respawn 100,100,100,100,100,100,100
+two 1 4587 gap 448 positions 2330 respawn 100,100,100,100,100,100

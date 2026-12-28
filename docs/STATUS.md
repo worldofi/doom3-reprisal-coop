@@ -1,6 +1,6 @@
-# Doom 3 Reprisal COOP 0.2-dev
+# Doom 3 Reprisal COOP 0.3-dev
 
-Aktuální výsledky vývoje 0.2-dev jsou ve druhé části tohoto dokumentu. Verze je experimentální. Protokol 1.1044 vyžaduje stejnou verzi obou klientů i serveru.
+Aktuální výsledky jsou na konci v oddílu 0.3-dev / výsledný build 85636f1. Verze je experimentální.
 
 ## Archiv 0.1-dev
 
@@ -92,3 +92,29 @@ Test trval 132 s po spuštění klientů. Všechny procesy zůstaly živé do ř
 Build pro hraní nemá COOP_TEST. Hraní bylo testováno v instrumentované kompilaci stejné revize na Windows 10 přes loopback. Distribuční ZIP prošel kontrolou obsahu (30 položek), samotný nový ZIP nebyl znovu instalován na druhém PC. SHA256 C001DAF2382429349091AC26B4DB17A3E18F87C03FEF51891BE8C67EAD4E5A01.
 
 Otevřené problémy zahrnují příčinu dřívějšího pádu po přetečení fronty, interakce se skutečnými výtahy, PDA a terminály, zbývající skripty, bossy, dual wielding, štít, Glory Kills, gore, upgrady, ukládání a další mapy. Chybí úplná ruční revize konfliktů. Zkouška replikace neprokazuje plynulost vykreslení, shodu pixelů ani stabilitu při ztrátě paketů. Pouze pro důvěryhodnou privátní síť.
+
+## 0.3-dev / diagnostika a první dvě zkoušky
+
+Oba repozitáře mají tag backup-0.2-dev. Ověřen SHA256 původního ZIPu C001DAF2382429349091AC26B4DB17A3E18F87C03FEF51891BE8C67EAD4E5A01. Nová větev development/0.3-dev používá protokol 1.1045. Záloha se nepřepisuje.
+
+Před pádem 002025 server třikrát odmítl odeslat 16470, 16962 a 17909 bajtů při limitu 16384. Zprávy čekající na potvrzení se dříve připojovaly všechny najednou, takže odmítnutí brzdilo i další doručování. Oprava omezuje dávku na celé záznamy, zachovává pořadí a čekání na ACK. Od 8 KiB čekajících dat odesílá server přednostně frontu bez nového snapshotu. Konečný limit fronty je 64 KiB, limit zprávy zůstal 16 KiB. Přetrvávající přetížení vyvolá odložené odpojení při kontrole klientů. Dříve se hráč mohl odstranit přímo uvnitř herní funkce při odesílání události.
+
+Původní Windows dump 40648 obsahuje čtení 0xffffffffffffffff na RVA 0x359104 v dhewm3ded.exe. Chybí PDB. Přibližná rekonstrukce starého sestavení s mapou linkeru naznačuje idEntity::GetRenderView, ale okolní strojový kód nemá totožné rozložení. Nejde o potvrzený zásobník ani důkaz přesné příčiny 0xC0000005. Nová sestavení používají /Zi /DEBUG:FULL a lokální zachycení minidumpu při neošetřené výjimce. PDB a dumpy jsou mimo distribuční ZIP.
+
+Testy běží odděleně na loopbacku. 003838 má odložené odpojení, friendly fire vypnuté a 100 HP. 004129 má navíc dávkování fronty, friendly fire zapnuté a 125 HP. Test fronty ve všech třech procesech druhého běhu zkontroloval 120 záznamů, rozdělení a přetočení kruhového bufferu. Jde o syntetickou zátěž na mars_city2, bez automatického konce mapy.
+## 0.3-dev / výsledný build 85636f1
+
+Aktuální protokol je 1.1047. Oba hráči musí použít stejný balíček. Host.cmd nabízí volbu mapy, friendly fire (výchozí OFF) a minima po smrti (100 HP, povolené 1 až 200). Join.cmd očekává privátní IPv4 hostitele. Na tomto PC jsou data v rozbalené kopii připravená. ZIP má 30 položek bez lokálních dat, SHA256 4E4F6E6F69A80E9F076C80BFDB5039A327F90F5F4350BC6C6FFB75E063A3FCF5. Symboly odpovídající kompilaci a mapy linkeru jsou v build/release03/Release. Zdrojový kód je v source.zip a změny v patches/reprisal-coop-03.patch.
+
+### Měření a opravy
+
+- Dřívější pracovní sestavení 003838 a 004129 dosáhla 1185,9 a 1170,9 sekundy měření. V obou případech nejméně jeden proces skončil předčasně s kódem 0. Řídicí skript proto ukončil zbývající procesy. Příčina předčasného ukončení není doložena. Nepřetržitých 30 minut nebylo ověřeno. V žádném logu těchto běhů není přetečení, příliš velká zpráva ani ERROR. Bez reprodukce nelze uzavřít původní 0xC0000005. Výsledky v docs/stress-*.txt.
+- Server obnovoval 100 a 125 HP. Ve druhém běhu mohli klienti krátce zobrazit 100 místo 125 kvůli Init při obnově ze snapshotu. Po měření opraveno uložením a vrácením serverového zdraví kolem Init. Bez opakovaného zátěžového testu. Příznak friendly fire blokuje přímé poškození od jiného hráče, neověřeny všechny nepřímé zdroje.
+- V 004746 po skutečné úvodní scéně zůstal druhý hráč mimo hangár. První došel vstupy hráče ke skeneru, neprošel druhými dveřmi. Upraven výhradně závěrečný přesun úvodní scény Mars City. V 005239 oba přistáli na podlaze v hangáru na X 1229,33 a 1311. Žádné vynucení konce mapy. Další automatický postup byl zastaven na přání uživatele.
+- Krátká kontrola 005828 release kompilace bez COOP_TEST zaznamenala oba hráče připojené na mars_city2, procesy vydržely do konce 30s kontroly. Bez ověření fyzické LAN, průchodu, boje nebo výkonu. Dlouhé testy se týkají starších sestavení.
+- Ručně posouzeny skupiny všech 87 hunků Player.cpp v Player-review-03.md. Není dokončen řádkový audit všech změn.
+
+### Experimentální implementace pro osobní test
+
+Serverové zvednutí štítu a duplikátů zbraní, stav druhé ruky a časování tažení, vstupní příznaky, štít a okno parry, HUD dvojice, nákup vylepšení u zdravotní stanice, počítání zabití, 21 příznaků modulů a část přenosu do další mapy. Výběr cíle Glory Kill na serveru zohledňuje živé hráče, odmítá obsazený hlavní cíl a replikuje časování, styl, omráčení a některé masky zranění. GUI předává stisk a uvolnění pozorovateli, lokální PDA používá impulse 19. Tyto cesty prošly kompilací. Není potvrzen úplný průběh animací, udělení všech upgradů, sekundární cíle, fyzické oddělování končetin, vizuální efekty, pozdní připojení ani všechny podmínky původně určené pro singleplayer. Výtahy, terminály, PDA a zbytek kampaně čekají na osobní test. Neprováděny změny rendereru ani hudebních dat.
+

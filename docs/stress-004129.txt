@@ -1,0 +1,11 @@
+{ duration: 1170.8994976000001, intervals: 78, min: 125 }
+FAIL runtime
+server 0 4570 gap 256 positions 2016 respawn 125,125,125,125,125,125,125,125,125,125,125,125,125,125,125,125
+server 1 4569 gap 256 positions 1839 respawn 125,125,125,125,125,125,125
+one 0 4555 gap 528 positions 2200 respawn 125,125,125,125,100,125,125,125,125,125,125,125,125,100,100,125
+FAIL one0 minimum HP
+one 1 4554 gap 528 positions 1860 respawn 125,125,100,100,125,125,100
+FAIL one1 minimum HP
+two 0 4558 gap 304 positions 2266 respawn 125,100,125,100,125,125,125,100,125,100,125,125,125,125,125,125
+FAIL two0 minimum HP
+two 1 4557 gap 304 positions 1844 respawn 125,125,125,125,125,125,125
