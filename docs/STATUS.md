@@ -1,6 +1,6 @@
 # Doom 3 Reprisal COOP 0.3-dev
 
-Aktuální výsledky jsou na konci v oddílu 0.3.3-dev. Verze je experimentální.
+Aktuální výsledky jsou na konci v oddílu 0.3.4-dev. Verze je experimentální.
 
 ## Archiv 0.1-dev
 
@@ -141,3 +141,12 @@ Zdroj 2f47682, Release x64, protokol 1.1047. Čtyři testy Focus03.ps1 na mars_c
 - 013738 kód 347 na func_static_2027 odemkl všech pět předmětů na serveru i obou klientech. Testy Weapon_GUI s přednastaveným fokusem. Bez ověření animace a sběru.
 - 013834 (-Limb 8) přímý zásah Lupleg impa 2618 ihned po spawnu zaznamenal jen server. U druhého AI 442 na všech instancích HP 55 → −29, maska i renderer 0 → 8. Později rozdílná záporná HP mrtvoly. Prověřit vznik mrtvoly před prvním snapshotem.
 - Implementovány masky hlavních končetin při smrtelném zásahu střelou. Oddělené fyzické kusy, živá zranění, pravé končetiny, vizuální výsledek a další terminály včetně dveří zůstávají neověřené.
+
+## 0.3.4-dev
+Zdroj a9fddb3, Windows Release x64, privátní protokol 1.1048. Oba počítače potřebují novou verzi. Původní 0.3.3-dev zůstává samostatně.
+Krátké testy Focus03.ps1 v sestavení COOP_TEST, dva klienti a dedikovaný server na jednom PC, game/mars_city2, 16–21 s. Žádné automatické procházení kampaně. Logy logs/run-20261228-*.
+
+- Esc po zavření PDA používá ESC_MAIN. Tab+Esc nebo Ctrl+Esc zachová síťovou nabídku. 014711 seznam OS2Primary v mainmenu.gui obsahuje 1920x1080. 014908 a další běhy posílaly Esc do obou klientů a potvrdily aktivní guis/mainmenu.gui. Soubor obsahuje AdvancedOptionsWin. Ruční kliknutí v pokročilém nastavení a jeho vzhled neověřeny. Spouštěč dál nastavuje rozlišení při startu.
+- První snímek mrtvé AI obsahuje polohu, aplikovanou před CSKilled. 014908 a 015216 shodné HP 130 → −10 a počáteční poloha impa 2618 na obou klientech. Nejde o záruku pro všechny mapy nebo pozdní připojení.
+- 015148 levá paže zaživa, oba klienti damage 56, HP 74, fyzika podle serveru. 014908 pravá paže, 015216 pravá noha. 015322 zásah levé nohy při spawnu, pak čtyři volání FatalContact na konkrétní klouby mrtvoly. Maska a renderer na obou klientech 8 → 10 → 14 → 30 → 31. Shodné vzorky polohy všech pěti oddělených částí. Přenáší se také rotace. Vznik kusů místně před korekcí se může lišit. Životnost 6 sekund. Neověřen vzhled, přirozený výběr kloubu střelbou ani všechny modely. Čítače pro obě ruce a nohy, zaživa nový řez jen na jedné paži impa, nohy až po smrtelném zásahu. Bez synchronizace drobných částic.
+- 015115 po testovacím omráčení a zamíření na impa oba klienti obdrželi cíl 1405300, styl 6, kontakt 0 → 1 a ukončení. HP −1, maska hlavy 1. Neověřeny všechny styly ani vizuální souhra animací. Testovací kód není součástí spustitelného Release.

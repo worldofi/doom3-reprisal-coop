@@ -1,4 +1,4 @@
-﻿# Doom 3 Reprisal COOP 0.3.3-dev — Windows x64
+﻿# Doom 3 Reprisal COOP 0.3.4-dev — Windows x64
 
 Experimentální integrační build Reprisal 2.0 + LibreCoop. Není to dokončený kooperativní Reprisal. Krátká kontrola na jednom PC zaznamenala připojení dvou hráčů. Celou kampaň a speciální schopnosti zatím nelze považovat za funkční.
 
@@ -25,9 +25,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Launch.ps1 -Mode Host -Add
 Výchozí mapa `game/mars_city2` slouží k bojovému testu. Pro úvod kampaně použijte `game/mars_city1`; úvodní scény nejsou plně otestované. Profil hostitele je `.local/profiles/host`, hráčů `.local/profiles/player1` a `player2`. Diagnostika je v `dhewm3log.txt` a `stderr.txt`. Konzolový příkaz `coopStatus` vypíše hráče, jejich souřadnice, zdraví a počty AI. Pro přeskočení na jinou mapu v konzoli serveru nastavte `si_map game/nazev` a spusťte `serverMapRestart`; to je administrativní test, nikoli ověřený přechod kampaní.
 
 
-## Nastavení 0.3.3-dev
+## Nastavení 0.3.4-dev
 
-Oba hráči musí mít verzi 0.3.3-dev s protokolem 1.1047. Rozbalujte vždy do nové složky. Pro začátek kampaně zadejte v nabídce hostitele 1. Enter zvolí bojovou mapu mars_city2. Výchozí přátelská palba je vypnutá a minimum při návratu po smrti je 100 HP. Volby serveru jsou si_coopFriendlyFire (0 nebo 1) a si_coopRespawnHealth (1 až 200). Volba minimálního zdraví nenahrazuje počáteční zdraví při vstupu do mapy. Příkaz checkpoint add ukládá pozici živého hráče na zemi pro aktuální mapu.
+Oba hráči musí mít verzi 0.3.4-dev s protokolem 1.1048. Rozbalujte vždy do nové složky. Pro začátek kampaně zadejte v nabídce hostitele 1. Enter zvolí bojovou mapu mars_city2. Výchozí přátelská palba je vypnutá a minimum při návratu po smrti je 100 HP. Volby serveru jsou si_coopFriendlyFire (0 nebo 1) a si_coopRespawnHealth (1 až 200). Volba minimálního zdraví nenahrazuje počáteční zdraví při vstupu do mapy. Příkaz checkpoint add ukládá pozici živého hráče na zemi pro aktuální mapu.
 
 Pouze pro důvěryhodnou privátní síť LAN/VPN. Nezpřístupňujte UDP 27666 na internetu. Síťový kód Doom 3 má známá rizika. Ponechte si zálohu 0.2-dev. Starší savy a profily nepřenášejte. Při chybě najdete logy a případné minidumpy v .local/profiles/host nebo .local/profiles/player1 či player2. Výpisy paměti mohou obsahovat soukromá data, nezveřejňujte je.
 
@@ -47,3 +47,9 @@ cmake --build build --config Release --target dhewm3 dhewm3ded --parallel 8
 
 Společná nabídka je samostatný spouštěč před startem enginu. Dávkové soubory volí 1080p na celou obrazovku. Krátká zkouška v okně prokázala střelbu z obou pistolí, kryt, časové okno parry, příznak modulu pistole a úroveň vylepšení. Výbava byla přidělena testem. Nejde o ověření všech způsobů získání výbavy v kampani.
 
+
+## Menu ve hře a ověření 0.3.4-dev
+
+Esc otevírá nabídku Reprisalu. Je-li otevřené PDA, první Esc ho zavře. V nastavení obrazu vyberte 1920 × 1080 nebo jiné rozlišení. Při dalším spuštění má přednost volba ve spouštěči. Původní síťové menu je dostupné podržením Tab a stisknutím Esc. Hra na serveru během nastavení pokračuje.
+
+Krátké testy proběhly na jedné stanici se dvěma klienty. Ověřené jsou stavy v síti a seznam rozlišení, ruční kontrola vzhledu animací a nabídek zbývá. Používejte pouze soukromou LAN nebo VPN. Protokol 1.1048 není kompatibilní se staršími buildy.
