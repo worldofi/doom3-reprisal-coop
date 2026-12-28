@@ -11,7 +11,7 @@
 $ErrorActionPreference='Stop'
 if(-not [Environment]::Is64BitOperatingSystem){throw 'Windows x64 is required'}
 if($Menu -and $Mode -eq 'Host'){
- Write-Host "Doom 3 Reprisal COOP 0.3.6-dev | Host | UDP $Port"
+ Write-Host "Doom 3 Reprisal COOP 0.3.7-dev | Host | UDP $Port"
  [Net.Dns]::GetHostAddresses([Net.Dns]::GetHostName()) | Where-Object { $_.AddressFamily -eq 'InterNetwork' -and $_.IPAddressToString -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.)' } | ForEach-Object {Write-Host "LAN/VPN: $($_.IPAddressToString)"}
  if((Read-Host 'Mapa: Enter = mars_city2, 1 = zacatek kampane') -eq '1'){$Map='game/mars_city1'}
  $FriendlyFire=(Read-Host 'Poskozeni spoluhrace? Enter = vypnuto, A = zapnuto') -eq 'A'
@@ -36,7 +36,7 @@ function Start-Engine([string]$Executable,[string]$Role,[string[]]$Extra){
  $oldHome=$env:REPRISAL_COOP_HOME
  $env:REPRISAL_COOP_HOME=$profilePath
  try{
-  $list=@('+set','fs_basepath',$game,'+set','fs_savepath',$profilePath,'+set','fs_configpath',$profilePath,'+set','fs_game','Doom3Reprisal','+set','net_LANServer','1','+set','net_clientDownload','0','+set','net_serverDownload','0','+set','g_clientsideDamage','0','+set','g_spawnInCheckpoints','1','+set','net_clientSideMovement','0','+set','logFile','2','+set','com_allowConsole','1')+$Extra
+  $list=@('+set','fs_basepath',$game,'+set','fs_savepath',$profilePath,'+set','fs_configpath',$profilePath,'+set','fs_game','Doom3Reprisal','+set','net_LANServer','1','+set','net_serverSnapshotDelay','16','+set','net_serverMaxClientRate','512000','+set','net_clientMaxRate','512000','+set','net_clientDownload','0','+set','net_serverDownload','0','+set','g_clientsideDamage','0','+set','g_spawnInCheckpoints','1','+set','net_clientSideMovement','0','+set','logFile','2','+set','com_allowConsole','1')+$Extra
   # Windows paths cannot contain double quotes; all other free input is validated above.
   $line=($list | ForEach-Object {'"'+$_+'"'}) -join ' '
   $exe=Join-Path $PSScriptRoot ('bin\'+$Executable)
