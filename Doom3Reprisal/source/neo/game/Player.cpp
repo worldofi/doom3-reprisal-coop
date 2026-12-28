@@ -13221,6 +13221,67 @@ idPlayer::WriteToSnapshot
 #ifdef COOP_TEST
 void idPlayer::ProbeGear(int t) {
 	if (spectating || health<=0 || t<2000) return;
+	if(getenv("COOP_FOCUS")){
+		static int phases[2]={};
+		int &phase=phases[entityNumber];
+		if(gameLocal.isServer && !phase && currentWeapon>=0){
+			phase++;
+			if(entityNumber==1){
+				ownsSecurityShield=true; shieldStowed=false; InstallMedUpgrade(MED_COMBAT,0);
+			}
+		}
+		if(!entityNumber){
+			if(gameLocal.isServer && phase==1 && t>4200){
+				phase++;
+				idEntity *panel=gameLocal.FindEntity("func_static_53017");
+				if(panel && panel->GetRenderEntity()->gui[0]){
+					focusGUIent=panel; focusUI=panel->GetRenderEntity()->gui[0];
+					sync_guip.guiId=1;sync_guip.x=320;sync_guip.y=240;
+					health=50;
+					focusUI->SetStateInt("player_health",health);
+					focusUI->Activate(true,gameLocal.time);
+					sysEvent_t ev=sys->GenerateMouseMoveEvent(-2000,-2000);
+					focusUI->HandleEvent(&ev,gameLocal.time);
+					ev=sys->GenerateMouseMoveEvent(320,240);focusUI->HandleEvent(&ev,gameLocal.time);
+					int stock=panel->spawnArgs.GetInt("gui_parm1");
+					const int saved=oldButtons,buttons=usercmd.buttons;
+					oldButtons=0;usercmd.buttons=BUTTON_ATTACK;Weapon_GUI();
+					oldButtons=BUTTON_ATTACK;usercmd.buttons=0;Weapon_GUI();
+					oldButtons=saved;usercmd.buttons=buttons;
+					gameLocal.Printf("FOCUS click %s stock=%d->%d hp=50->%d\n",focusUI->Name(),stock,panel->spawnArgs.GetInt("gui_parm1"),health);
+					ClearFocus();
+				}else gameLocal.Printf("FOCUS panel absent\n");
+			}
+			if(t>4500 && t<5500)gameLocal.Printf("FOCUS hp=%d\n",health);
+			return;
+		}
+		if(gameLocal.isServer && phase==1 && t>3500){
+			phase++;
+			idDict args;args.Set("classname","monster_demon_imp");args.Set("name","probe_imp");
+			args.SetVector("origin",physicsObj.GetOrigin()+viewAngles.ToForward()*76+idVec3(0,0,4));
+			args.Set("angle","270");args.SetBool("ambush",true);args.SetBool("neverDormant",true);
+			idEntity *e=NULL;gameLocal.SpawnEntityDef(args,&e);
+		}
+		for(idEntity *e=gameLocal.spawnedEntities.Next();e;e=e->spawnNode.Next()){
+			if(!e->IsType(idAI::Type)||(e->GetPhysics()->GetOrigin()-physicsObj.GetOrigin()).Length()>180)continue;
+			idAI *ai=static_cast<idAI*>(e);
+			if(gameLocal.isServer && phase==2 && t>8500 && ai->health>0){
+				phase++;ai->TryGloryStagger(ai->health,true);
+				idVec3 toPlayer=physicsObj.GetOrigin()-ai->GetPhysics()->GetOrigin();
+				toPlayer.z=0;
+				float dist=toPlayer.Normalize();
+				if(dist>50) SetOrigin(physicsObj.GetOrigin()-toPlayer*(dist-50));
+			}else if(gameLocal.isServer && phase==3 && t>9000){
+				phase++;
+				idVec3 head;
+				if(corpseGore::GloryHeadPoint(*ai,head))SetViewAngles((head-GetEyePosition()).ToAngles());
+				gameLocal.Printf("FOCUS try allow=%d melee=%d weapon=%d/%d target=%d dist=%g perk=%d\n",cvarSystem->GetCVarBool("g_allowFinishers"),CanMelee(),currentWeapon,idealWeapon,ai->GloryTarget(),(ai->GetPhysics()->GetOrigin()-physicsObj.GetOrigin()).Length(),GloryKillsUnlocked());
+				StartGloryStomp();
+			}
+			gameLocal.Printf("FOCUS t=%d p=%d ai=%d h=%d daze=%s stomp=%s mask=%d\n",t,health,ai->entityNumber,ai->health,ai->spawnArgs.GetString("reprisal_daze_kind"),spawnArgs.GetString("reprisal_stomp_target"),ai->spawnArgs.GetInt("remake_sever_mask"));
+		}
+		return;
+	}
 	static int step[2]={};
 	int &s=step[entityNumber];
 	if(gameLocal.isServer && s==0 && currentWeapon>=0){
@@ -14199,6 +14260,18 @@ void idPlayer::UpdateShieldGuard()
 		parryUntil = 0;
 	} else if ( pressed ) {
 		parryUntil = gameLocal.time + SHIELD_PARRY_MS;
+#ifdef COOP_TEST
+		if(gameLocal.isServer && entityNumber==1 && getenv("COOP_FOCUS")){
+			idEntity *imp=gameLocal.FindEntity("probe_imp"),*e=NULL;
+			idDict args;args.Set("classname","projectile_impfireball");
+			if(imp && gameLocal.SpawnEntityDef(args,&e) && e && e->IsType(idProjectile::Type)){
+				idProjectile *shot=static_cast<idProjectile*>(e);
+				idVec3 dir=-viewAngles.ToForward(),start=GetEyePosition()-dir*48-idVec3(0,0,12);
+				shot->Create(imp,start,dir);shot->Launch(start,dir,vec3_origin);
+				gameLocal.Printf("FOCUS fire\n");
+			}
+		}
+#endif
 	}
 	const float dt = Max( 0, gameLocal.time - gameLocal.previousTime );
 	const bool committed = bashing && (gameLocal.time - meleeStartTime) * KickRate( spawnArgs ) <

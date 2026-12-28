@@ -6689,7 +6689,7 @@ bool idAI::SuppressWeaponCue( const char *soundKey ) const {
 
 bool idAI::StartCombatReaction( const char *animName, int duration, int holdFrame, int kneeSide ) {
 	if ( spawnArgs.GetInt( "reprisal_crawl_stage" ) ) return false;
-	if ( gameLocal.isMultiplayer || gameLocal.inCinematic || IsHidden() ||
+	if ( (gameLocal.isMultiplayer && !(gameLocal.isServer && gameLocal.gameType == GAME_COOP)) || gameLocal.inCinematic || IsHidden() ||
 			health <= 0 || !fl.takedamage || num_cinematics ) return false;
 	int anim = animator.GetAnim( animName );
 	if ( !anim && !holdFrame ) anim = animator.GetAnim( "pain" );

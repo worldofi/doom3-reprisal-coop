@@ -758,7 +758,7 @@ void idProjectile::Think( void ) {
 
 bool idProjectile::CanBeParried() const {
 	const idEntity *thrower = owner.GetEntity();
-	return !gameLocal.isMultiplayer && state == LAUNCHED &&
+	return (!gameLocal.isMultiplayer || (gameLocal.isServer && gameLocal.gameType == GAME_COOP)) && state == LAUNCHED &&
 	       !idStr::Icmp( GetEntityDefName(), "projectile_impfireball" ) && thrower && thrower->IsType( idAI::Type ) &&
 	       !idStr::Icmp( thrower->spawnArgs.GetString( "scriptobject" ), "monster_demon_imp" );
 }
@@ -784,6 +784,9 @@ void idProjectile::ReflectProjectile( idPlayer &defender, const idVec3 &impactOr
 	physicsObj.SetGravity( vec3_origin );
 	physicsObj.SetAngularVelocity( vec3_origin );
 	physicsObj.SetLinearVelocity( outgoing * GetVelocity( &spawnArgs ).Length() );
+#ifdef COOP_TEST
+	if(getenv("COOP_FOCUS")) gameLocal.Printf("FOCUS reflected owner=%d speedForward=%g\n",owner.GetEntity()->entityNumber,physicsObj.GetLinearVelocity()*forward);
+#endif
 	UpdateVisuals();
 }
 

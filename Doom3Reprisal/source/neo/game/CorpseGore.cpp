@@ -3340,7 +3340,18 @@ void FinishSecondHead( idAI &actor ) {
 }
 
 void CrushGloryHead( idAI &actor, const idVec3 &point, const idVec3 &direction ) {
-	if ( actor.health > 0 || !g_bloodEffects.GetBool() || !Corpse(&actor) || HeadMissing(&actor) ) return;
+	if ( actor.health > 0 || !g_bloodEffects.GetBool() || HeadMissing(&actor) ) return;
+	// Replicate the cosmetic mask without creating single-player debris on the server.
+	if ( gameLocal.isServer && gameLocal.gameType == GAME_COOP ) {
+		const idDict *profile = Profile( &actor );
+		if ( profile && profile->FindKey("root1") ) {
+			const int heads = HEAD | (profile->FindKey("root32") ? SECOND_HEAD : 0);
+			actor.spawnArgs.SetInt(MASK_KEY, actor.spawnArgs.GetInt(MASK_KEY) | heads);
+			ApplyAppearance(&actor);
+		}
+		return;
+	}
+	if ( !Corpse(&actor) ) return;
 	const idDict *profile = Profile( &actor );
 	if ( !profile ) return;
 	const idVec3 down(0,0,-1);
