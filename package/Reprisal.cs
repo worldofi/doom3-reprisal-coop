@@ -1,0 +1,77 @@
+﻿using System;
+using System.IO;
+using System.Drawing;
+using System.Windows.Forms;
+using System.Net;
+using System.Net.Sockets;
+using System.Diagnostics;
+using System.Linq;
+
+class Reprisal : Form {
+ readonly Color amber=Color.FromArgb(255,154,73);
+ readonly Color steel=Color.FromArgb(42,52,61);
+ ComboBox ip,video,map;
+ CheckBox window,ff;
+ NumericUpDown hp;
+ string root=AppDomain.CurrentDomain.BaseDirectory;
+ T Add<T>(T c,int x,int y,int w,int h) where T:Control {
+   c.SetBounds(x,y,w,h); Controls.Add(c);return c;
+ }
+ void LabelAt(string text,int x,int y,int width){
+   Add(new Label{Text=text,ForeColor=Color.LightSteelBlue},x,y,width,25);
+ }
+ ComboBox ListAt(int x,int y,int w,params string[] items){
+   var c=Add(new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,FlatStyle=FlatStyle.Flat,BackColor=steel,ForeColor=Color.White},x,y,w,32);
+   c.Items.AddRange(items);if(items.Length>0)c.SelectedIndex=0;return c;
+ }
+ Button ActionAt(string title,int x,Color bg){
+   var b=Add(new Button{Text=title,FlatStyle=FlatStyle.Flat,BackColor=bg,ForeColor=bg==amber?Color.Black:Color.White,Cursor=Cursors.Hand},x,318,211,49);
+   b.FlatAppearance.BorderSize=0;return b;
+ }
+ Reprisal(){
+   Text="Doom 3 Reprisal COOP";Font=new Font("Segoe UI",10);BackColor=Color.FromArgb(20,27,34);ForeColor=Color.White;
+   AutoScaleMode=AutoScaleMode.Dpi;FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
+   StartPosition=FormStartPosition.CenterScreen;ClientSize=new Size(500,415);
+   Add(new Label{Text="REPRISAL  /  COOP",Font=new Font("Segoe UI",19,FontStyle.Bold),ForeColor=amber},30,18,350,43);
+   LabelAt("0.3.1-dev",403,30,75);
+   LabelAt("IPv4 hostitele    ·    vlastní pro založení, vzdálená pro připojení",32,76,455);
+   ip=ListAt(32,101,436);ip.DropDownStyle=ComboBoxStyle.DropDown;
+   foreach(var a in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==System.Net.NetworkInformation.OperationalStatus.Up).OrderByDescending(n=>n.GetIPProperties().GatewayAddresses.Any(g=>g.Address.AddressFamily==AddressFamily.InterNetwork)).SelectMany(n=>n.GetIPProperties().UnicastAddresses).Select(u=>u.Address).Where(Private))ip.Items.Add(a.ToString());
+   if(!ip.Items.Contains("127.0.0.1"))ip.Items.Add("127.0.0.1");
+   ip.SelectedIndex=0;
+   LabelAt("Rozlišení",32,143,200);LabelAt("Počáteční mapa hostitele",257,143,220);
+   video=ListAt(32,168,211,"1920 × 1080","1600 × 900","1280 × 720","3840 × 2160");
+   map=ListAt(257,168,211,"Mars City 2","Začátek kampaně","Podzemí Mars City");
+   window=Add(new CheckBox{Text="V okně"},32,208,210,29);
+   ff=Add(new CheckBox{Text="Přátelská palba"},257,208,215,29);
+   LabelAt("Minimum HP po smrti",257,253,155);
+   hp=Add(new NumericUpDown{Minimum=1,Maximum=200,Value=100},410,250,58,27);
+   LabelAt("UDP 27666",32,253,200);
+   ActionAt("ZALOŽIT HRU",32,amber).Click+=(s,e)=>Run(true);
+   ActionAt("PŘIPOJIT SE",257,steel).Click+=(s,e)=>Run(false);
+   LabelAt("Pouze důvěryhodná LAN nebo soukromá VPN",32,380,445);
+ }
+ static bool Private(IPAddress a){
+   if(a.AddressFamily!=AddressFamily.InterNetwork)return false;
+   var b=a.GetAddressBytes();
+   return b[0]==10||b[0]==192&&b[1]==168||b[0]==172&&b[1]>=16&&b[1]<=31||b[0]==100&&b[1]>=64&&b[1]<=127;
+ }
+ void Run(bool host){
+   IPAddress a;
+   if(!IPAddress.TryParse(ip.Text.Trim(),out a)||!(Private(a)||a.Equals(IPAddress.Loopback))){MessageBox.Show("Zadej soukromou IPv4 adresu hostitele.");return;}
+   if(host&&!ip.Items.Contains(a.ToString())){MessageBox.Show("Vyber místní adresu síťového adaptéru.");return;}
+   if(!File.Exists(Path.Combine(root,@".local\game\Doom3Reprisal\reprisal_local.pk4"))){MessageBox.Show("Nejdřív spusť Setup.cmd.");return;}
+   string args="-NoProfile -ExecutionPolicy Bypass -File \""+Path.Combine(root,"Launch.ps1")+"\" -Address "+a+" -VideoMode "+new int[]{15,13,9,20}[video.SelectedIndex]+(window.Checked?" -Windowed":"");
+   args+=host?" -Mode Host -Map game/"+new string[]{"mars_city2","mars_city1","mc_underground"}[map.SelectedIndex]+" -RespawnHealth "+hp.Value+(ff.Checked?" -FriendlyFire":""):" -Mode Join -ProfileName player2";
+   try{
+    using(var p=Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"),args){WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true})){
+     string err="Spuštění selhalo. Zkus Host.cmd nebo Join.cmd pro podrobnosti."; p.WaitForExit();if(p.ExitCode!=0){MessageBox.Show(err);return;}
+    }
+    Close();
+   }catch(Exception e){MessageBox.Show(e.Message);}
+ }
+ [STAThread] static void Main(){Application.EnableVisualStyles();Application.Run(new Reprisal());}
+}
+
+
+

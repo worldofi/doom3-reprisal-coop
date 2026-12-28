@@ -1,4 +1,4 @@
-# Doom 3 Reprisal COOP 0.3-dev — Windows x64
+﻿# Doom 3 Reprisal COOP 0.3.1-dev — Windows x64
 
 Experimentální integrační build Reprisal 2.0 + LibreCoop. Není to dokončený kooperativní Reprisal. Krátká kontrola na jednom PC zaznamenala připojení dvou hráčů. Celou kampaň a speciální schopnosti zatím nelze považovat za funkční.
 
@@ -6,8 +6,9 @@ Každý hráč potřebuje vlastní Doom 3 (2004) 1.3.1 a archiv `Doom3Reprisal-2
 
 1. Rozbalte balíček do samostatné zapisovatelné složky.
 2. Spusťte `Setup.cmd` a zadejte cestu k vlastní instalaci Doom 3 a k archivu Reprisal 2.0. Původní instalace se pouze čte. Soukromá kopie dat vznikne v `.local/game`; příprava potřebuje přibližně 2 GB volného místa.
-3. Hostitel spustí `Host.cmd`, vybere mapu, přátelskou palbu a minimum HP po smrti. Pak zadá svou IPv4 adresu privátní LAN/VPN. Prázdný vstup znamená `127.0.0.1`, tedy test na jednom počítači. Otevře se dedikovaný server a klient hostitele.
-4. Druhý hráč spustí `Join.cmd` a zadá stejnou adresu hostitele. Hra používá UDP 27666. Pokud Windows požaduje síťové oprávnění, povolujte pouze potřebné privátní rozhraní a důvěryhodné účastníky; tento balíček pravidla firewallu nemění.
+3. Spusťte **Reprisal.exe**. Zvolte rozlišení (výchozí 1920 × 1080), případně okno. Pro založení vyberte vlastní LAN/VPN adresu a klikněte na **ZALOŽIT HRU**. Druhý hráč vyplní stejnou adresu a klikne na **PŘIPOJIT SE**. Pro lokální test lze zvolit 127.0.0.1.
+4. Alternativně hostitel spustí `Host.cmd`, vybere mapu, přátelskou palbu a minimum HP po smrti. Pak zadá svou IPv4 adresu privátní LAN/VPN. Prázdný vstup znamená `127.0.0.1`, tedy test na jednom počítači. Otevře se dedikovaný server a klient hostitele.
+5. Při použití dávkových souborů druhý hráč spustí `Join.cmd` a zadá stejnou adresu hostitele. Hra používá UDP 27666. Pokud Windows požaduje síťové oprávnění, povolujte pouze potřebné privátní rozhraní a důvěryhodné účastníky; tento balíček pravidla firewallu nemění.
 
 Pro test dvou hráčů na jednom počítači spusťte Host.cmd s prázdnou adresou a potom:
 
@@ -24,9 +25,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Launch.ps1 -Mode Host -Add
 Výchozí mapa `game/mars_city2` slouží k bojovému testu. Pro úvod kampaně použijte `game/mars_city1`; úvodní scény nejsou plně otestované. Profil hostitele je `.local/profiles/host`, hráčů `.local/profiles/player1` a `player2`. Diagnostika je v `dhewm3log.txt` a `stderr.txt`. Konzolový příkaz `coopStatus` vypíše hráče, jejich souřadnice, zdraví a počty AI. Pro přeskočení na jinou mapu v konzoli serveru nastavte `si_map game/nazev` a spusťte `serverMapRestart`; to je administrativní test, nikoli ověřený přechod kampaní.
 
 
-## Nastavení 0.3-dev
+## Nastavení 0.3.1-dev
 
-Oba hráči musí mít verzi 0.3-dev s protokolem 1.1047. Rozbalujte vždy do nové složky. Pro začátek kampaně zadejte v nabídce hostitele 1. Enter zvolí bojovou mapu mars_city2. Výchozí přátelská palba je vypnutá a minimum při návratu po smrti je 100 HP. Volby serveru jsou si_coopFriendlyFire (0 nebo 1) a si_coopRespawnHealth (1 až 200). Volba minimálního zdraví nenahrazuje počáteční zdraví při vstupu do mapy. Příkaz checkpoint add ukládá pozici živého hráče na zemi pro aktuální mapu.
+Oba hráči musí mít verzi 0.3.1-dev s protokolem 1.1047. Rozbalujte vždy do nové složky. Pro začátek kampaně zadejte v nabídce hostitele 1. Enter zvolí bojovou mapu mars_city2. Výchozí přátelská palba je vypnutá a minimum při návratu po smrti je 100 HP. Volby serveru jsou si_coopFriendlyFire (0 nebo 1) a si_coopRespawnHealth (1 až 200). Volba minimálního zdraví nenahrazuje počáteční zdraví při vstupu do mapy. Příkaz checkpoint add ukládá pozici živého hráče na zemi pro aktuální mapu.
 
 Pouze pro důvěryhodnou privátní síť LAN/VPN. Nezpřístupňujte UDP 27666 na internetu. Síťový kód Doom 3 má známá rizika. Ponechte si zálohu 0.2-dev. Starší savy a profily nepřenášejte. Při chybě najdete logy a případné minidumpy v .local/profiles/host nebo .local/profiles/player1 či player2. Výpisy paměti mohou obsahovat soukromá data, nezveřejňujte je.
 
@@ -42,3 +43,7 @@ Visual Studio 2022 C++, Windows SDK a CMake. Rozbalte source.zip a použijte ofi
 cmake -S source/Doom3Reprisal/source/neo -B build -G "Visual Studio 17 2022" -A x64 -DDHEWM3LIBS=C:/dev/dhewm3-libs/x86_64-w64-mingw32 -DHARDLINK_GAME=ON -DD3XP=OFF -DDEDICATED=ON
 cmake --build build --config Release --target dhewm3 dhewm3ded --parallel 8
 ```
+
+
+Společná nabídka je samostatný spouštěč před startem enginu. Dávkové soubory volí 1080p na celou obrazovku. Krátká zkouška v okně prokázala střelbu z obou pistolí, kryt, časové okno parry, příznak modulu pistole a úroveň vylepšení. Výbava byla přidělena testem. Nejde o ověření všech způsobů získání výbavy v kampani.
+

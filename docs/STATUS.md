@@ -118,3 +118,9 @@ Aktuální protokol je 1.1047. Oba hráči musí použít stejný balíček. Hos
 
 Serverové zvednutí štítu a duplikátů zbraní, stav druhé ruky a časování tažení, vstupní příznaky, štít a okno parry, HUD dvojice, nákup vylepšení u zdravotní stanice, počítání zabití, 21 příznaků modulů a část přenosu do další mapy. Výběr cíle Glory Kill na serveru zohledňuje živé hráče, odmítá obsazený hlavní cíl a replikuje časování, styl, omráčení a některé masky zranění. GUI předává stisk a uvolnění pozorovateli, lokální PDA používá impulse 19. Tyto cesty prošly kompilací. Není potvrzen úplný průběh animací, udělení všech upgradů, sekundární cíle, fyzické oddělování končetin, vizuální efekty, pozdní připojení ani všechny podmínky původně určené pro singleplayer. Výtahy, terminály, PDA a zbytek kampaně čekají na osobní test. Neprováděny změny rendereru ani hudebních dat.
 
+
+## Balíček 0.3.1-dev / engine 0.3-dev 92fc31f / protokol 1.1047
+
+Nový adresář a ZIP jsou dist/reprisal-coop-0.3.1-dev-win64. Společný Reprisal.exe je samostatná grafická nabídka před startem klienta. Klient i server se sestavily x64. Ověřeno vytvoření formuláře a jeho položek, bez spuštění hry přes tlačítka. Původní balíček měl spuštěný server, jeho soubory přepsané během neúspěšného nasazení byly vráceny ze zálohy. Server nebyl ukončen.
+
+Test 011731 odhalil vynechanou inicializaci slotu pistole v multiplayeru. Po opravě 011828 a 012003 byly obě okna 1920 × 1080. Test v režimu COOP_TEST přidělil vybavení, použil ToggleDualWield, InstallMedUpgrade a vstupy střelby a krytu. V 012003 oba klienti a server naměřili pravý zásobník 15 → 9 a levý 13 → 8, guard=1, parry=17284, glory=1, module=1, med=1. Oba klienti otevřeli a zavřeli osobní PDA přidělené lokálně. Neprokazuje vizuální správnost zbraní, zásah odraženým projektilem, provedení Glory Kill, nákup přes panel, sdílení PDA, gore ani ostatní moduly. Fullscreen je výchozí volba launcheru, měření bylo v oknech. Bez dalšího průchodu kampaní.
