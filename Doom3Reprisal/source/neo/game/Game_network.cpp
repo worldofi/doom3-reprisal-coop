@@ -1550,6 +1550,18 @@ void idGameLocal::ClientProcessReliableMessage( int clientNum, const idBitMsg &m
 
 	id = msg.ReadByte();
 	switch( id ) {
+		case GAME_RELIABLE_MESSAGE_PANEL_KEYS: {
+			idDict next;
+			msg.ReadDeltaDict(next,NULL);
+			for(int i=0;i<panelKeys.GetNumKeyVals();++i){
+				const char *key=panelKeys.GetKeyVal(i)->GetKey();
+				if(!next.FindKey(key))next.Set(key,"0");
+			}
+			panelKeys=next;
+			++panelRevision;
+			if(getenv("COOP_CHECK"))Printf("Panel revision %d keys %d\n",panelRevision,next.GetNumKeyVals());
+			break;
+		}
 		case GAME_RELIABLE_MESSAGE_INIT_DECL_REMAP: {
 			InitClientDeclRemap( clientNum );
 			break;

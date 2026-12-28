@@ -738,6 +738,7 @@ protected:
 		idQuat rot[16],target[16];
 	} coopPose;
 	void ApplyCoopPose();
+	bool coopNpcPose=false;
 	void					CSResurrected( void ); //hack for coop (I don't like this because it is too specific for doom 3 only :( )
 	void					CSProcessAnimations(int newTorsoAnimId, int newHeadAnimId, int newLegsAnimId, int newAnimType, bool cinematic);
 	void					Event_OverrideAnim( int channel ); //for netaction

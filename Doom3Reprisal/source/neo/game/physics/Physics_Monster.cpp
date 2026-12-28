@@ -800,6 +800,12 @@ void idPhysics_Monster::WriteToSnapshot( idBitMsgDelta &msg ) const {
 idPhysics_Monster::ReadFromSnapshot
 ================
 */
+void idPhysics_Monster::LinkSnapshotOrigin(){
+	// GetOrigin reads the clip model, not the snapshot state.
+	if(clipModel && clipModel->GetOrigin()!=current.origin)
+		clipModel->Link(gameLocal.clip,self,0,current.origin,clipModel->GetAxis());
+}
+
 void idPhysics_Monster::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	current.origin[0] = msg.ReadFloat();
 	current.origin[1] = msg.ReadFloat();

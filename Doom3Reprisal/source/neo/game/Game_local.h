@@ -180,7 +180,8 @@ enum {
 	GAME_RELIABLE_MESSAGE_GLOBALCHECKPOINT,
 	GAME_RELIABLE_MESSAGE_NOCLIP,
 	GAME_RELIABLE_MESSAGE_FADE, //For fadeTo, fadeIn, fadeOut FX in coop
-	GAME_RELIABLE_MESSAGE_REMOVED_ENTITIES //To sync the entities that were deleted from the map for clients that join
+	GAME_RELIABLE_MESSAGE_REMOVED_ENTITIES, //To sync the entities that were deleted from the map for clients that join
+	GAME_RELIABLE_MESSAGE_PANEL_KEYS
 };
 
 const int GAME_RELIABLE_MESSAGE_SDK_CHECK = 126;
@@ -409,6 +410,8 @@ public:
 	virtual void			ServerProcessReliableMessage( int clientNum, const idBitMsg &msg );
 	virtual void			ClientReadSnapshot( int clientNum, int sequence, const int gameFrame, const int gameTime, const int dupeUsercmds, const int aheadOfServer, const idBitMsg &msg );
 	virtual bool			ClientApplySnapshot( int clientNum, int sequence );
+	idDict panelKeys;
+	int panelRevision=0;
 	virtual void			ClientProcessReliableMessage( int clientNum, const idBitMsg &msg );
 	virtual gameReturn_t	ClientPrediction( int clientNum, const usercmd_t *clientCmds, bool lastPredictFrame );
 

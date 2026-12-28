@@ -8810,6 +8810,15 @@ void idPlayer::UpdateFocus( void ) {
 				}
 			}
 
+			if(gameLocal.isClient && entityNumber==gameLocal.localClientNum && gameLocal.panelRevision &&
+				(oldFocus!=ent || oldUI!=ui || appliedPanelRevision!=gameLocal.panelRevision)){
+				for(int j=0;j<gameLocal.panelKeys.GetNumKeyVals();++j){
+					const idKeyValue *kvp=gameLocal.panelKeys.GetKeyVal(j);
+					ui->SetStateString(kvp->GetKey(),kvp->GetValue());
+				}
+				ui->StateChanged(gameLocal.time);
+				appliedPanelRevision=gameLocal.panelRevision;
+			}
 			// clamp the mouse to the corner
 			ev = sys->GenerateMouseMoveEvent( -2000, -2000 );
 			command = focusUI->HandleEvent( &ev, gameLocal.time );
@@ -10825,6 +10834,27 @@ Called every tic for each player
 ==============
 */
 void idPlayer::Think( void ) {
+	// Mirror only GUI flags. Access checks and item consumption remain server-side.
+	if(gameLocal.isServer && gameLocal.gameType==GAME_COOP && !spectating && gameLocal.time>=panelCheckTime){
+		panelCheckTime=gameLocal.time+100;
+		idDict keys;
+		for(int j=0;j<inventory.items.Num();++j){
+			const char *key=inventory.items[j]->GetString("inv_name");
+			if(*key)keys.Set(key,"1");
+		}
+		for(int j=0;j<inventory.pdaSecurity.Num();++j)
+			if(inventory.pdaSecurity[j].Length())keys.Set(inventory.pdaSecurity[j],"1");
+		const int sum=keys.Checksum();
+		if(!panelSent || panelChecksum!=sum){
+			byte buf[MAX_GAME_MESSAGE_SIZE];
+			idBitMsg out;
+			out.Init(buf,sizeof(buf)); out.BeginWriting();
+			out.WriteByte(GAME_RELIABLE_MESSAGE_PANEL_KEYS);
+			out.WriteDeltaDict(keys,NULL);
+			networkSystem->ServerSendReliableMessage(entityNumber,out);
+			panelSent=true; panelChecksum=sum;
+		}
+	}
 	renderEntity_t *headRenderEnt;
 
 	if ( !gameLocal.isMultiplayer && flashlightSlot >= 0 && mountedFlashlight != g_mountedFlashlight.GetBool() ) {

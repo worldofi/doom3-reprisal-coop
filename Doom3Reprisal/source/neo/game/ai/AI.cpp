@@ -8718,6 +8718,25 @@ void idAI::ClientPredictionThink( void ) {
 		return idEntity::ClientPredictionThink(); //original non-coop
 	}
 
+	// NPC movement and root motion were already integrated on the server.
+	if(coopNpcPose && health>0 && !GetBindMaster()){
+		viewAxis=idAngles(0,current_yaw,0).ToMat3();
+		UpdateVisuals();
+		UpdateAnimation();
+		idAFAttachment *face=head.GetEntity();
+		if(face && face->GetBindMaster()==this && !face->IsHidden()){
+			face->GetPhysics()->Evaluate(gameLocal.msec,gameLocal.time);
+			CopyJointsFromBodyToHead();
+			face->UpdateVisuals();
+			face->Present();
+		}
+		UpdateMuzzleFlash();
+		UpdateParticles();
+		Present();
+		UpdateDamageEffects();
+		LinkCombat();
+		return;
+	}
 	// Server poses already include gravity and impacts. Never extrapolate a sleeping
 	// or out-of-PVS ragdoll through the world between snapshots.
 	if(health<=0 && af.IsActive() && coopPose.count){
@@ -8888,7 +8907,7 @@ static void WriteNpcPose(idBitMsgDelta &msg,idAnimator &model,idAnimator *face){
 	for(int i=0;i<5;i++){
 		idAnimator *anim=i==4?face:&model;
 		idAnimBlend *blend=anim?anim->CurrentAnim(i==4?ANIMCHANNEL_ALL:npcChannels[i]):NULL;
-		const int index=blend?blend->AnimNum():0;
+		const int index=blend && (!blend->IsDone(gameLocal.time) || blend->GetWeight(gameLocal.time)>0.f)?blend->AnimNum():0;
 		msg.WriteShort(index);
 		if(index>0){
 			msg.WriteInt(blend->GetStartTime());
@@ -9211,7 +9230,15 @@ void idAI::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 		focusTime = msg.ReadInt();
 	}
 	const bool npcPose=msg.ReadBits(1)!=0;
-	if(npcPose)ReadNpcPose(msg,animator,head.GetEntity()?head.GetEntity()->GetAnimator():NULL);
+	coopNpcPose=npcPose;
+	if(npcPose){
+		ReadNpcPose(msg,animator,head.GetEntity()?head.GetEntity()->GetAnimator():NULL);
+		if(!GetBindMaster()){
+			physicsObj.LinkSnapshotOrigin();
+			if(getenv("COOP_CHECK") && !(gameLocal.framenum%60))
+				gameLocal.Printf("NPC %d pos %s anim %d/%d/%d\n",entityNumber,physicsObj.GetOrigin().ToString(),animator.CurrentAnim(ANIMCHANNEL_ALL)->AnimNum(),animator.CurrentAnim(ANIMCHANNEL_TORSO)->AnimNum(),animator.CurrentAnim(ANIMCHANNEL_LEGS)->AnimNum());
+		}
+	}
 	int bones=0;
 	idVec3 positions[16];
 	idMat3 rotations[16];
@@ -9283,18 +9310,19 @@ void idAI::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 			const int gap=gameLocal.time-coopPose.stamp;
 			const bool reset=coopPose.count!=bones || gap>120 || gap<=0 ||
 				(positions[0]-rig->GetOrigin()).LengthSqr()>Square(96.f);
-			if(!reset) ApplyCoopPose();
+			if(!reset && gap<coopPose.duration) ApplyCoopPose();
+			const bool complete=!reset && gap>=coopPose.duration;
 			coopPose.count=bones;
 			coopPose.duration=reset?0:Min(gap,48);
 			coopPose.stamp=gameLocal.time;
 			for(int j=0;j<bones;j++){
 				idAFBody *part=rig->GetBody(j);
-				coopPose.from[j]=part->GetWorldOrigin();
-				coopPose.rot[j]=part->GetWorldAxis().ToQuat();
+				coopPose.from[j]=complete?coopPose.to[j]:part->GetWorldOrigin();
+				coopPose.rot[j]=complete?coopPose.target[j]:part->GetWorldAxis().ToQuat();
 				coopPose.to[j]=positions[j];
 				coopPose.target[j]=rotations[j].ToQuat();
 			}
-			ApplyCoopPose();
+			if(reset) ApplyCoopPose();
 			if(!spawnArgs.GetBool("coop_sync_pose"))spawnArgs.SetBool("coop_sync_pose",true);
 			// Client poses follow the server and must never be latched at rest.
 			UpdateVisuals();
@@ -9316,7 +9344,7 @@ void idAI::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 		}
 	}
 	if ( msg.HasChanged() ) {
-		if (getOriginInfo && health>0) { // dead actors were positioned before CSKilled
+		if (getOriginInfo && health>0 && !npcPose) { // dead actors were positioned before CSKilled
 			physicsObj.SetOrigin( tmpOrigin + idVec3( 0, 0, CM_CLIP_EPSILON ) );
 		}
 		ClientProcessNetAction(newNetAction);

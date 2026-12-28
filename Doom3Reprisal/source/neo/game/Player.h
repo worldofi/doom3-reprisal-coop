@@ -302,6 +302,8 @@ public:
 
 	// inventory
 	idInventory				inventory;
+	int panelCheckTime=0, panelChecksum=0, appliedPanelRevision=-1;
+	bool panelSent=false;
 
 	idEntityPtr<idWeapon>	weapon;
 	idEntityPtr<idWeapon>   dualWeapon;

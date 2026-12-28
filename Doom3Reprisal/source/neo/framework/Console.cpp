@@ -204,6 +204,16 @@ float SCR_DrawFPS( float y ) {
 	double t = Sys_MillisecondsPrecise();
 	float frameTime = t - previous;
 	previous = t;
+	static const bool check=getenv("COOP_CHECK")!=NULL;
+	if(check){
+		static int frames=0;
+		static double start=0;
+		++frames;
+		if(t-start>=1000){
+			common->Printf("COOP frames %.1f fps %.2f ms\n",frames*1000.0/(t-start),(t-start)/frames);
+			start=t; frames=0;
+		}
+	}
 
 	previousTimes[index % FPS_FRAMES] = frameTime;
 	index++;

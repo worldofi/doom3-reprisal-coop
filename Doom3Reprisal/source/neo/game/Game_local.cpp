@@ -196,6 +196,7 @@ idGameLocal::Clear
 ============
 */
 void idGameLocal::Clear( void ) {
+	panelKeys.Clear(); panelRevision=0;
 	idPlayer::EndBenchmark(true);
 	int i;
 
