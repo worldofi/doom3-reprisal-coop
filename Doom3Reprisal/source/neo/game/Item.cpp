@@ -86,7 +86,7 @@ idItem::idItem() {
 
 	//coop
 	for (int i=0; i < MAX_CLIENTS; i++) {
-		clientPickedItem[i] = false;
+		coopPickupOwner[i] = -1;
 	}
 	firstTimePicked = true;
 }
@@ -374,6 +374,9 @@ idItem::Spawn
 ================
 */
 void idItem::Spawn( void ) {
+	if ( IsPersonalCoopPickup() ) {
+		fl.coopNetworkSync = true;
+	}
 	idStr		giveTo;
 	idEntity *	ent;
 	float		tsize;
@@ -701,7 +704,33 @@ bool idItem::CS_GiveToPlayer( idPlayer *player ) {
 idItem::Pickup
 ================
 */
+bool idItem::IsPersonalCoopPickup() const {
+	if ( gameLocal.gameType != GAME_COOP || spawnArgs.GetBool( "inv_carry" ) ||
+		spawnArgs.GetBool( "inv_objective" ) || spawnArgs.GetBool( "dropped" ) ||
+		spawnArgs.GetBool( "no_touch" ) ) {
+		return false;
+	}
+	return *spawnArgs.GetString( "inv_weapon" ) || spawnArgs.MatchPrefix( "inv_ammo_" ) ||
+		spawnArgs.FindKey( "inv_health" ) || spawnArgs.FindKey( "inv_armor" );
+}
+
 bool idItem::Pickup( idPlayer *player ) {
+	if ( IsPersonalCoopPickup() ) {
+		if ( !gameLocal.isServer || !player || player->health <= 0 || player->spectating ) {
+			return false;
+		}
+		const int slot = player->entityNumber;
+		const int owner = gameLocal.GetSpawnId( player );
+		if ( coopPickupOwner[slot] == owner || !GiveToPlayer( player ) ) {
+			return false;
+		}
+		coopPickupOwner[slot] = owner;
+		if ( firstTimePicked ) {
+			firstTimePicked = false;
+			ActivateTargets( player );
+		}
+		return true;
+	}
 
 	float respawn = spawnArgs.GetFloat( "respawn" );
 	bool dropped = spawnArgs.GetBool( "dropped" );
@@ -712,9 +741,6 @@ bool idItem::Pickup( idPlayer *player ) {
 	}
 
 	if ( gameLocal.isClient && gameLocal.mpGame.IsGametypeCoopBased() ) { //client-side pickup for coop
-		if (player && gameLocal.serverInfo.GetBool("si_onePickupPerPlayer") && (player->entityNumber != gameLocal.localClientNum)) { //One Pickup per player clientside behaviour
-			return false;
-		}
 		if ( !CS_GiveToPlayer( player ) ) {
 			return false;
 		}
@@ -746,9 +772,6 @@ bool idItem::Pickup( idPlayer *player ) {
 	
 	//server-side - Singleplayer pickup
 
-	if (player && gameLocal.serverInfo.GetBool("si_onePickupPerPlayer") && clientPickedItem[player->entityNumber] && gameLocal.mpGame.IsGametypeCoopBased()) { //COOP
-		return false; //this player already picked this item
-	}
 
 	if ( !GiveToPlayer( player ) ) {
 		// These Hell pickups arm trigger_once entities. A carried weapon and
@@ -765,7 +788,6 @@ bool idItem::Pickup( idPlayer *player ) {
 		}
 		return false;
 	}
-	clientPickedItem[player->entityNumber] = true;
 
 	if ( gameLocal.isServer && !gameLocal.mpGame.IsGametypeCoopBased() ) { //not sending events in coop
 		ServerSendEvent( EVENT_PICKUP, NULL, false, -1 );
@@ -782,23 +804,8 @@ bool idItem::Pickup( idPlayer *player ) {
 	// play pickup sound
 	StartSound( "snd_acquire", SND_CHANNEL_ITEM, 0, false, NULL );
 
-	// trigger our targets
-	if (firstTimePicked || !gameLocal.serverInfo.GetBool("si_onePickupPerPlayer") || !gameLocal.mpGame.IsGametypeCoopBased()) {
-		firstTimePicked = false; //COOP: used only when si_onePickupPerPlayer enabled
-		ActivateTargets( player );
-	}
-
-	if (!gameLocal.serverInfo.GetBool("si_onePickupPerPlayer") || !gameLocal.mpGame.IsGametypeCoopBased()) { //COOP: enable multiple pickups with si_onePickupPerPlayer enabled
-		// clear our contents so the object isn't picked up twice
-		GetPhysics()->SetContents( 0 );
-	}
-
-	// hide the model
-
-	//COOP: if si_onePickupPerPlayer enabled, then only hide the model when the local player pick it.
-	if (!gameLocal.serverInfo.GetBool("si_onePickupPerPlayer") || (player->entityNumber == gameLocal.localClientNum) || !gameLocal.mpGame.IsGametypeCoopBased()) 
-	{
-
+	ActivateTargets( player );
+	GetPhysics()->SetContents( 0 );
 	Hide();
 
 	// add the highlight shell
@@ -816,20 +823,13 @@ bool idItem::Pickup( idPlayer *player ) {
 	} else if ( !spawnArgs.GetBool( "inv_objective" ) && !no_respawn ) {
 		// give some time for the pickup sound to play
 		// FIXME: Play on the owner
-		if ( !spawnArgs.GetBool( "inv_carry" ) && !gameLocal.serverInfo.GetBool("si_onePickupPerPlayer") ) {
+		if ( !spawnArgs.GetBool( "inv_carry" ) ) {
 			PostEventMS( &EV_Remove, 5000 );
 		}
 	}
 
 	BecomeInactive( TH_THINK );
 	return true;
-
-	} else {
-
-	return false; //should this return false?
-
-	}
-
 }
 
 /*
@@ -852,6 +852,20 @@ idItem::WriteFromSnapshot
 */
 void idItem::WriteToSnapshot( idBitMsgDelta &msg ) const {
 	msg.WriteBits( IsHidden(), 1 );
+	if ( gameLocal.gameType == GAME_COOP ) {
+		const bool personal = IsPersonalCoopPickup();
+		msg.WriteBits( personal, 1 );
+		if ( personal ) {
+			unsigned int claims = 0;
+			for ( int i = 0; i < MAX_CLIENTS; ++i ) {
+				const idEntity *player = gameLocal.entities[i];
+				if ( player && coopPickupOwner[i] == gameLocal.GetSpawnId( player ) ) {
+					claims |= 1U << i;
+				}
+			}
+			msg.WriteInt( claims );
+		}
+	}
 }
 
 /*
@@ -860,7 +874,22 @@ idItem::ReadFromSnapshot
 ================
 */
 void idItem::ReadFromSnapshot( const idBitMsgDelta &msg ) {
-	if ( msg.ReadBits( 1 ) ) {
+	bool hidden = msg.ReadBits( 1 ) != 0;
+	if ( gameLocal.gameType == GAME_COOP && msg.ReadBits( 1 ) ) {
+		const unsigned int claims = msg.ReadInt();
+		const bool picked = gameLocal.localClientNum >= 0 && ( claims & ( 1U << gameLocal.localClientNum ) ) != 0;
+		const bool wasPicked = coopPickupOwner[0] == 1;
+		if ( picked && !wasPicked ) {
+			StartSound( "snd_acquire", SND_CHANNEL_ITEM, 0, false, NULL );
+			if ( itemShellHandle != -1 ) {
+				gameRenderWorld->FreeEntityDef( itemShellHandle );
+				itemShellHandle = -1;
+			}
+		}
+		coopPickupOwner[0] = picked ? 1 : 0;
+		hidden |= picked;
+	}
+	if ( hidden ) {
 		Hide();
 	} else {
 		Show();
@@ -1637,7 +1666,7 @@ idMoveableItem::Pickup
 bool idMoveableItem::Pickup( idPlayer *player ) {
 	
 	bool ret = idItem::Pickup( player );
-	if ( ret ) {
+	if ( ret && !IsPersonalCoopPickup() ) {
 		trigger->SetContents( 0 );
 	}
 	return ret;
@@ -1770,6 +1799,7 @@ idMoveableItem::WriteToSnapshot
 */
 void idMoveableItem::WriteToSnapshot( idBitMsgDelta &msg ) const {
 	physicsObj.WriteToSnapshot( msg );
+	if ( gameLocal.gameType == GAME_COOP ) idItem::WriteToSnapshot( msg );
 }
 
 /*
@@ -1779,6 +1809,7 @@ idMoveableItem::ReadFromSnapshot
 */
 void idMoveableItem::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	physicsObj.ReadFromSnapshot( msg );
+	if ( gameLocal.gameType == GAME_COOP ) idItem::ReadFromSnapshot( msg );
 	if ( msg.HasChanged() ) {
 		UpdateVisuals();
 	}

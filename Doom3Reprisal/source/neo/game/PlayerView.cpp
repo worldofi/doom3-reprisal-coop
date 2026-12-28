@@ -617,6 +617,9 @@ idUserInterface *idPlayerView::SingleView( idUserInterface *hud, const renderVie
 		turn.Slerp(axis.ToQuat(),hackedView.viewaxis.ToQuat(),weight);
 		hackedView.viewaxis=turn.ToMat3();
 	}
+	if ( gameLocal.isMultiplayer ) {
+		hackedView.viewaxis *= ShakeAxis();
+	}
 	player->PresentSecurityShield( hackedView );
 	player->PresentMelee( hackedView );
 	if ( idWeapon *gun = player->weapon.GetEntity() ) gun->PresentWeaponAttachment( hackedView );
@@ -625,7 +628,9 @@ idUserInterface *idPlayerView::SingleView( idUserInterface *hud, const renderVie
 	player->PresentQuickGrenade( hackedView );
 	player->PresentSoulCubeOffhand( hackedView );
 	MarineHelmet::Present( *player, hackedView );
-	hackedView.viewaxis = hackedView.viewaxis * ShakeAxis();
+	if ( !gameLocal.isMultiplayer ) {
+		hackedView.viewaxis *= ShakeAxis();
+	}
 	// Render-only concussion. Never change input, hit traces or the aim basis.
 	if ( player && !gameLocal.inCinematic && !gameLocal.isMultiplayer ) {
 		int left=player->spawnArgs.GetInt("reprisal_snap_end")-gameLocal.time;

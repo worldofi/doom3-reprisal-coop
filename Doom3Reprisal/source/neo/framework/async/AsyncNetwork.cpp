@@ -170,13 +170,13 @@ void idAsyncNetwork::Shutdown( void ) {
 idAsyncNetwork::RunFrame
 ==================
 */
-void idAsyncNetwork::RunFrame( void ) {
+void idAsyncNetwork::RunFrame( bool independentClient ) {
 	if ( console->Active() ) {
 		usercmdGen->InhibitUsercmd( INHIBIT_ASYNC, true );
 	} else {
 		usercmdGen->InhibitUsercmd( INHIBIT_ASYNC, false );
 	}
-	client.RunFrame();
+	client.RunFrame( independentClient );
 	server.RunFrame();
 }
 

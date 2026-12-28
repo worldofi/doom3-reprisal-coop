@@ -119,7 +119,7 @@ public:
 	static void				Init( void );
 	static void				Shutdown( void );
 	static bool				IsActive( void ) { return ( server.IsActive() || client.IsActive() ); }
-	static void				RunFrame( void );
+	static void				RunFrame( bool independentClient = false );
 
 	static void				WriteUserCmdDelta( idBitMsg &msg, const usercmd_t &cmd, const usercmd_t *base );
 	static void				ReadUserCmdDelta( const idBitMsg &msg, usercmd_t &cmd, const usercmd_t *base );

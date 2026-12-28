@@ -419,6 +419,10 @@ public:
 	void					SelectInitialSpawnPoint( idVec3 &origin, idAngles &angles );
 	void					SpawnFromSpawnSpot( void );
 	bool FindCoopSpawn(idVec3 &origin);
+	bool FindCoopDeathSpawn( idVec3 &origin, idAngles &angles );
+	bool coopDeathSpawnPending = false;
+	idVec3 coopDeathOrigin;
+	float coopDeathYaw = 0.0f;
 #ifdef COOP_TEST
  void ProbeGear(int t);
 #endif

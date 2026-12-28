@@ -1278,7 +1278,7 @@ bool idInventory::Give( idPlayer *owner, const idDict &spawnArgs, const char *st
 
 			if ( !gameLocal.world->spawnArgs.GetBool( "no_Weapons" ) || ( weaponName == "weapon_fists" ) || ( weaponName == "weapon_soulcube" ) ) {
 				if ( ( weapons & ( 1 << i ) ) == 0 || gameLocal.isMultiplayer ) {
-					if ( owner->GetUserInfo()->GetBool( "ui_autoSwitch" ) && idealWeapon &&
+					if ( gameLocal.gameType != GAME_COOP && owner->GetUserInfo()->GetBool( "ui_autoSwitch" ) && idealWeapon &&
 						 ( gameLocal.isMultiplayer || weaponName != "weapon_soulcube" ) ) {
 						assert( !gameLocal.isClient );
 						*idealWeapon = i;
@@ -3208,12 +3208,58 @@ bool idPlayer::FindCoopSpawn(idVec3 &spawn_origin) {
 	return false;
 }
 
+bool idPlayer::FindCoopDeathSpawn( idVec3 &origin, idAngles &angles ) {
+	if ( !coopDeathSpawnPending || !gameLocal.isServer || gameLocal.gameType != GAME_COOP || spectating ) {
+		return false;
+	}
+	coopDeathSpawnPending = false;
+
+	const float half = pm_bboxwidth.GetFloat() * 0.5f;
+	const idBounds box( idVec3( -half, -half, 0 ), idVec3( half, half, pm_normalheight.GetFloat() ) );
+	const idVec3 start = coopDeathOrigin + idVec3( 0, 0, 24 );
+	for ( int ring = 0; ring < 4; ++ring ) {
+		for ( int direction = 0; direction < ( ring ? 8 : 1 ); ++direction ) {
+			const idVec3 offset = idAngles( 0, direction * 45.0f, 0 ).ToForward() * ( ring * ( 2 * half + 12 ) );
+			const idVec3 candidate = start + offset;
+			trace_t trace;
+			if ( ring && gameLocal.clip.TraceBounds( trace, start, candidate, box, MASK_PLAYERSOLID & ~CONTENTS_BODY, this ) ) {
+				continue;
+			}
+			if ( !gameLocal.clip.TraceBounds( trace, candidate, candidate - idVec3( 0, 0, 80 ), box, MASK_PLAYERSOLID, this )
+				|| trace.c.normal.z < 0.7f || ( trace.c.entityNum != ENTITYNUM_WORLD && trace.c.entityNum < MAX_CLIENTS ) ) {
+				continue;
+			}
+			const idVec3 landed = trace.endpos + idVec3( 0, 0, CM_CLIP_EPSILON );
+			if ( gameLocal.clip.TraceBounds( trace, landed, landed, box, MASK_PLAYERSOLID, this ) ) {
+				continue;
+			}
+			idEntity *touching[MAX_GENTITIES];
+			const int count = gameLocal.clip.EntitiesTouchingBounds( box.Translate( landed ), CONTENTS_TRIGGER, touching, MAX_GENTITIES );
+			bool hazard = false;
+			for ( int i = 0; i < count; ++i ) {
+				if ( !idStr::Icmpn( touching[i]->GetEntityDefName(), "trigger_hurt", 12 ) ) {
+					hazard = true;
+					break;
+				}
+			}
+			if ( !hazard ) {
+				origin = landed;
+				angles.Set( 0, coopDeathYaw, 0 );
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 void idPlayer::SpawnFromSpawnSpot( void ) {
 	idVec3		spawn_origin;
 	idAngles	spawn_angles;
 
-	SelectInitialSpawnPoint( spawn_origin, spawn_angles );
-	FindCoopSpawn(spawn_origin);
+	if ( !FindCoopDeathSpawn( spawn_origin, spawn_angles ) ) {
+		SelectInitialSpawnPoint( spawn_origin, spawn_angles );
+		FindCoopSpawn( spawn_origin );
+	}
 	SpawnToPoint( spawn_origin, spawn_angles );
 
 	if (gameLocal.isServer && gameLocal.mpGame.IsGametypeCoopBased() && firstTimeSpawnedInMap && entityNumber != gameLocal.localClientNum) { //Give all pdas, keys and security stuff that the server already stores
@@ -4832,11 +4878,15 @@ bool idPlayer::GiveItem( idItem *item ) {
 	const char *givenWeapon = item->spawnArgs.GetString( "inv_weapon" );
 	const int slot = *givenWeapon ? SlotForWeapon( givenWeapon ) : -1;
 	const bool firstWeapon = slot >= 0 && !( inventory.weapons & (1 << slot) );
+	const bool duplicateCoopWeapon = gameLocal.gameType == GAME_COOP && slot >= 0 && !firstWeapon;
 	const bool scaleAmmo = !gameLocal.isMultiplayer && CampaignHordes::IsCampaignMap();
 	gave = false;
 	numPickup = inventory.pickupItemNames.Num();
 	for( i = 0; i < attr.GetNumKeyVals(); i++ ) {
 		arg = attr.GetKeyVal( i );
+		if ( duplicateCoopWeapon && !arg->GetKey().Icmp( "weapon" ) ) {
+			continue;
+		}
 		const char *value = arg->GetValue();
 		if ( scaleAmmo && !arg->GetKey().IcmpPrefix( "ammo_" ) && arg->GetKey().Icmp( "ammo_souls" ) ) {
 			value = va( "%d", CampaignSkill::PickupAmount( g_skill.GetInteger(), atoi( value ) ) );
@@ -4846,6 +4896,17 @@ bool idPlayer::GiveItem( idItem *item ) {
 		if ( labelledAmmo ? ( !AI_DEAD && inventory.Give( this, item->spawnArgs, arg->GetKey(), value, &idealWeapon, true ) ) :
 		                   Give( arg->GetKey(), value ) ) {
 			gave = true;
+		}
+	}
+
+	if ( duplicateCoopWeapon && !attr.MatchPrefix( "ammo_" ) && health > 0 &&
+		!gameLocal.world->spawnArgs.GetBool( "no_Weapons" ) ) {
+		const idDict *definition = gameLocal.FindEntityDefDict( givenWeapon, false );
+		if ( definition && definition->GetInt( "clipSize" ) > 0 ) {
+			const char *ammo = definition->GetString( "ammoType" );
+			if ( *ammo ) {
+				gave |= Give( ammo, definition->GetString( "clipSize" ) );
+			}
 		}
 	}
 
@@ -11247,6 +11308,11 @@ void idPlayer::Killed( idEntity *inflictor, idEntity *attacker, int damage, cons
 		return;
 	}
 
+	if ( gameLocal.isServer && gameLocal.gameType == GAME_COOP && !spectating ) {
+		coopDeathOrigin = GetPhysics()->GetOrigin();
+		coopDeathYaw = viewAngles.yaw;
+		coopDeathSpawnPending = true;
+	}
 	heartInfo.Init( 0, 0, 0, BASE_HEARTRATE );
 	AdjustHeartRate( DEAD_HEARTRATE, 10.0f, 0.0f, true );
 

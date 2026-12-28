@@ -77,6 +77,9 @@ public:
 	virtual void			WriteToSnapshot( idBitMsgDelta &msg ) const;
 	virtual void			ReadFromSnapshot( const idBitMsgDelta &msg );
 
+protected:
+	bool IsPersonalCoopPickup() const;
+
 private:
 	bool					RemoveRetiredModule();
 	idVec3					orgOrigin;
@@ -84,7 +87,7 @@ private:
 	bool					pulse;
 	bool					canPickUp;
 	//specific coop stuff
-	bool					clientPickedItem[MAX_CLIENTS]; //added by Stradex for when si_onePickupPerPlayer is enabled
+	int coopPickupOwner[MAX_CLIENTS];
 	bool					firstTimePicked; //to avoid activate targets multiple times
 
 	// for item pulse effect

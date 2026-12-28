@@ -2527,7 +2527,17 @@ void idCommonLocal::Frame( void ) {
 
 		Com_UpdateFrameTime(); // DG: put updating com_frameTime into a function
 
-		idAsyncNetwork::RunFrame();
+		// Multiplayer bypasses Session::Frame(), which enables independent
+		// presentation for single player.
+		const bool independentClient = idAsyncNetwork::client.IsActive() && !idAsyncNetwork::server.IsActive();
+		if ( independentClient ) {
+			com_independentPresent = true;
+			com_renderFraction = 1.0f;
+		}
+		idAsyncNetwork::RunFrame( independentClient );
+		if ( independentClient ) {
+			com_renderFraction = idAsyncNetwork::client.PresentationFraction();
+		}
 
 		if ( idAsyncNetwork::IsActive() ) {
 			if ( idAsyncNetwork::serverDedicated.GetInteger() != 1 ) {
@@ -2565,13 +2575,22 @@ void idCommonLocal::Frame( void ) {
 		if ( com_editors == 0 )
 #endif
 		{
-			if ( com_independentPresent ) {
-				const int limit = com_remakeFPS.GetInteger();
+			if ( com_independentPresent || independentClient ) {
+				float limit = com_remakeFPS.GetFloat();
+				if ( independentClient ) {
+					const float refresh = GLimp_GetDisplayRefresh();
+					if ( refresh > 0.0f && ( limit == 0.0f || refresh < limit ) ) {
+						limit = refresh;
+					}
+				}
 				if ( limit > 0 ) {
 					const double deadline = remakeFrameStart + 1000.0 / limit;
-					const int rest = (int)( deadline - Sys_MillisecondsPrecise() );
-					if ( rest > 1 ) { Sys_Sleep( rest - 1 ); }
-					while ( Sys_MillisecondsPrecise() < deadline ) { Sys_Sleep( 0 ); }
+					// A real swap may have already paced this frame. Allow for timer
+					// and refresh-rate rounding before applying the fallback wait.
+					const double tolerance = independentClient && GLimp_GetSwapInterval() != 0 ? 0.5 : 0.0;
+					if ( Sys_MillisecondsPrecise() + tolerance < deadline ) {
+						Sys_SleepUntilPrecise( deadline );
+					}
 				}
 			} else if ( com_timescale.GetFloat() == 1.0f && GLimp_GetSwapInterval() != 0
 				&& fabsf(60.0f - GLimp_GetDisplayRefresh()) < 1.0f ) {

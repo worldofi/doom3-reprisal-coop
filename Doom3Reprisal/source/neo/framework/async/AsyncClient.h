@@ -100,6 +100,7 @@ public:
 	bool				IsPortInitialized() { return clientPort.GetPort() != 0; }
 
 	bool				IsActive( void ) const { return active; }
+	float PresentationFraction() const;
 	int					GetLocalClientNum( void ) const { return clientNum; }
 	int					GetPrediction( void ) const;
 	int					GetTimeSinceLastPacket( void ) const;
@@ -110,7 +111,7 @@ public:
 	float				GetIncomingPacketLoss( void ) const;
 	int					GetPredictedFrames( void ) const { return lastFrameDelta; }
 
-	void				RunFrame( void );
+	void				RunFrame( bool independentPresent );
 	void				SendReliableGameMessage( const idBitMsg &msg );
 
 	void				SendVersionCheck( bool fromMenu = false );

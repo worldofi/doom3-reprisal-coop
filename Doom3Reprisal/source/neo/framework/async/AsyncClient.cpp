@@ -1801,7 +1801,14 @@ int idAsyncClient::UpdateTime( int clamp ) {
 idAsyncClient::RunFrame
 ==================
 */
-void idAsyncClient::RunFrame( void ) {
+float idAsyncClient::PresentationFraction() const {
+	if ( clientState != CS_INGAME ) {
+		return 1.0f;
+	}
+	return idMath::ClampFloat( 0.0f, 1.0f, float( gameTimeResidual + clientPredictTime ) / USERCMD_MSEC );
+}
+
+void idAsyncClient::RunFrame( bool independentPresent ) {
 	int			msec, size;
 	bool		newPacket;
 	idBitMsg	msg;
@@ -1819,13 +1826,14 @@ void idAsyncClient::RunFrame( void ) {
 
 	gameTimeResidual += msec;
 
-	// spin in place processing incoming packets until enough time lapsed to run a new game frame
+	// Poll without waiting during independent presentation. The fixed-step
+	// prediction loop below still runs only when a game tick is due.
 	do {
 
 		do {
 
 			// blocking read with game time residual timeout
-			newPacket = clientPort.GetPacketBlocking( from, msgBuf, size, sizeof( msgBuf ), USERCMD_MSEC - ( gameTimeResidual + clientPredictTime ) - 1 );
+			newPacket = independentPresent ? clientPort.GetPacket( from, msgBuf, size, sizeof( msgBuf ) ) : clientPort.GetPacketBlocking( from, msgBuf, size, sizeof( msgBuf ), USERCMD_MSEC - ( gameTimeResidual + clientPredictTime ) - 1 );
 			if ( newPacket ) {
 				msg.Init( msgBuf, sizeof( msgBuf ) );
 				msg.SetSize( size );
@@ -1838,7 +1846,7 @@ void idAsyncClient::RunFrame( void ) {
 
 		} while( newPacket );
 
-	} while( gameTimeResidual + clientPredictTime < USERCMD_MSEC );
+	} while( !independentPresent && gameTimeResidual + clientPredictTime < USERCMD_MSEC );
 
 	// update server list
 	serverList.RunFrame();
