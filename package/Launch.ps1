@@ -11,7 +11,7 @@
 $ErrorActionPreference='Stop'
 if(-not [Environment]::Is64BitOperatingSystem){throw 'Windows x64 is required'}
 if($Menu -and $Mode -eq 'Host'){
- Write-Host "Doom 3 Reprisal COOP 0.3.8-dev | Host | UDP $Port"
+ Write-Host "Doom 3 Reprisal COOP 0.4.0-dev | Host | UDP $Port"
  [Net.Dns]::GetHostAddresses([Net.Dns]::GetHostName()) | Where-Object { $_.AddressFamily -eq 'InterNetwork' -and $_.IPAddressToString -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.)' } | ForEach-Object {Write-Host "LAN/VPN: $($_.IPAddressToString)"}
  if((Read-Host 'Mapa: Enter = mars_city2, 1 = zacatek kampane') -eq '1'){$Map='game/mars_city1'}
  $FriendlyFire=(Read-Host 'Poskozeni spoluhrace? Enter = vypnuto, A = zapnuto') -eq 'A'

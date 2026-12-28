@@ -1,5 +1,5 @@
 diff --git a/Doom3Reprisal/source/neo/framework/BuildDefines.h b/Doom3Reprisal/source/neo/framework/BuildDefines.h
-index 691dc5c..b798383 100644
+index 691dc5c..bad71ea 100644
 --- a/Doom3Reprisal/source/neo/framework/BuildDefines.h
 +++ b/Doom3Reprisal/source/neo/framework/BuildDefines.h
 @@ -106,7 +106,7 @@ DOOM III gold:	33
@@ -7,10 +7,61 @@ index 691dc5c..b798383 100644
  Doom 3 Reprisal	43 (larger magazine snapshots)
  */
 -#define ASYNC_PROTOCOL_MINOR	(43)
-+#define ASYNC_PROTOCOL_MINOR	(1051) // Private Reprisal COOP snapshot format; reject incompatible clients.
++#define ASYNC_PROTOCOL_MINOR	(1052) // Private Reprisal COOP snapshot format; reject incompatible clients.
  #define ASYNC_PROTOCOL_VERSION	(( ASYNC_PROTOCOL_MAJOR << 16 ) + ASYNC_PROTOCOL_MINOR)
  
  #define MAX_ASYNC_CLIENTS		(32)
+diff --git a/Doom3Reprisal/source/neo/framework/Common.cpp b/Doom3Reprisal/source/neo/framework/Common.cpp
+index fe0cd2c..1342cd4 100644
+--- a/Doom3Reprisal/source/neo/framework/Common.cpp
++++ b/Doom3Reprisal/source/neo/framework/Common.cpp
+@@ -2527,7 +2527,17 @@ void idCommonLocal::Frame( void ) {
+ 
+ 		Com_UpdateFrameTime(); // DG: put updating com_frameTime into a function
+ 
+-		idAsyncNetwork::RunFrame();
++		// Multiplayer bypasses Session::Frame(), which enables independent
++		// presentation for single player.
++		const bool independentClient = idAsyncNetwork::client.IsActive() && !idAsyncNetwork::server.IsActive();
++		if ( independentClient ) {
++			com_independentPresent = true;
++			com_renderFraction = 1.0f;
++		}
++		idAsyncNetwork::RunFrame( independentClient );
++		if ( independentClient ) {
++			com_renderFraction = idAsyncNetwork::client.PresentationFraction();
++		}
+ 
+ 		if ( idAsyncNetwork::IsActive() ) {
+ 			if ( idAsyncNetwork::serverDedicated.GetInteger() != 1 ) {
+@@ -2565,13 +2575,22 @@ void idCommonLocal::Frame( void ) {
+ 		if ( com_editors == 0 )
+ #endif
+ 		{
+-			if ( com_independentPresent ) {
+-				const int limit = com_remakeFPS.GetInteger();
++			if ( com_independentPresent || independentClient ) {
++				float limit = com_remakeFPS.GetFloat();
++				if ( independentClient ) {
++					const float refresh = GLimp_GetDisplayRefresh();
++					if ( refresh > 0.0f && ( limit == 0.0f || refresh < limit ) ) {
++						limit = refresh;
++					}
++				}
+ 				if ( limit > 0 ) {
+ 					const double deadline = remakeFrameStart + 1000.0 / limit;
+-					const int rest = (int)( deadline - Sys_MillisecondsPrecise() );
+-					if ( rest > 1 ) { Sys_Sleep( rest - 1 ); }
+-					while ( Sys_MillisecondsPrecise() < deadline ) { Sys_Sleep( 0 ); }
++					// A real swap may have already paced this frame. Allow for timer
++					// and refresh-rate rounding before applying the fallback wait.
++					const double tolerance = independentClient && GLimp_GetSwapInterval() != 0 ? 0.5 : 0.0;
++					if ( Sys_MillisecondsPrecise() + tolerance < deadline ) {
++						Sys_SleepUntilPrecise( deadline );
++					}
+ 				}
+ 			} else if ( com_timescale.GetFloat() == 1.0f && GLimp_GetSwapInterval() != 0
+ 				&& fabsf(60.0f - GLimp_GetDisplayRefresh()) < 1.0f ) {
 diff --git a/Doom3Reprisal/source/neo/framework/Console.cpp b/Doom3Reprisal/source/neo/framework/Console.cpp
 index 32b3e79..08faf8b 100644
 --- a/Doom3Reprisal/source/neo/framework/Console.cpp
@@ -71,7 +122,7 @@ index 5db4c94..3341a2b 100644
  
  	if ( com_asyncSound.GetInteger() == 0 ) {
 diff --git a/Doom3Reprisal/source/neo/framework/async/AsyncClient.cpp b/Doom3Reprisal/source/neo/framework/async/AsyncClient.cpp
-index 6ec28cf..75c812d 100644
+index 6ec28cf..10513e8 100644
 --- a/Doom3Reprisal/source/neo/framework/async/AsyncClient.cpp
 +++ b/Doom3Reprisal/source/neo/framework/async/AsyncClient.cpp
 @@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
@@ -137,10 +188,89 @@ index 6ec28cf..75c812d 100644
  	userCmds[index][clientNum].gameFrame = gameFrame;
  	userCmds[index][clientNum].gameTime = gameTime;
  
+@@ -1752,7 +1801,14 @@ int idAsyncClient::UpdateTime( int clamp ) {
+ idAsyncClient::RunFrame
+ ==================
+ */
+-void idAsyncClient::RunFrame( void ) {
++float idAsyncClient::PresentationFraction() const {
++	if ( clientState != CS_INGAME ) {
++		return 1.0f;
++	}
++	return idMath::ClampFloat( 0.0f, 1.0f, float( gameTimeResidual + clientPredictTime ) / USERCMD_MSEC );
++}
++
++void idAsyncClient::RunFrame( bool independentPresent ) {
+ 	int			msec, size;
+ 	bool		newPacket;
+ 	idBitMsg	msg;
+@@ -1770,13 +1826,14 @@ void idAsyncClient::RunFrame( void ) {
+ 
+ 	gameTimeResidual += msec;
+ 
+-	// spin in place processing incoming packets until enough time lapsed to run a new game frame
++	// Poll without waiting during independent presentation. The fixed-step
++	// prediction loop below still runs only when a game tick is due.
+ 	do {
+ 
+ 		do {
+ 
+ 			// blocking read with game time residual timeout
+-			newPacket = clientPort.GetPacketBlocking( from, msgBuf, size, sizeof( msgBuf ), USERCMD_MSEC - ( gameTimeResidual + clientPredictTime ) - 1 );
++			newPacket = independentPresent ? clientPort.GetPacket( from, msgBuf, size, sizeof( msgBuf ) ) : clientPort.GetPacketBlocking( from, msgBuf, size, sizeof( msgBuf ), USERCMD_MSEC - ( gameTimeResidual + clientPredictTime ) - 1 );
+ 			if ( newPacket ) {
+ 				msg.Init( msgBuf, sizeof( msgBuf ) );
+ 				msg.SetSize( size );
+@@ -1789,7 +1846,7 @@ void idAsyncClient::RunFrame( void ) {
+ 
+ 		} while( newPacket );
+ 
+-	} while( gameTimeResidual + clientPredictTime < USERCMD_MSEC );
++	} while( !independentPresent && gameTimeResidual + clientPredictTime < USERCMD_MSEC );
+ 
+ 	// update server list
+ 	serverList.RunFrame();
+diff --git a/Doom3Reprisal/source/neo/framework/async/AsyncClient.h b/Doom3Reprisal/source/neo/framework/async/AsyncClient.h
+index 2609f8d..4e18603 100644
+--- a/Doom3Reprisal/source/neo/framework/async/AsyncClient.h
++++ b/Doom3Reprisal/source/neo/framework/async/AsyncClient.h
+@@ -100,6 +100,7 @@ public:
+ 	bool				IsPortInitialized() { return clientPort.GetPort() != 0; }
+ 
+ 	bool				IsActive( void ) const { return active; }
++	float PresentationFraction() const;
+ 	int					GetLocalClientNum( void ) const { return clientNum; }
+ 	int					GetPrediction( void ) const;
+ 	int					GetTimeSinceLastPacket( void ) const;
+@@ -110,7 +111,7 @@ public:
+ 	float				GetIncomingPacketLoss( void ) const;
+ 	int					GetPredictedFrames( void ) const { return lastFrameDelta; }
+ 
+-	void				RunFrame( void );
++	void				RunFrame( bool independentPresent );
+ 	void				SendReliableGameMessage( const idBitMsg &msg );
+ 
+ 	void				SendVersionCheck( bool fromMenu = false );
 diff --git a/Doom3Reprisal/source/neo/framework/async/AsyncNetwork.cpp b/Doom3Reprisal/source/neo/framework/async/AsyncNetwork.cpp
-index 0fb875a..40edec1 100644
+index 0fb875a..65eb79b 100644
 --- a/Doom3Reprisal/source/neo/framework/async/AsyncNetwork.cpp
 +++ b/Doom3Reprisal/source/neo/framework/async/AsyncNetwork.cpp
+@@ -170,13 +170,13 @@ void idAsyncNetwork::Shutdown( void ) {
+ idAsyncNetwork::RunFrame
+ ==================
+ */
+-void idAsyncNetwork::RunFrame( void ) {
++void idAsyncNetwork::RunFrame( bool independentClient ) {
+ 	if ( console->Active() ) {
+ 		usercmdGen->InhibitUsercmd( INHIBIT_ASYNC, true );
+ 	} else {
+ 		usercmdGen->InhibitUsercmd( INHIBIT_ASYNC, false );
+ 	}
+-	client.RunFrame();
++	client.RunFrame( independentClient );
+ 	server.RunFrame();
+ }
+ 
 @@ -197,6 +197,7 @@ void idAsyncNetwork::WriteUserCmdDelta( idBitMsg &msg, const usercmd_t &cmd, con
  		msg.WriteDeltaShort( base->angles[0], cmd.angles[0] );
  		msg.WriteDeltaShort( base->angles[1], cmd.angles[1] );
@@ -173,6 +303,19 @@ index 0fb875a..40edec1 100644
  }
  
  /*
+diff --git a/Doom3Reprisal/source/neo/framework/async/AsyncNetwork.h b/Doom3Reprisal/source/neo/framework/async/AsyncNetwork.h
+index a2cc1d6..59c0fd6 100644
+--- a/Doom3Reprisal/source/neo/framework/async/AsyncNetwork.h
++++ b/Doom3Reprisal/source/neo/framework/async/AsyncNetwork.h
+@@ -119,7 +119,7 @@ public:
+ 	static void				Init( void );
+ 	static void				Shutdown( void );
+ 	static bool				IsActive( void ) { return ( server.IsActive() || client.IsActive() ); }
+-	static void				RunFrame( void );
++	static void				RunFrame( bool independentClient = false );
+ 
+ 	static void				WriteUserCmdDelta( idBitMsg &msg, const usercmd_t &cmd, const usercmd_t *base );
+ 	static void				ReadUserCmdDelta( const idBitMsg &msg, usercmd_t &cmd, const usercmd_t *base );
 diff --git a/Doom3Reprisal/source/neo/framework/async/AsyncServer.cpp b/Doom3Reprisal/source/neo/framework/async/AsyncServer.cpp
 index 00653c2..15d99a8 100644
 --- a/Doom3Reprisal/source/neo/framework/async/AsyncServer.cpp
@@ -8544,7 +8687,7 @@ index 44ea67e..4d5e87a 100644
  /*
  ===============================================================================
 diff --git a/Doom3Reprisal/source/neo/game/Item.cpp b/Doom3Reprisal/source/neo/game/Item.cpp
-index 9472240..66fc96f 100644
+index 9472240..2f10891 100644
 --- a/Doom3Reprisal/source/neo/game/Item.cpp
 +++ b/Doom3Reprisal/source/neo/game/Item.cpp
 @@ -82,6 +82,13 @@ idItem::idItem() {
@@ -8555,7 +8698,7 @@ index 9472240..66fc96f 100644
 +
 +	//coop
 +	for (int i=0; i < MAX_CLIENTS; i++) {
-+		clientPickedItem[i] = false;
++		coopPickupOwner[i] = -1;
 +	}
 +	firstTimePicked = true;
  }
@@ -8569,7 +8712,17 @@ index 9472240..66fc96f 100644
  	if ( thinkFlags & TH_THINK ) {
  		if ( spin ) {
  			idAngles	ang;
-@@ -396,7 +404,7 @@ void idItem::Spawn( void ) {
+@@ -366,6 +374,9 @@ idItem::Spawn
+ ================
+ */
+ void idItem::Spawn( void ) {
++	if ( IsPersonalCoopPickup() ) {
++		fl.coopNetworkSync = true;
++	}
+ 	idStr		giveTo;
+ 	idEntity *	ent;
+ 	float		tsize;
+@@ -396,7 +407,7 @@ void idItem::Spawn( void ) {
  		PostEventMS( &EV_Touch, 0, ent, 0 );
  	}
  
@@ -8578,7 +8731,7 @@ index 9472240..66fc96f 100644
  		spin = true;
  		BecomeActive( TH_THINK );
  	}
-@@ -440,9 +448,29 @@ bool idItem::GiveToPlayer( idPlayer *player ) {
+@@ -440,9 +451,29 @@ bool idItem::GiveToPlayer( idPlayer *player ) {
  	if ( player == NULL ) {
  		return false;
  	}
@@ -8608,7 +8761,7 @@ index 9472240..66fc96f 100644
  		return player->GiveInventoryItem( &spawnArgs );
  	}
  
-@@ -651,6 +679,23 @@ void idItem::PlaceWeaponModules() {
+@@ -651,12 +682,96 @@ void idItem::PlaceWeaponModules() {
  	}
  }
  
@@ -8632,10 +8785,36 @@ index 9472240..66fc96f 100644
  /*
  ================
  idItem::Pickup
-@@ -658,6 +703,53 @@ idItem::Pickup
+ ================
  */
++bool idItem::IsPersonalCoopPickup() const {
++	if ( gameLocal.gameType != GAME_COOP || spawnArgs.GetBool( "inv_carry" ) ||
++		spawnArgs.GetBool( "inv_objective" ) || spawnArgs.GetBool( "dropped" ) ||
++		spawnArgs.GetBool( "no_touch" ) ) {
++		return false;
++	}
++	return *spawnArgs.GetString( "inv_weapon" ) || spawnArgs.MatchPrefix( "inv_ammo_" ) ||
++		spawnArgs.FindKey( "inv_health" ) || spawnArgs.FindKey( "inv_armor" );
++}
++
  bool idItem::Pickup( idPlayer *player ) {
- 
++	if ( IsPersonalCoopPickup() ) {
++		if ( !gameLocal.isServer || !player || player->health <= 0 || player->spectating ) {
++			return false;
++		}
++		const int slot = player->entityNumber;
++		const int owner = gameLocal.GetSpawnId( player );
++		if ( coopPickupOwner[slot] == owner || !GiveToPlayer( player ) ) {
++			return false;
++		}
++		coopPickupOwner[slot] = owner;
++		if ( firstTimePicked ) {
++			firstTimePicked = false;
++			ActivateTargets( player );
++		}
++		return true;
++	}
++
 +	float respawn = spawnArgs.GetFloat( "respawn" );
 +	bool dropped = spawnArgs.GetBool( "dropped" );
 +	bool no_respawn = spawnArgs.GetBool( "no_respawn" );
@@ -8645,9 +8824,6 @@ index 9472240..66fc96f 100644
 +	}
 +
 +	if ( gameLocal.isClient && gameLocal.mpGame.IsGametypeCoopBased() ) { //client-side pickup for coop
-+		if (player && gameLocal.serverInfo.GetBool("si_onePickupPerPlayer") && (player->entityNumber != gameLocal.localClientNum)) { //One Pickup per player clientside behaviour
-+			return false;
-+		}
 +		if ( !CS_GiveToPlayer( player ) ) {
 +			return false;
 +		}
@@ -8679,47 +8855,29 @@ index 9472240..66fc96f 100644
 +	
 +	//server-side - Singleplayer pickup
 +
-+	if (player && gameLocal.serverInfo.GetBool("si_onePickupPerPlayer") && clientPickedItem[player->entityNumber] && gameLocal.mpGame.IsGametypeCoopBased()) { //COOP
-+		return false; //this player already picked this item
-+	}
-+
+ 
  	if ( !GiveToPlayer( player ) ) {
  		// These Hell pickups arm trigger_once entities. A carried weapon and
- 		// full reserve must not skip the encounter. Leave the ammo available
-@@ -673,8 +765,9 @@ bool idItem::Pickup( idPlayer *player ) {
- 		}
+@@ -674,7 +789,7 @@ bool idItem::Pickup( idPlayer *player ) {
  		return false;
  	}
-+	clientPickedItem[player->entityNumber] = true;
  
 -	if ( gameLocal.isServer ) {
 +	if ( gameLocal.isServer && !gameLocal.mpGame.IsGametypeCoopBased() ) { //not sending events in coop
  		ServerSendEvent( EVENT_PICKUP, NULL, false, -1 );
  	}
  
-@@ -690,28 +783,30 @@ bool idItem::Pickup( idPlayer *player ) {
+@@ -689,29 +804,16 @@ bool idItem::Pickup( idPlayer *player ) {
+ 	// play pickup sound
  	StartSound( "snd_acquire", SND_CHANNEL_ITEM, 0, false, NULL );
  
- 	// trigger our targets
--	ActivateTargets( player );
-+	if (firstTimePicked || !gameLocal.serverInfo.GetBool("si_onePickupPerPlayer") || !gameLocal.mpGame.IsGametypeCoopBased()) {
-+		firstTimePicked = false; //COOP: used only when si_onePickupPerPlayer enabled
-+		ActivateTargets( player );
-+	}
- 
+-	// trigger our targets
+ 	ActivateTargets( player );
+-
 -	// clear our contents so the object isn't picked up twice
--	GetPhysics()->SetContents( 0 );
-+	if (!gameLocal.serverInfo.GetBool("si_onePickupPerPlayer") || !gameLocal.mpGame.IsGametypeCoopBased()) { //COOP: enable multiple pickups with si_onePickupPerPlayer enabled
-+		// clear our contents so the object isn't picked up twice
-+		GetPhysics()->SetContents( 0 );
-+	}
- 
- 	// hide the model
-+
-+	//COOP: if si_onePickupPerPlayer enabled, then only hide the model when the local player pick it.
-+	if (!gameLocal.serverInfo.GetBool("si_onePickupPerPlayer") || (player->entityNumber == gameLocal.localClientNum) || !gameLocal.mpGame.IsGametypeCoopBased()) 
-+	{
-+
+ 	GetPhysics()->SetContents( 0 );
+-
+-	// hide the model
  	Hide();
  
  	// add the highlight shell
@@ -8740,29 +8898,52 @@ index 9472240..66fc96f 100644
  	if ( respawn && !dropped && !no_respawn ) {
  		const char *sfx = spawnArgs.GetString( "fxRespawn" );
  		if ( sfx && *sfx ) {
-@@ -721,13 +816,20 @@ bool idItem::Pickup( idPlayer *player ) {
- 	} else if ( !spawnArgs.GetBool( "inv_objective" ) && !no_respawn ) {
- 		// give some time for the pickup sound to play
- 		// FIXME: Play on the owner
--		if ( !spawnArgs.GetBool( "inv_carry" ) ) {
-+		if ( !spawnArgs.GetBool( "inv_carry" ) && !gameLocal.serverInfo.GetBool("si_onePickupPerPlayer") ) {
- 			PostEventMS( &EV_Remove, 5000 );
- 		}
- 	}
- 
- 	BecomeInactive( TH_THINK );
- 	return true;
-+
-+	} else {
-+
-+	return false; //should this return false?
-+
+@@ -750,6 +852,20 @@ idItem::WriteFromSnapshot
+ */
+ void idItem::WriteToSnapshot( idBitMsgDelta &msg ) const {
+ 	msg.WriteBits( IsHidden(), 1 );
++	if ( gameLocal.gameType == GAME_COOP ) {
++		const bool personal = IsPersonalCoopPickup();
++		msg.WriteBits( personal, 1 );
++		if ( personal ) {
++			unsigned int claims = 0;
++			for ( int i = 0; i < MAX_CLIENTS; ++i ) {
++				const idEntity *player = gameLocal.entities[i];
++				if ( player && coopPickupOwner[i] == gameLocal.GetSpawnId( player ) ) {
++					claims |= 1U << i;
++				}
++			}
++			msg.WriteInt( claims );
++		}
 +	}
-+
  }
  
  /*
-@@ -773,6 +875,14 @@ idItem::ClientReceiveEvent
+@@ -758,7 +874,22 @@ idItem::ReadFromSnapshot
+ ================
+ */
+ void idItem::ReadFromSnapshot( const idBitMsgDelta &msg ) {
+-	if ( msg.ReadBits( 1 ) ) {
++	bool hidden = msg.ReadBits( 1 ) != 0;
++	if ( gameLocal.gameType == GAME_COOP && msg.ReadBits( 1 ) ) {
++		const unsigned int claims = msg.ReadInt();
++		const bool picked = gameLocal.localClientNum >= 0 && ( claims & ( 1U << gameLocal.localClientNum ) ) != 0;
++		const bool wasPicked = coopPickupOwner[0] == 1;
++		if ( picked && !wasPicked ) {
++			StartSound( "snd_acquire", SND_CHANNEL_ITEM, 0, false, NULL );
++			if ( itemShellHandle != -1 ) {
++				gameRenderWorld->FreeEntityDef( itemShellHandle );
++				itemShellHandle = -1;
++			}
++		}
++		coopPickupOwner[0] = picked ? 1 : 0;
++		hidden |= picked;
++	}
++	if ( hidden ) {
+ 		Hide();
+ 	} else {
+ 		Show();
+@@ -773,6 +904,14 @@ idItem::ClientReceiveEvent
  bool idItem::ClientReceiveEvent( int event, int time, const idBitMsg &msg ) {
  
  	switch( event ) {
@@ -8777,7 +8958,7 @@ index 9472240..66fc96f 100644
  		case EVENT_PICKUP: {
  
  			// play pickup sound
-@@ -826,7 +936,8 @@ idItem::Event_Touch
+@@ -826,7 +965,8 @@ idItem::Event_Touch
  ================
  */
  void idItem::Event_Touch( idEntity *other, trace_t *trace ) {
@@ -8787,7 +8968,7 @@ index 9472240..66fc96f 100644
  		return;
  	}
  
-@@ -843,6 +954,20 @@ idItem::Event_Trigger
+@@ -843,6 +983,20 @@ idItem::Event_Trigger
  ================
  */
  void idItem::Event_Trigger( idEntity *activator ) {
@@ -8808,7 +8989,7 @@ index 9472240..66fc96f 100644
  
  	// A story relay reveals the cabinet for a normal touch pickup. It must
  	// never award the weapon remotely or respawn it on a repeat activation.
-@@ -859,6 +984,19 @@ void idItem::Event_Trigger( idEntity *activator ) {
+@@ -859,6 +1013,19 @@ void idItem::Event_Trigger( idEntity *activator ) {
  
  	if ( !canPickUp && spawnArgs.GetBool( "triggerFirst" ) ) {
  		canPickUp = true;
@@ -8828,7 +9009,7 @@ index 9472240..66fc96f 100644
  		return;
  	}
  
-@@ -873,7 +1011,7 @@ idItem::Event_Respawn
+@@ -873,7 +1040,7 @@ idItem::Event_Respawn
  ================
  */
  void idItem::Event_Respawn( void ) {
@@ -8837,7 +9018,7 @@ index 9472240..66fc96f 100644
  		ServerSendEvent( EVENT_RESPAWN, NULL, false, -1 );
  	}
  	BecomeActive( TH_THINK );
-@@ -892,7 +1030,7 @@ idItem::Event_RespawnFx
+@@ -892,7 +1059,7 @@ idItem::Event_RespawnFx
  ================
  */
  void idItem::Event_RespawnFx( void ) {
@@ -8846,7 +9027,7 @@ index 9472240..66fc96f 100644
  		ServerSendEvent( EVENT_RESPAWNFX, NULL, false, -1 );
  	}
  	const char *sfx = spawnArgs.GetString( "fxRespawn" );
-@@ -967,6 +1105,11 @@ bool idItemPowerup::GiveToPlayer( idPlayer *player ) {
+@@ -967,6 +1134,11 @@ bool idItemPowerup::GiveToPlayer( idPlayer *player ) {
  	if ( player->spectating ) {
  		return false;
  	}
@@ -8858,7 +9039,7 @@ index 9472240..66fc96f 100644
  	player->GivePowerUp( type, time * 1000 );
  	if ( type == BERSERK ) CampaignHordes::BerserkPickup( name, player );
  	return true;
-@@ -1022,6 +1165,7 @@ idObjective::Spawn
+@@ -1022,6 +1194,7 @@ idObjective::Spawn
  */
  void idObjective::Spawn( void ) {
  	Hide();
@@ -8866,7 +9047,7 @@ index 9472240..66fc96f 100644
  	PostEventMS( &EV_CamShot, 250 );
  }
  
-@@ -1066,8 +1210,16 @@ static bool OwnsObjectiveNotice( idPlayer *player, const idDict &args, int kind
+@@ -1066,8 +1239,16 @@ static bool OwnsObjectiveNotice( idPlayer *player, const idDict &args, int kind
  }
  
  void idObjective::Event_Trigger( idEntity *activator ) {
@@ -8884,7 +9065,7 @@ index 9472240..66fc96f 100644
  
  		//Pickup( player );
  
-@@ -1102,7 +1254,6 @@ void idObjective::Event_Trigger( idEntity *activator ) {
+@@ -1102,7 +1283,6 @@ void idObjective::Event_Trigger( idEntity *activator ) {
  						}
  					}
  				}
@@ -8892,7 +9073,7 @@ index 9472240..66fc96f 100644
  				PostEventMS( &EV_GetPlayerPos, 2000 );
  			}
  		}
-@@ -1118,7 +1269,11 @@ void idObjective::Event_GetPlayerPos() {
+@@ -1118,7 +1298,11 @@ void idObjective::Event_GetPlayerPos() {
  	idPlayer *player = gameLocal.GetLocalPlayer();
  	if ( player ) {
  		playerPos = player->GetPhysics()->GetOrigin();
@@ -8905,7 +9086,7 @@ index 9472240..66fc96f 100644
  	}
  }
  
-@@ -1146,13 +1301,85 @@ void idObjective::Event_HideObjective(idEntity *e) {
+@@ -1146,11 +1330,83 @@ void idObjective::Event_HideObjective(idEntity *e) {
  		idVec3 v = player->GetPhysics()->GetOrigin() - playerPos;
  		if ( v.Length() > 64.0f ) {
  			player->HideObjective();
@@ -8923,10 +9104,10 @@ index 9472240..66fc96f 100644
 +			} else {
 +				PostEventMS( &EV_HideObjective, 100, player );
 +			}
- 		}
- 	}
- }
- 
++		}
++	}
++}
++
 +/*
 +================
 +idObjective::CS_Event_Trigger
@@ -8982,18 +9163,16 @@ index 9472240..66fc96f 100644
 +		case EVENT_TRIGGER: {
 +			CS_Event_Trigger(NULL);
 +			return true;
-+		}
+ 		}
 +		default:
 +			break;
-+	}
+ 	}
 +
 +	return idItem::ClientReceiveEvent( event, time, msg );
-+}
-+
- /*
- ===============================================================================
+ }
  
-@@ -1185,6 +1412,16 @@ bool idVideoCDItem::GiveToPlayer( idPlayer *player ) {
+ /*
+@@ -1185,6 +1441,16 @@ bool idVideoCDItem::GiveToPlayer( idPlayer *player ) {
  	return true;
  }
  
@@ -9010,16 +9189,15 @@ index 9472240..66fc96f 100644
  /*
  ===============================================================================
  
-@@ -1202,9 +1439,28 @@ idPDAItem::GiveToPlayer
+@@ -1202,9 +1468,28 @@ idPDAItem::GiveToPlayer
  ================
  */
  bool idPDAItem::GiveToPlayer(idPlayer *player) {
 +	if (gameLocal.isClient && gameLocal.mpGame.IsGametypeCoopBased()) { //disable pda pickup in COOP to avoid crash
 +		return true;
 +	}
- 	const char *str = spawnArgs.GetString( "pda_name" );
- 	if ( player ) {
--		player->GivePDA( str, &spawnArgs );
++	const char *str = spawnArgs.GetString( "pda_name" );
++	if ( player ) {
 +		if (gameLocal.mpGame.IsGametypeCoopBased()) {
 +			gameLocal.SaveGlobalInventory(&spawnArgs);
 +		}
@@ -9034,13 +9212,14 @@ index 9472240..66fc96f 100644
 +================
 +*/
 +bool idPDAItem::CS_GiveToPlayer(idPlayer *player) {
-+	const char *str = spawnArgs.GetString( "pda_name" );
-+	if ( player ) {
+ 	const char *str = spawnArgs.GetString( "pda_name" );
+ 	if ( player ) {
+-		player->GivePDA( str, &spawnArgs );
 +		player->CS_GivePDA( str, &spawnArgs );
  	}
  	return true;
  }
-@@ -1231,6 +1487,7 @@ idMoveableItem::idMoveableItem() {
+@@ -1231,6 +1516,7 @@ idMoveableItem::idMoveableItem() {
  	trigger = NULL;
  	smoke = NULL;
  	smokeTime = 0;
@@ -9048,15 +9227,34 @@ index 9472240..66fc96f 100644
  }
  
  /*
-@@ -1378,6 +1635,7 @@ idMoveableItem::Pickup
+@@ -1378,8 +1664,9 @@ idMoveableItem::Pickup
  ================
  */
  bool idMoveableItem::Pickup( idPlayer *player ) {
 +	
  	bool ret = idItem::Pickup( player );
- 	if ( ret ) {
+-	if ( ret ) {
++	if ( ret && !IsPersonalCoopPickup() ) {
  		trigger->SetContents( 0 );
-@@ -1577,9 +1835,28 @@ idMoveablePDAItem::GiveToPlayer
+ 	}
+ 	return ret;
+@@ -1512,6 +1799,7 @@ idMoveableItem::WriteToSnapshot
+ */
+ void idMoveableItem::WriteToSnapshot( idBitMsgDelta &msg ) const {
+ 	physicsObj.WriteToSnapshot( msg );
++	if ( gameLocal.gameType == GAME_COOP ) idItem::WriteToSnapshot( msg );
+ }
+ 
+ /*
+@@ -1521,6 +1809,7 @@ idMoveableItem::ReadFromSnapshot
+ */
+ void idMoveableItem::ReadFromSnapshot( const idBitMsgDelta &msg ) {
+ 	physicsObj.ReadFromSnapshot( msg );
++	if ( gameLocal.gameType == GAME_COOP ) idItem::ReadFromSnapshot( msg );
+ 	if ( msg.HasChanged() ) {
+ 		UpdateVisuals();
+ 	}
+@@ -1577,9 +1866,28 @@ idMoveablePDAItem::GiveToPlayer
  ================
  */
  bool idMoveablePDAItem::GiveToPlayer(idPlayer *player) {
@@ -9086,7 +9284,7 @@ index 9472240..66fc96f 100644
  	}
  	return true;
  }
-@@ -1622,6 +1899,11 @@ idItemRemover::Event_Trigger
+@@ -1622,6 +1930,11 @@ idItemRemover::Event_Trigger
  ================
  */
  void idItemRemover::Event_Trigger( idEntity *activator ) {
@@ -9098,7 +9296,7 @@ index 9472240..66fc96f 100644
  	if ( activator->IsType( idPlayer::Type ) ) {
  		RemoveItem( static_cast<idPlayer *>(activator) );
  	}
-@@ -1675,6 +1957,7 @@ idObjectiveComplete::Spawn
+@@ -1675,6 +1988,7 @@ idObjectiveComplete::Spawn
  */
  void idObjectiveComplete::Spawn( void ) {
  	spawnArgs.SetBool( "objEnabled", false );
@@ -9106,7 +9304,7 @@ index 9472240..66fc96f 100644
  	Hide();
  }
  
-@@ -1684,11 +1967,20 @@ idObjectiveComplete::Event_Trigger
+@@ -1684,11 +1998,20 @@ idObjectiveComplete::Event_Trigger
  ================
  */
  void idObjectiveComplete::Event_Trigger( idEntity *activator ) {
@@ -9128,7 +9326,7 @@ index 9472240..66fc96f 100644
  		RemoveItem( player );
  
  		if ( spawnArgs.GetString( "inv_objective", NULL ) ) {
-@@ -1712,7 +2004,11 @@ void idObjectiveComplete::Event_GetPlayerPos() {
+@@ -1712,7 +2035,11 @@ void idObjectiveComplete::Event_GetPlayerPos() {
  	idPlayer *player = gameLocal.GetLocalPlayer();
  	if ( player ) {
  		playerPos = player->GetPhysics()->GetOrigin();
@@ -9141,7 +9339,7 @@ index 9472240..66fc96f 100644
  	}
  }
  
-@@ -1734,7 +2030,59 @@ void idObjectiveComplete::Event_HideObjective( idEntity *e ) {
+@@ -1734,7 +2061,59 @@ void idObjectiveComplete::Event_HideObjective( idEntity *e ) {
  			player->HideObjective();
  			PostEventMS( &EV_Remove, 0 );
  		} else {
@@ -9203,7 +9401,7 @@ index 9472240..66fc96f 100644
 +	return idEntity::ClientReceiveEvent( event, time, msg );
 +}
 diff --git a/Doom3Reprisal/source/neo/game/Item.h b/Doom3Reprisal/source/neo/game/Item.h
-index 98c80a8..2ba7637 100644
+index 98c80a8..c82e522 100644
 --- a/Doom3Reprisal/source/neo/game/Item.h
 +++ b/Doom3Reprisal/source/neo/game/Item.h
 @@ -44,7 +44,6 @@ class idItem : public idEntity {
@@ -9229,17 +9427,26 @@ index 98c80a8..2ba7637 100644
  		EVENT_MAXEVENTS
  	};
  
-@@ -81,6 +83,9 @@ private:
+@@ -75,12 +77,18 @@ public:
+ 	virtual void			WriteToSnapshot( idBitMsgDelta &msg ) const;
+ 	virtual void			ReadFromSnapshot( const idBitMsgDelta &msg );
+ 
++protected:
++	bool IsPersonalCoopPickup() const;
++
+ private:
+ 	bool					RemoveRetiredModule();
+ 	idVec3					orgOrigin;
  	bool					spin;
  	bool					pulse;
  	bool					canPickUp;
 +	//specific coop stuff
-+	bool					clientPickedItem[MAX_CLIENTS]; //added by Stradex for when si_onePickupPerPlayer is enabled
++	int coopPickupOwner[MAX_CLIENTS];
 +	bool					firstTimePicked; //to avoid activate targets multiple times
  
  	// for item pulse effect
  	int						itemShellHandle;
-@@ -130,9 +135,16 @@ public:
+@@ -130,9 +138,16 @@ public:
  
  	void					Spawn();
  
@@ -9256,7 +9463,7 @@ index 98c80a8..2ba7637 100644
  	void					Event_Trigger( idEntity *activator );
  	void					Event_HideObjective( idEntity *e );
  	void					Event_GetPlayerPos();
-@@ -145,6 +157,7 @@ public:
+@@ -145,6 +160,7 @@ public:
  
  	void					Spawn();
  	virtual bool			GiveToPlayer( idPlayer *player );
@@ -9264,7 +9471,7 @@ index 98c80a8..2ba7637 100644
  };
  
  class idPDAItem : public idItem {
-@@ -152,6 +165,7 @@ public:
+@@ -152,6 +168,7 @@ public:
  	CLASS_PROTOTYPE( idPDAItem );
  
  	virtual bool			GiveToPlayer( idPlayer *player );
@@ -9272,7 +9479,7 @@ index 98c80a8..2ba7637 100644
  };
  
  class idMoveableItem : public idItem {
-@@ -191,6 +205,7 @@ public:
+@@ -191,6 +208,7 @@ public:
  	CLASS_PROTOTYPE( idMoveablePDAItem );
  
  	virtual bool			GiveToPlayer( idPlayer *player );
@@ -9280,7 +9487,7 @@ index 98c80a8..2ba7637 100644
  };
  
  /*
-@@ -223,9 +238,16 @@ public:
+@@ -223,9 +241,16 @@ public:
  
  	void					Spawn();
  
@@ -12357,7 +12564,7 @@ index 15fc2eb..baa2f8d 100644
  
  ID_INLINE idMultiplayerGame::gameState_t idMultiplayerGame::GetGameState( void ) const {
 diff --git a/Doom3Reprisal/source/neo/game/Player.cpp b/Doom3Reprisal/source/neo/game/Player.cpp
-index 9cd8e07..6bd99b8 100644
+index 9cd8e07..1419592 100644
 --- a/Doom3Reprisal/source/neo/game/Player.cpp
 +++ b/Doom3Reprisal/source/neo/game/Player.cpp
 @@ -2,7 +2,7 @@
@@ -12689,6 +12896,15 @@ index 9cd8e07..6bd99b8 100644
  
  	if ( !idStr::Icmpn( statname, "ammo_", 5 ) ) {
  		i = AmmoIndexForAmmoClass( statname );
+@@ -1196,7 +1278,7 @@ bool idInventory::Give( idPlayer *owner, const idDict &spawnArgs, const char *st
+ 
+ 			if ( !gameLocal.world->spawnArgs.GetBool( "no_Weapons" ) || ( weaponName == "weapon_fists" ) || ( weaponName == "weapon_soulcube" ) ) {
+ 				if ( ( weapons & ( 1 << i ) ) == 0 || gameLocal.isMultiplayer ) {
+-					if ( owner->GetUserInfo()->GetBool( "ui_autoSwitch" ) && idealWeapon &&
++					if ( gameLocal.gameType != GAME_COOP && owner->GetUserInfo()->GetBool( "ui_autoSwitch" ) && idealWeapon &&
+ 						 ( gameLocal.isMultiplayer || weaponName != "weapon_soulcube" ) ) {
+ 						assert( !gameLocal.isClient );
+ 						*idealWeapon = i;
 @@ -1223,6 +1305,33 @@ bool idInventory::Give( idPlayer *owner, const idDict &spawnArgs, const char *st
  			}
  		}
@@ -13119,7 +13335,7 @@ index 9cd8e07..6bd99b8 100644
  
  	origin = spot->GetPhysics()->GetOrigin();
  	origin[2] += 4.0f + CM_BOX_EPSILON;		// move up to make sure the player is at least an epsilon above the floor
-@@ -2810,12 +3182,44 @@ idPlayer::SpawnFromSpawnSpot
+@@ -2810,12 +3182,90 @@ idPlayer::SpawnFromSpawnSpot
  Chooses a spawn location and spawns the player
  ============
  */
@@ -13149,12 +13365,59 @@ index 9cd8e07..6bd99b8 100644
 +	return false;
 +}
 +
++bool idPlayer::FindCoopDeathSpawn( idVec3 &origin, idAngles &angles ) {
++	if ( !coopDeathSpawnPending || !gameLocal.isServer || gameLocal.gameType != GAME_COOP || spectating ) {
++		return false;
++	}
++	coopDeathSpawnPending = false;
++
++	const float half = pm_bboxwidth.GetFloat() * 0.5f;
++	const idBounds box( idVec3( -half, -half, 0 ), idVec3( half, half, pm_normalheight.GetFloat() ) );
++	const idVec3 start = coopDeathOrigin + idVec3( 0, 0, 24 );
++	for ( int ring = 0; ring < 4; ++ring ) {
++		for ( int direction = 0; direction < ( ring ? 8 : 1 ); ++direction ) {
++			const idVec3 offset = idAngles( 0, direction * 45.0f, 0 ).ToForward() * ( ring * ( 2 * half + 12 ) );
++			const idVec3 candidate = start + offset;
++			trace_t trace;
++			if ( ring && gameLocal.clip.TraceBounds( trace, start, candidate, box, MASK_PLAYERSOLID & ~CONTENTS_BODY, this ) ) {
++				continue;
++			}
++			if ( !gameLocal.clip.TraceBounds( trace, candidate, candidate - idVec3( 0, 0, 80 ), box, MASK_PLAYERSOLID, this )
++				|| trace.c.normal.z < 0.7f || ( trace.c.entityNum != ENTITYNUM_WORLD && trace.c.entityNum < MAX_CLIENTS ) ) {
++				continue;
++			}
++			const idVec3 landed = trace.endpos + idVec3( 0, 0, CM_CLIP_EPSILON );
++			if ( gameLocal.clip.TraceBounds( trace, landed, landed, box, MASK_PLAYERSOLID, this ) ) {
++				continue;
++			}
++			idEntity *touching[MAX_GENTITIES];
++			const int count = gameLocal.clip.EntitiesTouchingBounds( box.Translate( landed ), CONTENTS_TRIGGER, touching, MAX_GENTITIES );
++			bool hazard = false;
++			for ( int i = 0; i < count; ++i ) {
++				if ( !idStr::Icmpn( touching[i]->GetEntityDefName(), "trigger_hurt", 12 ) ) {
++					hazard = true;
++					break;
++				}
++			}
++			if ( !hazard ) {
++				origin = landed;
++				angles.Set( 0, coopDeathYaw, 0 );
++				return true;
++			}
++		}
++	}
++	return false;
++}
++
  void idPlayer::SpawnFromSpawnSpot( void ) {
  	idVec3		spawn_origin;
  	idAngles	spawn_angles;
  
- 	SelectInitialSpawnPoint( spawn_origin, spawn_angles );
-+	FindCoopSpawn(spawn_origin);
+-	SelectInitialSpawnPoint( spawn_origin, spawn_angles );
++	if ( !FindCoopDeathSpawn( spawn_origin, spawn_angles ) ) {
++		SelectInitialSpawnPoint( spawn_origin, spawn_angles );
++		FindCoopSpawn( spawn_origin );
++	}
  	SpawnToPoint( spawn_origin, spawn_angles );
 +
 +	if (gameLocal.isServer && gameLocal.mpGame.IsGametypeCoopBased() && firstTimeSpawnedInMap && entityNumber != gameLocal.localClientNum) { //Give all pdas, keys and security stuff that the server already stores
@@ -13164,7 +13427,7 @@ index 9cd8e07..6bd99b8 100644
  }
  
  /*
-@@ -2829,14 +3233,19 @@ Initializes all non-persistant parts of playerState
+@@ -2829,14 +3279,19 @@ Initializes all non-persistant parts of playerState
  when called here with spectating set to true, just place yourself and init
  ============
  */
@@ -13184,7 +13447,7 @@ index 9cd8e07..6bd99b8 100644
  
  	fl.noknockback = false;
  
-@@ -2865,6 +3274,16 @@ void idPlayer::SpawnToPoint( const idVec3 &spawn_origin, const idAngles &spawn_a
+@@ -2865,6 +3320,16 @@ void idPlayer::SpawnToPoint( const idVec3 &spawn_origin, const idAngles &spawn_a
  		SetOrigin( spec_origin );
  	}
  
@@ -13201,7 +13464,7 @@ index 9cd8e07..6bd99b8 100644
  	// if this is the first spawn of the map, we don't have a usercmd yet,
  	// so the delta angles won't be correct.  This will be fixed on the first think.
  	viewAngles = ang_zero;
-@@ -2901,6 +3320,7 @@ void idPlayer::SpawnToPoint( const idVec3 &spawn_origin, const idAngles &spawn_a
+@@ -2901,6 +3366,7 @@ void idPlayer::SpawnToPoint( const idVec3 &spawn_origin, const idAngles &spawn_a
  	if ( !spectating ) {
  		physicsObj.SetClipMask( MASK_PLAYERSOLID ); // the clip mask is usually maintained in Move(), but KillBox requires it
  		gameLocal.KillBox( this );
@@ -13209,7 +13472,7 @@ index 9cd8e07..6bd99b8 100644
  	}
  
  	// don't allow full run speed for a bit
-@@ -2917,6 +3337,8 @@ void idPlayer::SpawnToPoint( const idVec3 &spawn_origin, const idAngles &spawn_a
+@@ -2917,6 +3383,8 @@ void idPlayer::SpawnToPoint( const idVec3 &spawn_origin, const idAngles &spawn_a
  
  	BecomeActive( TH_THINK );
  
@@ -13218,7 +13481,7 @@ index 9cd8e07..6bd99b8 100644
  	// run a client frame to drop exactly to the floor,
  	// initialize animations and other things
  	Think();
-@@ -2986,13 +3408,13 @@ static int SuitArmorLimit( int level ) {
+@@ -2986,13 +3454,13 @@ static int SuitArmorLimit( int level ) {
  }
  
  static bool HasSteroid( const idPlayer &player, medSteroid_t steroid ) {
@@ -13234,7 +13497,7 @@ index 9cd8e07..6bd99b8 100644
  	if ( HasSteroid(player,item) ) return true;
  	const char *map=gameLocal.GetMapName();
  	return !idStr::IcmpPath(map,"maps/game/reprisal_module_range.map") ||
-@@ -3037,7 +3459,7 @@ float idPlayer::MeleeAttackRate() const {
+@@ -3037,7 +3505,7 @@ float idPlayer::MeleeAttackRate() const {
  static void FundRemainingMedUpgrades( idPlayer &player );
  
  void idPlayer::ApplyCampaignVitals( bool restoreSavedStamina ) {
@@ -13243,7 +13506,7 @@ index 9cd8e07..6bd99b8 100644
  		bool fundRemaining = false;
  		// Funding is a lifetime entitlement. Reloads and return visits cannot pay it twice.
  		const idDict *rules = gameLocal.FindEntityDefDict( "healthstation_upgrades", false );
-@@ -3364,11 +3786,55 @@ Saves any inventory and player stats when changing levels.
+@@ -3364,11 +3832,55 @@ Saves any inventory and player stats when changing levels.
  static const char *const PISTOL_MODULE_OWNED = "remake_pistol_impact_owned";
  static const char *const SMG_MAGAZINE_OWNED = "reprisal_smg_magazine_owned";
  
@@ -13300,7 +13563,7 @@ index 9cd8e07..6bd99b8 100644
  	if ( !gameLocal.isMultiplayer ) {
  		playerInfo.SetBool( "rp_ng_plus", spawnArgs.GetBool( "rp_ng_plus" ) );
  		playerInfo.SetBool( "remake_campaign_complete", gameLocal.world && gameLocal.world->spawnArgs.GetBool( "remake_campaign_complete" ) );
-@@ -3442,7 +3908,8 @@ void idPlayer::SavePersistantInfo( void ) {
+@@ -3442,7 +3954,8 @@ void idPlayer::SavePersistantInfo( void ) {
  			playerInfo.SetInt( "maxhealth", inventory.maxHealth );
  		}
  	}
@@ -13310,7 +13573,7 @@ index 9cd8e07..6bd99b8 100644
  	playerInfo.SetInt( "current_weapon", currentWeapon );
  }
  
-@@ -3454,7 +3921,7 @@ Restores any inventory and player stats when changing levels.
+@@ -3454,7 +3967,7 @@ Restores any inventory and player stats when changing levels.
  ===============
  */
  void idPlayer::RestorePersistantInfo( void ) {
@@ -13319,7 +13582,7 @@ index 9cd8e07..6bd99b8 100644
  		gameLocal.persistentPlayerInfo[entityNumber].Clear();
  	}
  
-@@ -3473,6 +3940,21 @@ void idPlayer::RestorePersistantInfo( void ) {
+@@ -3473,6 +3986,21 @@ void idPlayer::RestorePersistantInfo( void ) {
  	shieldStowed = spawnArgs.GetBool( "shield_stowed" );
  
  	inventory.RestoreInventory( this, spawnArgs );
@@ -13341,7 +13604,7 @@ index 9cd8e07..6bd99b8 100644
  	if ( !gameLocal.isMultiplayer ) {
  		for ( int i = 0; i < MAX_WEAPONS; ++i ) {
  			const char *type = spawnArgs.GetString( va( "def_weapon%d", i ) );
-@@ -3659,6 +4141,8 @@ void idPlayer::UpdateHudAmmo( idUserInterface *_hud ) {
+@@ -3659,6 +4187,8 @@ void idPlayer::UpdateHudAmmo( idUserInterface *_hud ) {
  	int ammoamount;
  
  	assert( weapon.GetEntity() );
@@ -13350,7 +13613,7 @@ index 9cd8e07..6bd99b8 100644
  	assert( _hud );
  
  	inclip		= weapon.GetEntity()->AmmoInClip();
-@@ -3842,18 +4326,18 @@ idUserInterface *idPlayer::DrawHUD( idUserInterface *_hud, const renderView_t &v
+@@ -3842,18 +4372,18 @@ idUserInterface *idPlayer::DrawHUD( idUserInterface *_hud, const renderView_t &v
  		weapon.GetEntity()->UpdateGUI();
  	}
  
@@ -13372,7 +13635,7 @@ index 9cd8e07..6bd99b8 100644
  		idUserInterface::SetWindowRect( _hud, "CubePulse", showDual ? "389 437 32 32" : "470 437 32 32" );
  		idUserInterface::SetWindowRect( _hud, "CubePulseParent", showDual ? "372 365 64 64" : "453 365 64 64" );
  		_hud->SetStateInt( "reprisal_dual_layout", showDual );
-@@ -4005,7 +4489,9 @@ idPlayer::ExitCinematic
+@@ -4005,7 +4535,9 @@ idPlayer::ExitCinematic
  ===============
  */
  void idPlayer::ExitCinematic( void ) {
@@ -13383,7 +13646,7 @@ index 9cd8e07..6bd99b8 100644
  
  	if ( weaponEnabled && weapon.GetEntity() ) {
  		weapon.GetEntity()->ExitCinematic();
-@@ -4287,7 +4773,7 @@ void idPlayer::UpdateArmourGloves( void ) {
+@@ -4287,7 +4819,7 @@ void idPlayer::UpdateArmourGloves( void ) {
  }
  
  bool idPlayer::HasWeaponModule( const char *ownershipKey ) const {
@@ -13392,7 +13655,7 @@ index 9cd8e07..6bd99b8 100644
  }
  
  /*
-@@ -4304,7 +4790,7 @@ bool idPlayer::GiveItem( idItem *item ) {
+@@ -4304,7 +4836,7 @@ bool idPlayer::GiveItem( idItem *item ) {
  	const char *owned = item->spawnArgs.GetString( "module_owner", lamp );
  	if ( barrel || magazine || *owned ) {
  		if ( !*owned ) owned = barrel ? PISTOL_MODULE_OWNED : SMG_MAGAZINE_OWNED;
@@ -13401,7 +13664,7 @@ index 9cd8e07..6bd99b8 100644
  		spawnArgs.SetBool( owned, true );
  		if ( objectiveSystemOpen ) UpdatePDAModules();
  		if ( magazine && weapon.GetEntity() ) weapon.GetEntity()->RefreshMagazineCapacity();
-@@ -4324,7 +4810,7 @@ bool idPlayer::GiveItem( idItem *item ) {
+@@ -4324,7 +4856,7 @@ bool idPlayer::GiveItem( idItem *item ) {
  		inventory.AddPickupName( item->spawnArgs.GetString( "inv_name" ), item->spawnArgs.GetString( "inv_icon" ) );
  		return true;
  	}
@@ -13410,16 +13673,43 @@ index 9cd8e07..6bd99b8 100644
  		if ( ownsSecurityShield || health <= 0 ) { return false; }
  		ownsSecurityShield = true;
  		spawnArgs.SetBool( "has_zsec_shield", true );
-@@ -4363,7 +4849,7 @@ bool idPlayer::GiveItem( idItem *item ) {
+@@ -4346,11 +4878,15 @@ bool idPlayer::GiveItem( idItem *item ) {
+ 	const char *givenWeapon = item->spawnArgs.GetString( "inv_weapon" );
+ 	const int slot = *givenWeapon ? SlotForWeapon( givenWeapon ) : -1;
+ 	const bool firstWeapon = slot >= 0 && !( inventory.weapons & (1 << slot) );
++	const bool duplicateCoopWeapon = gameLocal.gameType == GAME_COOP && slot >= 0 && !firstWeapon;
+ 	const bool scaleAmmo = !gameLocal.isMultiplayer && CampaignHordes::IsCampaignMap();
+ 	gave = false;
+ 	numPickup = inventory.pickupItemNames.Num();
+ 	for( i = 0; i < attr.GetNumKeyVals(); i++ ) {
+ 		arg = attr.GetKeyVal( i );
++		if ( duplicateCoopWeapon && !arg->GetKey().Icmp( "weapon" ) ) {
++			continue;
++		}
+ 		const char *value = arg->GetValue();
+ 		if ( scaleAmmo && !arg->GetKey().IcmpPrefix( "ammo_" ) && arg->GetKey().Icmp( "ammo_souls" ) ) {
+ 			value = va( "%d", CampaignSkill::PickupAmount( g_skill.GetInteger(), atoi( value ) ) );
+@@ -4363,7 +4899,18 @@ bool idPlayer::GiveItem( idItem *item ) {
  		}
  	}
  
 -	if ( !gameLocal.isMultiplayer && health > 0 && !firstWeapon && SupportsOffhandItem( slot ) &&
++	if ( duplicateCoopWeapon && !attr.MatchPrefix( "ammo_" ) && health > 0 &&
++		!gameLocal.world->spawnArgs.GetBool( "no_Weapons" ) ) {
++		const idDict *definition = gameLocal.FindEntityDefDict( givenWeapon, false );
++		if ( definition && definition->GetInt( "clipSize" ) > 0 ) {
++			const char *ammo = definition->GetString( "ammoType" );
++			if ( *ammo ) {
++				gave |= Give( ammo, definition->GetString( "clipSize" ) );
++			}
++		}
++	}
++
 +	if ( (!gameLocal.isMultiplayer || (gameLocal.isServer && gameLocal.gameType==GAME_COOP)) && health > 0 && !firstWeapon && SupportsOffhandItem( slot ) &&
  	     (inventory.weapons & (1 << slot)) && !(dualOwned & (1 << slot)) &&
  	     !gameLocal.world->spawnArgs.GetBool( "no_Weapons" ) ) {
  		dualOwned |= 1 << slot;
-@@ -4423,7 +4909,7 @@ float idPlayer::PowerUpModifier( int type ) {
+@@ -4423,7 +4970,7 @@ float idPlayer::PowerUpModifier( int type ) {
  			if ( healthPool <= 0 ) {
  				GiveHealthPool( 100 );
  			}
@@ -13428,7 +13718,7 @@ index 9cd8e07..6bd99b8 100644
  			healthPool = 0;
  		}
  	}
-@@ -4580,6 +5066,8 @@ void idPlayer::UpdatePowerUps( void ) {
+@@ -4580,6 +5127,8 @@ void idPlayer::UpdatePowerUps( void ) {
  		}
  	}
  
@@ -13437,7 +13727,7 @@ index 9cd8e07..6bd99b8 100644
  	if ( healthPool && gameLocal.time > nextHealthPulse && !AI_DEAD && health > 0 ) {
  		assert( !gameLocal.isClient );	// healthPool never be set on client
  		int amt = ( healthPool > 5 ) ? 5 : healthPool;
-@@ -4619,6 +5107,9 @@ bool idPlayer::GiveInventoryItem( idDict *item ) {
+@@ -4619,6 +5168,9 @@ bool idPlayer::GiveInventoryItem( idDict *item ) {
  	if ( gameLocal.isMultiplayer && spectating ) {
  		return false;
  	}
@@ -13447,7 +13737,7 @@ index 9cd8e07..6bd99b8 100644
  	inventory.items.Append( new idDict( *item ) );
  	idItemInfo info;
  	const char* itemName = item->GetString( "inv_name" );
-@@ -4633,6 +5124,7 @@ bool idPlayer::GiveInventoryItem( idDict *item ) {
+@@ -4633,6 +5185,7 @@ bool idPlayer::GiveInventoryItem( idDict *item ) {
  		hud->SetStateString( "itemicon", info.icon );
  		hud->HandleNamedEvent( "invPickup" );
  	}
@@ -13455,7 +13745,7 @@ index 9cd8e07..6bd99b8 100644
  	return true;
  }
  
-@@ -4696,11 +5188,11 @@ idPlayer::GiveVideo
+@@ -4696,11 +5249,11 @@ idPlayer::GiveVideo
  ===============
  */
  void idPlayer::GiveVideo( const char *videoName, idDict *item ) {
@@ -13468,7 +13758,7 @@ index 9cd8e07..6bd99b8 100644
  	inventory.videos.AddUnique( videoName );
  
  	if ( item ) {
-@@ -4712,6 +5204,10 @@ void idPlayer::GiveVideo( const char *videoName, idDict *item ) {
+@@ -4712,6 +5265,10 @@ void idPlayer::GiveVideo( const char *videoName, idDict *item ) {
  	if ( hud ) {
  		hud->HandleNamedEvent( "videoPickup" );
  	}
@@ -13479,7 +13769,7 @@ index 9cd8e07..6bd99b8 100644
  }
  
  /*
-@@ -4720,6 +5216,11 @@ idPlayer::GiveSecurity
+@@ -4720,6 +5277,11 @@ idPlayer::GiveSecurity
  ===============
  */
  void idPlayer::GiveSecurity( const char *security ) {
@@ -13491,7 +13781,7 @@ index 9cd8e07..6bd99b8 100644
  	GetPDA()->SetSecurity( security );
  	if ( hud ) {
  		hud->SetStateString( "pda_security", "1" );
-@@ -4738,7 +5239,16 @@ void idPlayer::GiveEmail( const char *emailName ) {
+@@ -4738,7 +5300,16 @@ void idPlayer::GiveEmail( const char *emailName ) {
  		return;
  	}
  
@@ -13508,7 +13798,7 @@ index 9cd8e07..6bd99b8 100644
  	GetPDA()->AddEmail( emailName );
  
  	if ( hud ) {
-@@ -4751,16 +5261,41 @@ void idPlayer::GiveEmail( const char *emailName ) {
+@@ -4751,16 +5322,41 @@ void idPlayer::GiveEmail( const char *emailName ) {
  idPlayer::GivePDA
  ===============
  */
@@ -13552,7 +13842,7 @@ index 9cd8e07..6bd99b8 100644
  	if ( pdaName == NULL || *pdaName == 0 ) {
  		pdaName = "personal";
  	}
-@@ -4790,12 +5325,14 @@ void idPlayer::GivePDA( const char *pdaName, idDict *item )
+@@ -4790,12 +5386,14 @@ void idPlayer::GivePDA( const char *pdaName, idDict *item )
  			hud->HandleNamedEvent( "pdaPickup" );
  		}
  
@@ -13569,7 +13859,7 @@ index 9cd8e07..6bd99b8 100644
  			//ShowTip( spawnArgs.GetString( "text_infoTitle" ), spawnArgs.GetString( "text_firstPDA" ), true );
  		}
  
-@@ -5042,7 +5579,7 @@ void idPlayer::SelectWeapon( int num, bool force ) {
+@@ -5042,7 +5640,7 @@ void idPlayer::SelectWeapon( int num, bool force ) {
  		return;
  	}
  
@@ -13578,7 +13868,7 @@ index 9cd8e07..6bd99b8 100644
  		return;
  	}
  
-@@ -5091,6 +5628,9 @@ void idPlayer::SelectWeapon( int num, bool force ) {
+@@ -5091,6 +5689,9 @@ void idPlayer::SelectWeapon( int num, bool force ) {
  		}
  		UpdateHudWeapon();
  	}
@@ -13588,7 +13878,7 @@ index 9cd8e07..6bd99b8 100644
  }
  
  /*
-@@ -5691,7 +6231,7 @@ void idPlayer::Weapon_GUI( void ) {
+@@ -5691,7 +6292,7 @@ void idPlayer::Weapon_GUI( void ) {
  	}
  
  	// disable click prediction for the GUIs. handy to check the state sync does the right thing
@@ -13597,7 +13887,7 @@ index 9cd8e07..6bd99b8 100644
  		return;
  	}
  
-@@ -5699,21 +6239,44 @@ void idPlayer::Weapon_GUI( void ) {
+@@ -5699,21 +6300,44 @@ void idPlayer::Weapon_GUI( void ) {
  		sysEvent_t ev;
  		const char *command = NULL;
  		bool updateVisuals = false;
@@ -13645,7 +13935,7 @@ index 9cd8e07..6bd99b8 100644
  		} else {
  			HandleGuiCommands( this, command );
  		}
-@@ -5728,7 +6291,7 @@ idPlayer::UpdateWeapon
+@@ -5728,7 +6352,7 @@ idPlayer::UpdateWeapon
  void idPlayer::UpdateWeapon( void ) {
  	if ( spawnArgs.FindKey( "reprisal_rocket_target" ) && !RocketLockTarget() ) spawnArgs.Delete( "reprisal_rocket_target" );
  	if ( pendingDualSlot >= 0 ) TryDrawDualWeapon();
@@ -13654,7 +13944,7 @@ index 9cd8e07..6bd99b8 100644
  	if ( health <= 0 ) {
  		return;
  	}
-@@ -5739,6 +6302,7 @@ void idPlayer::UpdateWeapon( void ) {
+@@ -5739,6 +6363,7 @@ void idPlayer::UpdateWeapon( void ) {
  		// clients need to wait till the weapon and it's world model entity
  		// are present and synchronized ( weapon.worldModel idEntityPtr to idAnimatedEntity )
  		if ( !weapon.GetEntity()->IsWorldModelReady() ) {
@@ -13662,7 +13952,7 @@ index 9cd8e07..6bd99b8 100644
  			return;
  		}
  	}
-@@ -5758,8 +6322,21 @@ void idPlayer::UpdateWeapon( void ) {
+@@ -5758,8 +6383,21 @@ void idPlayer::UpdateWeapon( void ) {
  	// always make sure the weapon is correctly setup before accessing it
  	if ( !weapon.GetEntity()->IsLinked() ) {
  		if ( idealWeapon != -1 ) {
@@ -13684,7 +13974,7 @@ index 9cd8e07..6bd99b8 100644
  			assert( weapon.GetEntity()->IsLinked() );
  		} else {
  			return;
-@@ -7810,7 +8387,7 @@ bool idPlayer::HandleSingleGuiCommand( idEntity *entityGui, idLexer *src ) {
+@@ -7810,7 +8448,7 @@ bool idPlayer::HandleSingleGuiCommand( idEntity *entityGui, idLexer *src ) {
  		return true;
  	}
  	const char *const buyCommands[] = { "medBuy1", "medBuy2", "medBuy3", "medBuy4" };
@@ -13693,7 +13983,7 @@ index 9cd8e07..6bd99b8 100644
  		focusUI && IsMedUpgradeGui( focusUI->Name() );
  	for ( int i = MED_SERUM; i < MED_PAGE_COUNT; ++i ) {
  		if ( token.Icmp( medPages[i].command ) == 0 ) {
-@@ -7849,7 +8426,7 @@ bool idPlayer::HandleSingleGuiCommand( idEntity *entityGui, idLexer *src ) {
+@@ -7849,7 +8487,7 @@ bool idPlayer::HandleSingleGuiCommand( idEntity *entityGui, idLexer *src ) {
  
  	if ( token.Icmp( "addhealth" ) == 0 ) {
  		if ( gameLocal.IsReaper() ) return true;
@@ -13702,7 +13992,7 @@ index 9cd8e07..6bd99b8 100644
  				focusUI && IsMedUpgradeGui( focusUI->Name() ) ) {
  			const int stock = entityGui->spawnArgs.GetInt( "gui_parm1" );
  			const int needed = idMath::ClampInt( 0, HEALTH_PER_DOSE, inventory.maxHealth - health );
-@@ -8055,7 +8632,7 @@ void idPlayer::UpdateFocus( void ) {
+@@ -8055,7 +8693,7 @@ void idPlayer::UpdateFocus( void ) {
  
  	// only update the focus character when attack button isn't pressed so players
  	// can still chainsaw NPC's
@@ -13711,7 +14001,7 @@ index 9cd8e07..6bd99b8 100644
  		allowFocus = false;
  	} else {
  		allowFocus = true;
-@@ -8182,6 +8759,12 @@ void idPlayer::UpdateFocus( void ) {
+@@ -8182,6 +8820,12 @@ void idPlayer::UpdateFocus( void ) {
  			ClearFocus();
  			focusGUIent = ent;
  			focusUI = ui;
@@ -13724,7 +14014,7 @@ index 9cd8e07..6bd99b8 100644
  			if ( oldFocus != ent || ui != oldUI ) {
  				UpdateMedPanel( *this, ui );
  			}
-@@ -8227,6 +8810,15 @@ void idPlayer::UpdateFocus( void ) {
+@@ -8227,6 +8871,15 @@ void idPlayer::UpdateFocus( void ) {
  				}
  			}
  
@@ -13740,7 +14030,7 @@ index 9cd8e07..6bd99b8 100644
  			// clamp the mouse to the corner
  			ev = sys->GenerateMouseMoveEvent( -2000, -2000 );
  			command = focusUI->HandleEvent( &ev, gameLocal.time );
-@@ -8501,12 +9093,12 @@ void idPlayer::BobCycle( const idVec3 &pushVelocity ) {
+@@ -8501,12 +9154,12 @@ void idPlayer::BobCycle( const idVec3 &pushVelocity ) {
  			bobmove = pm_walkbob.GetFloat() * ( 1.0f - bobFrac ) + pm_runbob.GetFloat() * bobFrac;
  		}
  
@@ -13755,7 +14045,7 @@ index 9cd8e07..6bd99b8 100644
  			if ( sprintStepTravel >= SPRINT_STEP_DISTANCE ) {
  				sprintStepTravel = fmodf( sprintStepTravel, SPRINT_STEP_DISTANCE );
  				const char *step = SprintFootstepSound();
-@@ -9027,7 +9619,7 @@ void idPlayer::GrantAllModules() {
+@@ -9027,7 +9680,7 @@ void idPlayer::GrantAllModules() {
  // Ownership is already persisted with the upgrade. The archive is rebuilt from the pickup
  // definitions so old saves, new pickups and campaign transitions use the same source.
  void idPlayer::UpdatePDAModules( bool useListSelection ) {
@@ -13764,7 +14054,7 @@ index 9cd8e07..6bd99b8 100644
  
  	const idDict *catalog = gameLocal.FindEntityDefDict( "reprisal_pda_modules", false );
  	if ( !catalog ) return;
-@@ -9461,6 +10053,11 @@ idPlayer::PerformImpulse
+@@ -9461,6 +10114,11 @@ idPlayer::PerformImpulse
  ==============
  */
  void idPlayer::PerformImpulse( int impulse ) {
@@ -13776,7 +14066,7 @@ index 9cd8e07..6bd99b8 100644
  	if ( !gameLocal.isMultiplayer ) {
  		switch ( impulse ) {
  			case IMPULSE_36: {
-@@ -9573,6 +10170,10 @@ void idPlayer::PerformImpulse( int impulse ) {
+@@ -9573,6 +10231,10 @@ void idPlayer::PerformImpulse( int impulse ) {
  			break;
  		}
  		case IMPULSE_19: {
@@ -13787,7 +14077,7 @@ index 9cd8e07..6bd99b8 100644
  			// when we're not in single player, IMPULSE_19 is used for showScores
  			// otherwise it opens the pda
  			if ( !gameLocal.isMultiplayer ) {
-@@ -10233,6 +10834,27 @@ Called every tic for each player
+@@ -10233,6 +10895,27 @@ Called every tic for each player
  ==============
  */
  void idPlayer::Think( void ) {
@@ -13815,7 +14105,19 @@ index 9cd8e07..6bd99b8 100644
  	renderEntity_t *headRenderEnt;
  
  	if ( !gameLocal.isMultiplayer && flashlightSlot >= 0 && mountedFlashlight != g_mountedFlashlight.GetBool() ) {
-@@ -10651,6 +11273,9 @@ void idPlayer::Killed( idEntity *inflictor, idEntity *attacker, int damage, cons
+@@ -10625,6 +11308,11 @@ void idPlayer::Killed( idEntity *inflictor, idEntity *attacker, int damage, cons
+ 		return;
+ 	}
+ 
++	if ( gameLocal.isServer && gameLocal.gameType == GAME_COOP && !spectating ) {
++		coopDeathOrigin = GetPhysics()->GetOrigin();
++		coopDeathYaw = viewAngles.yaw;
++		coopDeathSpawnPending = true;
++	}
+ 	heartInfo.Init( 0, 0, 0, BASE_HEARTRATE );
+ 	AdjustHeartRate( DEAD_HEARTRATE, 10.0f, 0.0f, true );
+ 
+@@ -10651,6 +11339,9 @@ void idPlayer::Killed( idEntity *inflictor, idEntity *attacker, int damage, cons
  		maxRespawnTime = minRespawnTime + MAX_RESPAWN_TIME;
  	}
  
@@ -13825,7 +14127,7 @@ index 9cd8e07..6bd99b8 100644
  	physicsObj.SetMovementType( PM_DEAD );
  	StartSound( "snd_death", SND_CHANNEL_VOICE, 0, false, NULL );
  	StopSound( SND_CHANNEL_BODY2, false );
-@@ -10844,7 +11469,8 @@ inflictor, attacker, dir, and point can be NULL for environmental effects
+@@ -10844,7 +11535,8 @@ inflictor, attacker, dir, and point can be NULL for environmental effects
  ============
  */
  void idPlayer::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir,
@@ -13835,7 +14137,7 @@ index 9cd8e07..6bd99b8 100644
  	DamageWithOrigin( inflictor, attacker, dir, damageDefName, damageScale, location, NULL );
  }
  
-@@ -10904,6 +11530,9 @@ idPlayer::shieldHit_t idPlayer::DamageWithOrigin( idEntity *inflictor, idEntity
+@@ -10904,6 +11596,9 @@ idPlayer::shieldHit_t idPlayer::DamageWithOrigin( idEntity *inflictor, idEntity
  		return SHIELD_MISS;
  	}
  
@@ -13845,7 +14147,7 @@ index 9cd8e07..6bd99b8 100644
  	if ( !fl.takedamage || noclip || spectating || gameLocal.inCinematic ) {
  		return SHIELD_MISS;
  	}
-@@ -12386,8 +13015,10 @@ void idPlayer::ClientPredictionThink( void ) {
+@@ -12386,8 +13081,10 @@ void idPlayer::ClientPredictionThink( void ) {
  		usercmd.upmove = 0;
  	}
  
@@ -13858,7 +14160,7 @@ index 9cd8e07..6bd99b8 100644
  
  	if ( gameLocal.isNewFrame ) {
  		if ( ( usercmd.flags & UCF_IMPULSE_SEQUENCE ) != ( oldFlags & UCF_IMPULSE_SEQUENCE ) ) {
-@@ -12397,7 +13028,9 @@ void idPlayer::ClientPredictionThink( void ) {
+@@ -12397,7 +13094,9 @@ void idPlayer::ClientPredictionThink( void ) {
  
  	scoreBoardOpen = ( ( usercmd.buttons & BUTTON_SCORES ) != 0 || forceScoreBoard );
  
@@ -13869,7 +14171,7 @@ index 9cd8e07..6bd99b8 100644
  
  	UpdateViewAngles();
  
-@@ -12412,22 +13045,36 @@ void idPlayer::ClientPredictionThink( void ) {
+@@ -12412,22 +13111,36 @@ void idPlayer::ClientPredictionThink( void ) {
  		}
  		smoothedAngles = viewAngles;
  	}
@@ -13910,7 +14212,7 @@ index 9cd8e07..6bd99b8 100644
  		UpdateConditions();
  		UpdateAnimState();
  		CheckBlink();
-@@ -12436,17 +13083,42 @@ void idPlayer::ClientPredictionThink( void ) {
+@@ -12436,17 +13149,42 @@ void idPlayer::ClientPredictionThink( void ) {
  	// clear out our pain flag so we can tell if we recieve any damage between now and the next time we think
  	AI_PAIN = false;
  
@@ -13958,7 +14260,7 @@ index 9cd8e07..6bd99b8 100644
  	UpdateHud();
  
  	if ( gameLocal.isNewFrame ) {
-@@ -12486,7 +13158,7 @@ void idPlayer::ClientPredictionThink( void ) {
+@@ -12486,7 +13224,7 @@ void idPlayer::ClientPredictionThink( void ) {
  		headRenderEnt->suppressShadowInLightID = LIGHTID_VIEW_MUZZLE_FLASH + entityNumber;
  	}
  
@@ -13967,7 +14269,7 @@ index 9cd8e07..6bd99b8 100644
  		UpdateAnimation();
  	}
  
-@@ -12494,7 +13166,14 @@ void idPlayer::ClientPredictionThink( void ) {
+@@ -12494,7 +13232,14 @@ void idPlayer::ClientPredictionThink( void ) {
  		DrawPlayerIcons();
  	}
  
@@ -13983,7 +14285,7 @@ index 9cd8e07..6bd99b8 100644
  
  	UpdateDamageEffects();
  
-@@ -12584,6 +13263,213 @@ bool idPlayer::GetPhysicsToSoundTransform( idVec3 &origin, idMat3 &axis ) {
+@@ -12584,6 +13329,213 @@ bool idPlayer::GetPhysicsToSoundTransform( idVec3 &origin, idMat3 &axis ) {
  idPlayer::WriteToSnapshot
  ================
  */
@@ -14197,7 +14499,7 @@ index 9cd8e07..6bd99b8 100644
  void idPlayer::WriteToSnapshot( idBitMsgDelta &msg ) const {
  	physicsObj.WriteToSnapshot( msg );
  	WriteBindToSnapshot( msg );
-@@ -12596,12 +13482,71 @@ void idPlayer::WriteToSnapshot( idBitMsgDelta &msg ) const {
+@@ -12596,12 +13548,71 @@ void idPlayer::WriteToSnapshot( idBitMsgDelta &msg ) const {
  	msg.WriteShort( lastDamageLocation );
  	msg.WriteBits( idealWeapon, idMath::BitsForInteger( MAX_WEAPONS ) );
  	msg.WriteBits( inventory.weapons, MAX_WEAPONS );
@@ -14270,7 +14572,7 @@ index 9cd8e07..6bd99b8 100644
  }
  
  /*
-@@ -12610,8 +13555,9 @@ idPlayer::ReadFromSnapshot
+@@ -12610,8 +13621,9 @@ idPlayer::ReadFromSnapshot
  ================
  */
  void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
@@ -14282,7 +14584,7 @@ index 9cd8e07..6bd99b8 100644
  
  	if ( snapshotSequence - lastSnapshotSequence > 1 ) {
  		stateHitch = true;
-@@ -12624,31 +13570,175 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
+@@ -12624,31 +13636,175 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
  
  	physicsObj.ReadFromSnapshot( msg );
  	ReadBindFromSnapshot( msg );
@@ -14467,7 +14769,7 @@ index 9cd8e07..6bd99b8 100644
  	// if not a local client assume the client has all ammo types
  	if ( entityNumber != gameLocal.localClientNum ) {
  		for( i = 0; i < AMMO_NUMTYPES; i++ ) {
-@@ -12662,6 +13752,7 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
+@@ -12662,6 +13818,7 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
  			UpdateDeathSkin( true );
  		}
  		// die
@@ -14475,7 +14777,7 @@ index 9cd8e07..6bd99b8 100644
  		AI_DEAD = true;
  		ClearPowerUps();
  		SetAnimState( ANIMCHANNEL_LEGS, "Legs_Death", 4 );
-@@ -12680,8 +13771,11 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
+@@ -12680,8 +13837,11 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
  			weapon.GetEntity()->OwnerDied();
  		}
  	} else if ( oldHealth <= 0 && health > 0 ) {
@@ -14488,7 +14790,7 @@ index 9cd8e07..6bd99b8 100644
  		StopRagdoll();
  		SetPhysics( &physicsObj );
  		physicsObj.EnableClip();
-@@ -12690,8 +13784,18 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
+@@ -12690,8 +13850,18 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
  		if ( stateHitch ) {
  			lastDmgTime = gameLocal.time;
  		} else {
@@ -14509,7 +14811,7 @@ index 9cd8e07..6bd99b8 100644
  			if ( def ) {
  				playerView.DamageImpulse( lastDamageDir * viewAxis.Transpose(), &def->dict );
  				AI_PAIN = Pain( NULL, NULL, oldHealth - health, lastDamageDir, lastDamageLocation );
-@@ -12712,11 +13816,14 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
+@@ -12712,11 +13882,14 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
  		physicsObj.EnableClip();
  		SetCombatContents( true );
  	}
@@ -14525,7 +14827,7 @@ index 9cd8e07..6bd99b8 100644
  		idealWeapon = newIdealWeapon;
  		UpdateHudWeapon();
  	}
-@@ -12760,9 +13867,15 @@ idPlayer::ReadPlayerStateFromSnapshot
+@@ -12760,9 +13933,15 @@ idPlayer::ReadPlayerStateFromSnapshot
  void idPlayer::ReadPlayerStateFromSnapshot( const idBitMsgDelta &msg ) {
  	int i, ammo;
  
@@ -14544,7 +14846,7 @@ index 9cd8e07..6bd99b8 100644
  	inventory.weapons = msg.ReadShort();
  	inventory.armor = msg.ReadByte();
  
-@@ -12810,6 +13923,26 @@ bool idPlayer::ClientReceiveEvent( int event, int time, const idBitMsg &msg ) {
+@@ -12810,6 +13989,26 @@ bool idPlayer::ClientReceiveEvent( int event, int time, const idBitMsg &msg ) {
  	bool start;
  
  	switch ( event ) {
@@ -14571,7 +14873,7 @@ index 9cd8e07..6bd99b8 100644
  		case EVENT_EXIT_TELEPORTER:
  			Event_ExitTeleporter();
  			return true;
-@@ -12907,6 +14040,7 @@ idPlayer::ShowTip
+@@ -12907,6 +14106,7 @@ idPlayer::ShowTip
  ===============
  */
  void idPlayer::ShowTip( const char *title, const char *tip, bool autoHide ) {
@@ -14579,7 +14881,7 @@ index 9cd8e07..6bd99b8 100644
  	if ( tipUp ) {
  		return;
  	}
-@@ -13140,7 +14274,7 @@ void idPlayer::InterpolateRenderView( renderView_t& view ) const
+@@ -13140,7 +14340,7 @@ void idPlayer::InterpolateRenderView( renderView_t& view ) const
  
  
  bool idPlayer::HasMeleeControl() const {
@@ -14588,7 +14890,7 @@ index 9cd8e07..6bd99b8 100644
  	       !gameLocal.inCinematic && !privateCameraView && !gameLocal.GetCamera() &&
  	       !focusCharacter && influenceActive == INFLUENCE_NONE;
  }
-@@ -13192,7 +14326,7 @@ bool idPlayer::SupportsOffhandItem( int slot ) const {
+@@ -13192,7 +14392,7 @@ bool idPlayer::SupportsOffhandItem( int slot ) const {
  // pickups, and dual wield continue to use their original, narrower allowlist.
  bool idPlayer::ShieldShotgun( int slot ) const {
  	if(!cvarSystem->GetCVarBool("g_allowBreach")) return false;
@@ -14597,7 +14899,7 @@ index 9cd8e07..6bd99b8 100644
  	const char *name=spawnArgs.GetString(va("def_weapon%d",slot));
  	return ( !idStr::Icmp(name,"weapon_shotgun") || !idStr::Icmp(name,"weapon_shotgun_double") ) &&
  	       CombatSteroid(*this, MED_HEAVY_GRIP);
-@@ -13335,6 +14469,18 @@ void idPlayer::UpdateShieldGuard()
+@@ -13335,6 +14535,18 @@ void idPlayer::UpdateShieldGuard()
  		parryUntil = 0;
  	} else if ( pressed ) {
  		parryUntil = gameLocal.time + SHIELD_PARRY_MS;
@@ -14616,7 +14918,7 @@ index 9cd8e07..6bd99b8 100644
  	}
  	const float dt = Max( 0, gameLocal.time - gameLocal.previousTime );
  	const bool committed = bashing && (gameLocal.time - meleeStartTime) * KickRate( spawnArgs ) <
-@@ -16537,7 +17683,7 @@ void idPlayer::PresentMelee( const renderView_t& view )
+@@ -16537,7 +17749,7 @@ void idPlayer::PresentMelee( const renderView_t& view )
  	}
  	renderEntity_t leg = {};
  	const bool sprint = active && spawnArgs.GetBool( "reprisal_sprint_kick" );
@@ -14625,7 +14927,7 @@ index 9cd8e07..6bd99b8 100644
  	idMat3 stance = mat3_identity;
  	if ( stomp ) {
  		const idVec3 line = spawnArgs.GetVector(stompPoint)-physicsObj.GetOrigin();
-@@ -16615,3 +17761,348 @@ void idPlayer::PresentMelee( const renderView_t& view )
+@@ -16615,3 +17827,348 @@ void idPlayer::PresentMelee( const renderView_t& view )
  	}
  }
  
@@ -14975,7 +15277,7 @@ index 9cd8e07..6bd99b8 100644
 +	}
 +}
 diff --git a/Doom3Reprisal/source/neo/game/Player.h b/Doom3Reprisal/source/neo/game/Player.h
-index 86df51b..b865a58 100644
+index 86df51b..8a75609 100644
 --- a/Doom3Reprisal/source/neo/game/Player.h
 +++ b/Doom3Reprisal/source/neo/game/Player.h
 @@ -26,6 +26,26 @@ If you have questions concerning this license or the applicable additional terms
@@ -15065,18 +15367,22 @@ index 86df51b..b865a58 100644
  
  public:
  	CLASS_PROTOTYPE( idPlayer );
-@@ -380,6 +418,10 @@ public:
+@@ -380,6 +418,14 @@ public:
  	void					SetupWeaponEntity( void );
  	void					SelectInitialSpawnPoint( idVec3 &origin, idAngles &angles );
  	void					SpawnFromSpawnSpot( void );
 +	bool FindCoopSpawn(idVec3 &origin);
++	bool FindCoopDeathSpawn( idVec3 &origin, idAngles &angles );
++	bool coopDeathSpawnPending = false;
++	idVec3 coopDeathOrigin;
++	float coopDeathYaw = 0.0f;
 +#ifdef COOP_TEST
 + void ProbeGear(int t);
 +#endif
  	void					SpawnToPoint( const idVec3	&spawn_origin, const idAngles &spawn_angles );
  	void					SetClipModel( void );	// spectator mode uses a different bbox size
  
-@@ -411,12 +453,13 @@ public:
+@@ -411,12 +457,13 @@ public:
  	virtual void			DamageFeedback( idEntity *victim, idEntity *inflictor, int &damage );
  	void					CalcDamagePoints(  idEntity *inflictor, idEntity *attacker, const idDict *damageDef,
  							   const float damageScale, const int location, int *health, int *armor );
@@ -15091,7 +15397,7 @@ index 86df51b..b865a58 100644
  
  	void					Kill( bool delayRespawn, bool nodamage );
  	virtual void			Killed( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location );
-@@ -488,7 +531,7 @@ public:
+@@ -488,7 +535,7 @@ public:
  	void					RemoveInventoryItem( const char *name );
  	idDict *				FindInventoryItem( const char *name );
  
@@ -15100,7 +15406,7 @@ index 86df51b..b865a58 100644
  	void					GiveVideo( const char *videoName, idDict *item );
  	void					GiveEmail( const char *emailName );
  	void					GiveSecurity( const char *security );
-@@ -608,6 +651,38 @@ public:
+@@ -608,6 +655,38 @@ public:
  	bool					SelfSmooth( void );
  	void					SetSelfSmooth( bool b );
  
@@ -15139,7 +15445,7 @@ index 86df51b..b865a58 100644
  private:
  	jointHandle_t			hipJoint;
  	jointHandle_t			chestJoint;
-@@ -651,6 +726,8 @@ private:
+@@ -651,6 +730,8 @@ private:
  	bool					weaponEnabled;
  	bool					showWeaponViewModel;
  
@@ -15148,7 +15454,7 @@ index 86df51b..b865a58 100644
  	const idDeclSkin *		skin;
  	const idDeclSkin *		powerUpSkin;
  	idStr					baseSkinName;
-@@ -662,6 +739,7 @@ private:
+@@ -662,6 +743,7 @@ private:
  	int						airTics;				// set to pm_airTics at start, drops in vacuum
  	int						lastAirDamage;
  	int						recyclingGasContact = -1;
@@ -15156,7 +15462,7 @@ index 86df51b..b865a58 100644
  
  	bool					gibDeath;
  	bool					gibsLaunched;
-@@ -723,11 +801,14 @@ private:
+@@ -723,11 +805,14 @@ private:
  	unsigned int			lastSnapshotSequence;	// track state hitches on clients
  	bool					weaponCatchup;			// raise up the weapon silently ( state catchups )
  	int						MPAim;					// player num in aim
@@ -15171,7 +15477,7 @@ index 86df51b..b865a58 100644
  
  	idPlayerIcon			playerIcon;
  
-@@ -937,6 +1018,12 @@ private:
+@@ -937,6 +1022,12 @@ private:
  	void					Event_Gibbed( void );
  	void					Event_GetIdealWeapon( void );
  	int						flashlightSlot = -1;
@@ -15185,10 +15491,31 @@ index 86df51b..b865a58 100644
  	bool                    ownsArmorFlashlight = false;
  	bool                    armorLightOn = false;
 diff --git a/Doom3Reprisal/source/neo/game/PlayerView.cpp b/Doom3Reprisal/source/neo/game/PlayerView.cpp
-index fda8408..6a58bb2 100644
+index fda8408..6a28ab8 100644
 --- a/Doom3Reprisal/source/neo/game/PlayerView.cpp
 +++ b/Doom3Reprisal/source/neo/game/PlayerView.cpp
-@@ -825,6 +825,10 @@ assumes: color.w is 0 or 1
+@@ -617,6 +617,9 @@ idUserInterface *idPlayerView::SingleView( idUserInterface *hud, const renderVie
+ 		turn.Slerp(axis.ToQuat(),hackedView.viewaxis.ToQuat(),weight);
+ 		hackedView.viewaxis=turn.ToMat3();
+ 	}
++	if ( gameLocal.isMultiplayer ) {
++		hackedView.viewaxis *= ShakeAxis();
++	}
+ 	player->PresentSecurityShield( hackedView );
+ 	player->PresentMelee( hackedView );
+ 	if ( idWeapon *gun = player->weapon.GetEntity() ) gun->PresentWeaponAttachment( hackedView );
+@@ -625,7 +628,9 @@ idUserInterface *idPlayerView::SingleView( idUserInterface *hud, const renderVie
+ 	player->PresentQuickGrenade( hackedView );
+ 	player->PresentSoulCubeOffhand( hackedView );
+ 	MarineHelmet::Present( *player, hackedView );
+-	hackedView.viewaxis = hackedView.viewaxis * ShakeAxis();
++	if ( !gameLocal.isMultiplayer ) {
++		hackedView.viewaxis *= ShakeAxis();
++	}
+ 	// Render-only concussion. Never change input, hit traces or the aim basis.
+ 	if ( player && !gameLocal.inCinematic && !gameLocal.isMultiplayer ) {
+ 		int left=player->spawnArgs.GetInt("reprisal_snap_end")-gameLocal.time;
+@@ -825,6 +830,10 @@ assumes: color.w is 0 or 1
  */
  void idPlayerView::Fade( idVec4 color, int time ) {
  
@@ -15199,7 +15526,7 @@ index fda8408..6a58bb2 100644
  	if ( !fadeTime ) {
  		fadeFromColor.Set( 0.0f, 0.0f, 0.0f, 1.0f - color[ 3 ] );
  	} else {
-@@ -935,43 +939,7 @@ void idPlayerView::RenderPlayerView( idUserInterface *hud ) {
+@@ -935,43 +944,7 @@ void idPlayerView::RenderPlayerView( idUserInterface *hud ) {
  	}
  
  	if ( net_clientLagOMeter.GetBool() && lagoMaterial && gameLocal.isClient ) {

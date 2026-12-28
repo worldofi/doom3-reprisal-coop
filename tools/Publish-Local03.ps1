@@ -1,11 +1,11 @@
 ﻿$ErrorActionPreference='Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
-$dst='dist/reprisal-coop-0.3.8-dev-win64'
+$dst='dist/reprisal-coop-0.4.0-dev-win64'
 $rev=git -C sources/reprisal-kit rev-parse HEAD
 if(!$rev -or (git -C sources/reprisal-kit status --porcelain -uno)){throw 'Commit source changes first'}
 $meta=Get-Content SOURCES.json -Raw | ConvertFrom-Json
 $meta.reprisal.integrationCommit=$rev
-$meta.protocol="1.1051"
+$meta.protocol="1.1052"
 $meta.created=Get-Date -Format o
 $meta | ConvertTo-Json -Depth 10 | Set-Content SOURCES.json
 & C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe /nologo /target:winexe /platform:x64 /out:build\Reprisal.exe package\Reprisal.cs
@@ -13,8 +13,8 @@ if($LASTEXITCODE){throw 'Launcher compilation failed'}
 Copy-Item build/Reprisal.exe $dst -Force
 Copy-Item SOURCES.json $dst -Force
 Get-ChildItem package -File -Force | Copy-Item -Destination $dst -Force
-Copy-Item build/release03/Release/dhewm3.exe "$dst/bin/ReprisalCoop.exe" -Force
-Copy-Item build/release03/Release/dhewm3ded.exe "$dst/bin/ReprisalCoopServer.exe" -Force
+Copy-Item build/fps75/Release/dhewm3.exe "$dst/bin/ReprisalCoop.exe" -Force
+Copy-Item build/fps75/Release/dhewm3ded.exe "$dst/bin/ReprisalCoopServer.exe" -Force
 foreach($file in Get-ChildItem "$dst/bin/*.exe"){
  if([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($file.FullName)) -match 'SAMPLE t=|TEST_CP|PAIR map='){throw 'Test build detected'}
 }

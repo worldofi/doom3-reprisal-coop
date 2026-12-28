@@ -165,3 +165,9 @@ První běh odhalil propad těla na klientech. Po opravě shodná poloha impa, �
 Server posílá příznaky inv_name a pdaSecurity při změně. Klient obnoví i otevřený panel. Autorizační pravidla beze změny. NPC používají pozici ze snapshotu přímo pro kolizní model bez druhé simulace chůze. Omezeny duplicitní výpočty ragdollů.
 Check038, mars_city1, 2 klienti 1080p D3HDP, 36 s. Oba přijali prázdnou sadu oprávnění, 56 shodných kombinací NPC, pozic a animací. Neověřen skutečný průchod kartou, chůze po trase, vizuální T-pose a ragdolly v boji.
 Závěr měření 59–61 FPS (16,4–16,9 ms), Windows 74 Hz, VSync 0. Session.cpp vypíná nezávislé vykreslování v síťové hře. Změna odložena.
+
+## 0.4.0-dev (1.1052)
+Klient interpoluje kameru a pózy první osoby podle fáze predikce. Prezentační časování používá přesné čekání. Serverový tick zůstává na 60 Hz.
+Běžné zásoby mají serverový záznam o sebrání pro každého hráče. Příběhové předměty, karty a skriptované předání úvodní pistole používají společná pravidla. Výbavu po smrti server umísťuje podle dosavadních pravidel. Pro hráče vyhledá schůdné místo u bodu smrti a při neúspěchu použije původní checkpoint nebo start.
+
+Test mars_city2, dva klienti (VSync 0 a 1) a dedikovaný server. Oba klienti v ustálených vzorcích dosáhli přibližně 75 FPS (13,3 ms). Testovací server přidělil 25 HP zvlášť oběma hráčům ze stejné lékárničky a zamítl opakované sebrání prvním hráčem. Po vynucení smrti server provedl respawn za 12,4 jednotky od bodu smrti se 100 HP. Záznam je v logs/run-20261228-144011. Test proběhl řízeným vyvoláním herních metod. Vizuální ověření rukou a zbraní v boji, použití karet a sběr všech druhů vybavení během kampaně jsou otevřené. Kód testovacího scénáře v distribučních binárkách není.
