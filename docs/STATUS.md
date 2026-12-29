@@ -224,3 +224,9 @@ Commit enginu fb1d817 přidal serverový příkaz coop_archive. Ukládá stav Ga
 Inkrementální kompilace klienta a dedikovaného serveru prošla. Test na mars_city2 se dvěma připojenými klienty ověřil vznik aktuálního archivu i rotující zálohy. Oba archivy obsahovaly dvě různé identity a koncovou značku. Výstupy jsou v logs/run-20261229-232154.
 
 Izolovaná zkouška obnovy přečetla hlavičku formátu 13 a došla k načítání mapy. Příprava obnoveného světa nedoběhla do 45 sekund a nebyla zaznamenána závěrečná kontrola stavu hráčů. Viz logs/restore060-20261229-232322. Další krok je rozlišit precache mapy od obnovy objektů a skriptů v InitFromSaveGame. Pak zbývá obnovit síťové sloty podle identity při opačném pořadí připojení a přidat obsluhu v ESC menu. Příkaz je určený pro vývoj. Opravy interakcí a animací i integrace Hellraiseru čekají. Balíček 0.6.0-dev nebyl vydán.
+
+
+### Diagnostika obnovy rozehrané mapy
+Commit enginu 5bdfeee obnovuje režim COOP před deserializací a ošetřuje chybějící kurzor u hráčů na dedikovaném serveru. Instrumentace odlišila dokončené načtení HD mapy od chyb při čtení objektů. Zkušební volání InitFromSaveGame navíc muselo po dobu obnovy nastavit Session::savegameVersion na SAVEGAME_VERSION (18). S implicitní nulou čte zvukový subsystém starší formát, přeskočí šest uložených bajtů a posune čtení kolizí a následných objektů.
+
+Izolovaná zkouška nad existujícím archivem mars_city2 dokončila obnovu světa a vrátila u obou uložených hráčů 100 HP a 4103 v bitové masce zbraní. Log je v logs/restore060-20261229-233450. Volání s nastavením verze je zachyceno v logs/Restore060-SessionProbe.patch. Diagnostické spuštění nebylo zapojeno do čistého buildu. Pro běžné načtení zbývá přidat obsluhu v Session a síťovou rezervaci slotů podle uložených identit. Opětovné připojení klientů ani ESC/F5/F9 zatím nebyly ověřeny. GUI, animace a Hellraiser čekají. Balíček 0.6.0-dev nebyl vydán.
