@@ -7,6 +7,11 @@ using System.Net.Sockets;
 using System.Diagnostics;
 using System.Linq;
 
+class WorldSave {
+ public string Name;public DateTime Time;
+ public override string ToString(){return Name+"  ·  "+Time.ToString("d. M. yyyy H:mm");}
+}
+
 class Reprisal : Form {
  readonly Color amber=Color.FromArgb(255,154,73);
  readonly Color steel=Color.FromArgb(42,52,61);
@@ -64,6 +69,11 @@ class Reprisal : Form {
    hp=Add(new NumericUpDown{Minimum=1,Maximum=200,Value=100},410,266,58,27);
    LabelAt("Postup hostitele",32,242,200);
    save=ListAt(32,266,211,"Nová hra","Pokračovat v poslední hře","Načíst pozici 1","Načíst pozici 2");
+   string worlds=Path.Combine(root,@".local\profiles\host\Doom3Reprisal\coop\saves");
+   if(Directory.Exists(worlds))
+     foreach(var file in new DirectoryInfo(worlds).GetFiles("*.save").Where(f=>f.Extension==".save"&&System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileNameWithoutExtension(f.Name),"^[a-zA-Z0-9_]{1,64}$")).OrderByDescending(f=>f.LastWriteTimeUtc))
+       save.Items.Add(new WorldSave{Name=Path.GetFileNameWithoutExtension(file.Name),Time=file.LastWriteTime});
+   save.DropDownWidth=330;
    save.SelectedIndexChanged+=(s,e)=>{ category.Enabled=map.Enabled=save.SelectedIndex==0; };
    ActionAt("ZALOŽIT HRU",32,amber).Click+=(s,e)=>Run(true);
    ActionAt("PŘIPOJIT SE",257,steel).Click+=(s,e)=>Run(false);
@@ -85,7 +95,9 @@ class Reprisal : Form {
    }
    args+=host?" -Mode Host -RespawnHealth "+hp.Value+(ff.Checked?" -FriendlyFire":""):" -Mode Join -ProfileName player2";
    if(host && save.SelectedIndex==0)args+=" -Map "+((MapChoice)map.SelectedItem).Path;
-   if(host && save.SelectedIndex>0){
+   var world=save.SelectedItem as WorldSave;
+   if(host && world!=null)args+=" -WorldSave "+world.Name;
+   else if(host && save.SelectedIndex>0){
      int slot=save.SelectedIndex==1 ? -2 : save.SelectedIndex-2;
      args+=" -ResumeSlot "+slot;
      string saves=Path.Combine(root,@".local\profiles\host\Doom3Reprisal\coop");

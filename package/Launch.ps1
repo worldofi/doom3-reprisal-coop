@@ -6,7 +6,7 @@
  [ValidatePattern('^[a-zA-Z0-9_-]{1,24}$')][string]$ProfileName='player1',
  [ValidatePattern('^(?:[a-zA-Z0-9_][a-zA-Z0-9_-]*/)+[a-zA-Z0-9_][a-zA-Z0-9_-]*$')][string]$Map='game/mars_city2',
  [ValidateRange(0,5)][int]$Skill=1,
- [switch]$FriendlyFire,[ValidateRange(1,200)][int]$RespawnHealth=100,[switch]$Menu,[ValidateSet(9,13,15,20)][int]$VideoMode=15,[switch]$Windowed,[switch]$Muted,[ValidateRange(-2,1)][int]$ResumeSlot=-1
+ [switch]$FriendlyFire,[ValidateRange(1,200)][int]$RespawnHealth=100,[switch]$Menu,[ValidateSet(9,13,15,20)][int]$VideoMode=15,[switch]$Windowed,[switch]$Muted,[ValidateRange(-2,1)][int]$ResumeSlot=-1,[ValidatePattern('^[a-zA-Z0-9_]{1,64}$')][string]$WorldSave
 )
 $ErrorActionPreference='Stop'
 if(-not [Environment]::Is64BitOperatingSystem){throw 'Windows x64 is required'}
@@ -30,6 +30,11 @@ if(-not $private){throw 'This build is limited to loopback, private LAN and priv
 if($Port -eq $ClientPort){throw 'Server and local client must use different ports'}
 $game=Join-Path $PSScriptRoot '.local\game'
 if(-not(Test-Path -LiteralPath (Join-Path $game 'Doom3Reprisal\reprisal_local.pk4'))){throw 'Run Setup.cmd first'}
+$hostData=Join-Path $PSScriptRoot '.local\profiles\host\Doom3Reprisal'
+if($WorldSave){
+ if($Mode -ne 'Host' -or $ResumeSlot -ne -1){throw 'WorldSave is for the host and cannot be combined with ResumeSlot'}
+ if(!(Test-Path -LiteralPath (Join-Path $hostData "coop\saves\$WorldSave.save"))){throw "Cooperative save $WorldSave not found"}
+}
 if($Mode -eq 'Host' -and $ResumeSlot -ne -1){
  $saves=@(foreach($slot in 0,1){
   $file=Join-Path $PSScriptRoot ('.local\profiles\host\Doom3Reprisal\coop\transition'+$slot+'.dat')
@@ -76,9 +81,13 @@ function Start-Engine([string]$Executable,[string]$Role,[string[]]$Extra){
  }finally{$env:REPRISAL_COOP_HOME=$oldHome}
 }
 if($Mode -eq 'Host'){
- Start-Engine 'ReprisalCoopServer.exe' 'host' @('+set','net_ip',$Address,'+set','net_port',"$Port",'+set','si_coopFriendlyFire',([int]$FriendlyFire.IsPresent).ToString(),'+set','si_coopRespawnHealth',$RespawnHealth.ToString(),'+set','si_pure','0','+set','si_maxPlayers','2','+set','si_name','Reprisal COOP private dev','+set','si_gameType','Coop','+set','g_skill',"$Skill",'+set','si_map',$Map,'+set','g_coopResumeSlot',"$ResumeSlot",'+spawnServer')
+ # One-session password: only the host's own client may save, load or administer the server.
+ $hostKey=[Guid]::NewGuid().ToString('N')
+ $start=if($WorldSave){@('+coop_load',$WorldSave)}else{@('+spawnServer')}
+ Start-Engine 'ReprisalCoopServer.exe' 'host' (@('+set','net_ip',$Address,'+set','net_port',"$Port",'+set','si_coopFriendlyFire',([int]$FriendlyFire.IsPresent).ToString(),'+set','si_coopRespawnHealth',$RespawnHealth.ToString(),'+set','si_pure','0','+set','si_maxPlayers','2','+set','si_name','Reprisal COOP private dev','+set','si_gameType','Coop','+set','g_skill',"$Skill",'+set','si_map',$Map,'+set','g_coopResumeSlot',"$ResumeSlot",'+set','net_serverRemoteConsolePassword',$hostKey)+$start)
 }
 $client=@('+set','image_downSize','0','+set','image_downSizeBump','0','+set','image_downSizeSpecular','0','+set','image_forceDownSize','0','+set','image_anisotropy','16','+set','net_port',"$ClientPort",'+set','ui_name',$ProfileName,'+set','r_fullscreen',([int](!$Windowed)).ToString(),'+set','r_fullscreenDesktop','0','+set','r_mode',$VideoMode.ToString())
+if($Mode -eq 'Host'){$client+=@('+set','net_clientRemoteConsolePassword',$hostKey,'+set','coop_hostData',$hostData)}
 if($Muted){$client+=@('+set','s_noSound','1')}
 Start-Engine 'ReprisalCoop.exe' $ProfileName ($client+@('+connect',($Address+':'+$Port)))
 
