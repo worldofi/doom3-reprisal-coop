@@ -6,12 +6,12 @@
  [ValidatePattern('^[a-zA-Z0-9_-]{1,24}$')][string]$ProfileName='player1',
  [ValidatePattern('^game/[a-zA-Z0-9_]+$')][string]$Map='game/mars_city2',
  [ValidateRange(0,5)][int]$Skill=1,
- [switch]$FriendlyFire,[ValidateRange(1,200)][int]$RespawnHealth=100,[switch]$Menu,[ValidateSet(9,13,15,20)][int]$VideoMode=15,[switch]$Windowed,[switch]$Muted
+ [switch]$FriendlyFire,[ValidateRange(1,200)][int]$RespawnHealth=100,[switch]$Menu,[ValidateSet(9,13,15,20)][int]$VideoMode=15,[switch]$Windowed,[switch]$Muted,[ValidateRange(-2,1)][int]$ResumeSlot=-1
 )
 $ErrorActionPreference='Stop'
 if(-not [Environment]::Is64BitOperatingSystem){throw 'Windows x64 is required'}
 if($Menu -and $Mode -eq 'Host'){
- Write-Host "Doom 3 Reprisal COOP 0.4.3-dev | Host | UDP $Port"
+ Write-Host "Doom 3 Reprisal COOP 0.5.0-dev | Host | UDP $Port"
  [Net.Dns]::GetHostAddresses([Net.Dns]::GetHostName()) | Where-Object { $_.AddressFamily -eq 'InterNetwork' -and $_.IPAddressToString -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.)' } | ForEach-Object {Write-Host "LAN/VPN: $($_.IPAddressToString)"}
  if((Read-Host 'Mapa: Enter = mars_city2, 1 = zacatek kampane') -eq '1'){$Map='game/mars_city1'}
  $FriendlyFire=(Read-Host 'Poskozeni spoluhrace? Enter = vypnuto, A = zapnuto') -eq 'A'
@@ -30,9 +30,40 @@ if(-not $private){throw 'This build is limited to loopback, private LAN and priv
 if($Port -eq $ClientPort){throw 'Server and local client must use different ports'}
 $game=Join-Path $PSScriptRoot '.local\game'
 if(-not(Test-Path -LiteralPath (Join-Path $game 'Doom3Reprisal\reprisal_local.pk4'))){throw 'Run Setup.cmd first'}
+if($Mode -eq 'Host' -and $ResumeSlot -ne -1){
+ $saves=@(foreach($slot in 0,1){
+  $file=Join-Path $PSScriptRoot ('.local\profiles\host\Doom3Reprisal\coop\transition'+$slot+'.dat')
+  if(!(Test-Path -LiteralPath $file)){continue}
+  try{
+   $reader=[IO.BinaryReader]::new([IO.File]::OpenRead($file))
+   try{
+    if($reader.BaseStream.Length -lt 36 -or $reader.BaseStream.Length -gt 1MB){continue}
+    if($reader.ReadInt32() -ne 0x43525031){continue}
+    $generation=$reader.ReadInt32();$len=$reader.ReadInt32()
+    if($len -lt 6 -or $len -gt 96){continue}
+    $savedMap=[Text.Encoding]::ASCII.GetString($reader.ReadBytes($len))
+    $savedSkill=$reader.ReadInt32();$savedFire=$reader.ReadInt32();$savedHP=$reader.ReadInt32()
+    $reader.BaseStream.Position=$reader.BaseStream.Length-4
+    if($reader.ReadInt32() -ne 0x43525031 -or $savedMap -notmatch '^game/[a-zA-Z0-9_]+$' -or
+       $savedSkill -lt 0 -or $savedSkill -gt 5 -or $savedHP -lt 1 -or $savedHP -gt 200){continue}
+    [pscustomobject]@{Slot=$slot;Generation=$generation;Map=$savedMap;Skill=$savedSkill;Fire=$savedFire;HP=$savedHP}
+   }finally{$reader.Dispose()}
+  }catch{Write-Warning "Unreadable cooperative save slot $slot"}
+ })
+ $chosen=$saves|Where-Object {$ResumeSlot -eq -2 -or $_.Slot -eq $ResumeSlot}|Sort-Object Generation -Descending|Select-Object -First 1
+ if(!$chosen){throw 'No complete cooperative transition save in the selected slot'}
+ $ResumeSlot=$chosen.Slot;$Map=$chosen.Map;$Skill=$chosen.Skill;$FriendlyFire=($chosen.Fire -ne 0);$RespawnHealth=$chosen.HP
+}
 function Start-Engine([string]$Executable,[string]$Role,[string[]]$Extra){
  $profilePath=Join-Path $PSScriptRoot ('.local\profiles\'+$Role)
  New-Item -ItemType Directory -Force $profilePath | Out-Null
+ if($Role -ne 'host'){
+  $idFile=Join-Path $profilePath 'coop-profile.txt'
+  if(!(Test-Path -LiteralPath $idFile)){[IO.File]::WriteAllText($idFile,[Guid]::NewGuid().ToString('N'))}
+  $identity=[IO.File]::ReadAllText($idFile).Trim()
+  if($identity -notmatch '^[0-9a-f]{32}$'){throw "Invalid cooperative profile ID in $idFile"}
+  $Extra=@('+set','ui_coopProfile',$identity,'+bind','TAB','_impulse19')+$Extra
+ }
  $oldHome=$env:REPRISAL_COOP_HOME
  $env:REPRISAL_COOP_HOME=$profilePath
  try{
@@ -45,7 +76,7 @@ function Start-Engine([string]$Executable,[string]$Role,[string[]]$Extra){
  }finally{$env:REPRISAL_COOP_HOME=$oldHome}
 }
 if($Mode -eq 'Host'){
- Start-Engine 'ReprisalCoopServer.exe' 'host' @('+set','net_ip',$Address,'+set','net_port',"$Port",'+set','si_coopFriendlyFire',([int]$FriendlyFire.IsPresent).ToString(),'+set','si_coopRespawnHealth',$RespawnHealth.ToString(),'+set','si_pure','0','+set','si_maxPlayers','2','+set','si_name','Reprisal COOP private dev','+set','si_gameType','Coop','+set','g_skill',"$Skill",'+set','si_map',$Map,'+spawnServer')
+ Start-Engine 'ReprisalCoopServer.exe' 'host' @('+set','net_ip',$Address,'+set','net_port',"$Port",'+set','si_coopFriendlyFire',([int]$FriendlyFire.IsPresent).ToString(),'+set','si_coopRespawnHealth',$RespawnHealth.ToString(),'+set','si_pure','0','+set','si_maxPlayers','2','+set','si_name','Reprisal COOP private dev','+set','si_gameType','Coop','+set','g_skill',"$Skill",'+set','si_map',$Map,'+set','g_coopResumeSlot',"$ResumeSlot",'+spawnServer')
 }
 $client=@('+set','image_downSize','0','+set','image_downSizeBump','0','+set','image_downSizeSpecular','0','+set','image_forceDownSize','0','+set','image_anisotropy','16','+set','net_port',"$ClientPort",'+set','ui_name',$ProfileName,'+set','r_fullscreen',([int](!$Windowed)).ToString(),'+set','r_fullscreenDesktop','0','+set','r_mode',$VideoMode.ToString())
 if($Muted){$client+=@('+set','s_noSound','1')}

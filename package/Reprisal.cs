@@ -10,7 +10,7 @@ using System.Linq;
 class Reprisal : Form {
  readonly Color amber=Color.FromArgb(255,154,73);
  readonly Color steel=Color.FromArgb(42,52,61);
- ComboBox ip,video,map;
+ ComboBox ip,video,map,save;
  CheckBox window,ff;
  NumericUpDown hp;
  string root=AppDomain.CurrentDomain.BaseDirectory;
@@ -33,7 +33,7 @@ class Reprisal : Form {
    AutoScaleMode=AutoScaleMode.Dpi;FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
    StartPosition=FormStartPosition.CenterScreen;ClientSize=new Size(500,415);
    Add(new Label{Text="REPRISAL  /  COOP",Font=new Font("Segoe UI",19,FontStyle.Bold),ForeColor=amber},30,18,350,43);
-   LabelAt("0.4.3-dev",403,30,75);
+   LabelAt("0.5.0-dev",403,30,75);
    LabelAt("IPv4 hostitele    ·    vlastní pro založení, vzdálená pro připojení",32,76,455);
    ip=ListAt(32,101,436);ip.DropDownStyle=ComboBoxStyle.DropDown;
    foreach(var a in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==System.Net.NetworkInformation.OperationalStatus.Up).OrderByDescending(n=>n.GetIPProperties().GatewayAddresses.Any(g=>g.Address.AddressFamily==AddressFamily.InterNetwork)).SelectMany(n=>n.GetIPProperties().UnicastAddresses).Select(u=>u.Address).Where(Private))ip.Items.Add(a.ToString());
@@ -46,7 +46,8 @@ class Reprisal : Form {
    ff=Add(new CheckBox{Text="Přátelská palba"},257,208,215,29);
    LabelAt("Minimum HP po smrti",257,253,155);
    hp=Add(new NumericUpDown{Minimum=1,Maximum=200,Value=100},410,250,58,27);
-   LabelAt("UDP 27676",32,253,200);
+   LabelAt("Postup hostitele",32,242,200);
+   save=ListAt(32,266,211,"Nová hra","Pokračovat v poslední hře","Načíst pozici 1","Načíst pozici 2");
    ActionAt("ZALOŽIT HRU",32,amber).Click+=(s,e)=>Run(true);
    ActionAt("PŘIPOJIT SE",257,steel).Click+=(s,e)=>Run(false);
    LabelAt("Pouze důvěryhodná LAN nebo soukromá VPN",32,380,445);
@@ -63,6 +64,12 @@ class Reprisal : Form {
    if(!File.Exists(Path.Combine(root,@".local\game\Doom3Reprisal\reprisal_local.pk4"))){MessageBox.Show("Nejdřív spusť Setup.cmd.");return;}
    string args="-NoProfile -ExecutionPolicy Bypass -File \""+Path.Combine(root,"Launch.ps1")+"\" -Address "+a+" -VideoMode "+new int[]{15,13,9,20}[video.SelectedIndex]+(window.Checked?" -Windowed":"");
    args+=host?" -Mode Host -Map game/"+new string[]{"mars_city2","mars_city1","mc_underground"}[map.SelectedIndex]+" -RespawnHealth "+hp.Value+(ff.Checked?" -FriendlyFire":""):" -Mode Join -ProfileName player2";
+   if(host && save.SelectedIndex>0){
+     int slot=save.SelectedIndex==1 ? -2 : save.SelectedIndex-2;
+     args+=" -ResumeSlot "+slot;
+     string saves=Path.Combine(root,@".local\profiles\host\Doom3Reprisal\coop");
+     if(!Directory.Exists(saves)||Directory.GetFiles(saves,slot<0?"transition*.dat":"transition"+slot+".dat").Length==0){MessageBox.Show("Tato pozice zatím nemá uložený přechod mapy.");return;}
+   }
    try{
     using(var p=Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"),args){WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true})){
      string err="Spuštění selhalo. Zkus Host.cmd nebo Join.cmd pro podrobnosti."; p.WaitForExit();if(p.ExitCode!=0){MessageBox.Show(err);return;}
