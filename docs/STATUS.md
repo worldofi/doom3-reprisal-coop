@@ -196,3 +196,7 @@ Host ukládá při přechodu kampaně dvě rotující pozice. Launcher nabízí 
 
 Cílené testy s dvěma klienty na loopbacku. Simulované stisky TAB doručené do obou oken otevřely a zavřely PDA. Po nastavení výchozích pozic u Security Checkpointu proběhlo čekání na druhého hráče a následné zamčení při průchodu. Stejnou munici získali oba. Test zároveň odhalil opakovaný nárok při změně uživatelských údajů během připojování. Oprava používá i ID entity a opakovaný herní sběr na konečném buildu nebyl samostatně otestován.
 Zkušební přechodový soubor obsahoval dvě identity. Po novém spuštění hostitele test potvrdil čtení obou záznamů a obnovu profilu prvního připojeného hráče při obráceném pořadí. Kompletní obnovení obou hráčů, funkci svítilny po obnovení, poslech médií PDA a skutečný průchod kampaní zbývá ověřit. Původní pickup animace nejsou v tomto vydání obnovené. Úplná vizuální kontrola cutscén, druhé zbraně, HUD a displeje samopalu zbývá.
+
+## 0.5.1-dev (1.1056)
+COOP zpracovává kliknutí do PDA nezávisle na dostupnosti modelu zbraně. Otevřené vzdálené PDA blokuje kliknutí do světa. Server použije vlastní zaměření panelu, páruje stisk a uvolnění na stejném panelu a pošle klientům odezvu. Kurzor při aktualizaci zaměření už nepřeskakuje do rohu.
+V krátkém testu se připojili dva klienti. Dokončení úvodní hlášky, Download a platný kód skříňky 001 nebyly ve zkušebním okně potvrzeny. Návaznost všech původních skriptů, zvuků a vizuálních stavů zůstává k ověření.
