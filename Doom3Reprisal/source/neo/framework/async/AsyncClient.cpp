@@ -1809,10 +1809,20 @@ float idAsyncClient::PresentationFraction() {
 		return 1.0f;
 	}
 	const double start = gameTime - USERCMD_MSEC;
-	const double subMillisecond = Sys_MillisecondsPrecise() - realTime;
+	const double now = Sys_MillisecondsPrecise();
+	const double subMillisecond = now - realTime;
 	const double desired = start + gameTimeResidual + clientPredictTime + subMillisecond;
 	// A snapshot can change prediction lead, but cannot rewind a pose already shown.
-	presentationTime = Min( double( gameTime ), Max( start, Max( presentationTime, desired ) ) );
+	if ( presentationTime < 0.0 || now - presentationWallTime > 150.0 ) {
+		presentationTime = desired;
+	} else {
+		const double elapsed = now - presentationWallTime;
+		const double error = desired - ( presentationTime + elapsed );
+		const double correction = Max( -elapsed * 0.2, Min( elapsed * 0.2, error ) );
+		presentationTime += elapsed + correction;
+	}
+	presentationWallTime = now;
+	presentationTime = Min( double( gameTime ), Max( start, presentationTime ) );
 	return float( ( presentationTime - start ) / USERCMD_MSEC );
 }
 

@@ -3728,6 +3728,12 @@ makes rendering and sound system calls
 */
 bool idGameLocal::Draw( int clientNum ) {
 	if ( isMultiplayer ) {
+		if ( isClient && gameType == GAME_COOP ) {
+			const double now = Sys_MillisecondsPrecise();
+			for ( idEntity *ent = snapshotEntities.Next(); ent; ent = ent->snapshotNode.Next() ) {
+				if ( ent->IsType( idAI::Type ) ) static_cast<idAI *>( ent )->PresentCoopSnapshot( now );
+			}
+		}
 		return mpGame.Draw( clientNum );
 	}
 

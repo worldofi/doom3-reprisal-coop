@@ -13166,6 +13166,11 @@ void idPlayer::ClientPredictionThink( void ) {
 
 		// this may use firstPersonView, or a thirdPerson / camera view
 		CalculateRenderView();
+		if ( gameLocal.gameType == GAME_COOP && gameLocal.isNewFrame && entityNumber == gameLocal.localClientNum && renderView &&
+			coopViewCurrent.frame != gameLocal.framenum ) {
+			coopViewPrevious = coopViewCurrent;
+			coopViewCurrent = { gameLocal.framenum, renderView->viewID, renderView->vieworg, renderView->viewaxis.ToQuat() };
+		}
 	}
 
 	if ( !gameLocal.inCinematic && weapon.GetEntity() && ( health > 0 ) && !( gameLocal.isMultiplayer && spectating ) ) {
@@ -14331,6 +14336,18 @@ bool idPlayer::NeedsIcon( void ) {
 void idPlayer::InterpolateRenderView( renderView_t& view ) const
 {
 	const float fraction = RemakeRenderFraction();
+	if ( gameLocal.isClient && gameLocal.gameType == GAME_COOP && view.viewID == entityNumber + 1 &&
+		coopViewCurrent.viewID == view.viewID && coopViewCurrent.frame == gameLocal.framenum ) {
+		if ( coopViewPrevious.frame == coopViewCurrent.frame - 1 && coopViewPrevious.viewID == view.viewID &&
+			( coopViewCurrent.origin - coopViewPrevious.origin ).LengthSqr() <= Square( 64.0f ) ) {
+			view.vieworg.Lerp( coopViewPrevious.origin, coopViewCurrent.origin, fraction );
+			view.viewaxis = idQuat().Slerp( coopViewPrevious.orientation, coopViewCurrent.orientation, fraction ).ToMat3();
+		} else {
+			view.vieworg = coopViewCurrent.origin;
+			view.viewaxis = coopViewCurrent.orientation.ToMat3();
+		}
+		return;
+	}
 	if( fraction >= 1.0f || view.viewID != entityNumber + 1 || view.viewID != previousViewID )
 	{
 		return;

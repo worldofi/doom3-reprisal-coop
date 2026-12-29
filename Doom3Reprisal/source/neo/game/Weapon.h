@@ -300,6 +300,7 @@ private:
 	} previousViewModel, currentViewModel;
 	idJointMat *presentationJoints = NULL;
 	int presentationJointCount = 0;
+	int coopClipPredictionTime = -1;
 	idVec3					viewWeaponOrigin;
 	idMat3					viewWeaponAxis;
 

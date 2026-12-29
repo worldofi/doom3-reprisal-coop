@@ -988,6 +988,11 @@ private:
 	void					Event_ImpKickCheck();
 	void					ApplyKickHit( const trace_t &hit, const idMat3 &axis, const idVec3 &up, const idDict &damageDef );
 	void					FreeKickModel();
+	struct coopViewSample_t {
+		int frame = -1, viewID = 0;
+		idVec3 origin = vec3_zero;
+		idQuat orientation = idQuat( 0, 0, 0, 1 );
+	} coopViewPrevious, coopViewCurrent;
 	int lastViewTick = -1;
 	idList<int> pendingCoopPickupSounds;
 	int previousViewID = 0;

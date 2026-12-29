@@ -153,7 +153,11 @@ void R_RenderGuiSurf( idUserInterface *gui, drawSurf_t *drawSurf ) {
 	// The SMG display sits on a depth-writing quad. Keep the readout just above
 	// that quad as the viewmodel bobs, while the surrounding housing still occludes it.
 	if ( drawSurf->space->weaponDepthHack && !idStr::IcmpPath( gui->Name(), "guis/weapons/machinegun.gui" ) ) {
-		origin += axis[2] * 0.03f;
+		idVec3 localEye;
+		R_GlobalPointToLocal( drawSurf->space->modelMatrix, tr.viewDef->renderView.vieworg, localEye );
+		const idVec3 center = origin + ( axis[0] + axis[1] ) * 0.5f;
+		const float side = ( localEye - center ) * axis[2] >= 0.0f ? 1.0f : -1.0f;
+		origin += axis[2] * ( side * 0.06f );
 	}
 
 	float	guiModelMatrix[16];

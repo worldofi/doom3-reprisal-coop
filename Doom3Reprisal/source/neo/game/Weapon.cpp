@@ -541,8 +541,8 @@ void idWeapon::Restore( idRestoreGame *savefile ) {
 	if ( ( updateHandling || IsLeftGun() || objectname.Icmp( "weapon_plasmagun" ) == 0 ) && renderEntity.gui[0] ) {
 		const char *guiName = WeaponGuiName( weaponDef );
 		// Legacy saves can also restore the old shared GUI through another entity.
-		if ( *guiName && ( idStr::Icmp( renderEntity.gui[0]->Name(), guiName ) || ( IsLeftGun() && !renderEntity.gui[0]->IsUniqued() ) ) ) {
-			renderEntity.gui[0] = uiManager->FindGui( guiName, true, IsLeftGun(), !IsLeftGun() );
+		if ( *guiName && ( idStr::Icmp( renderEntity.gui[0]->Name(), guiName ) || ( ( IsLeftGun() || gameLocal.gameType == GAME_COOP ) && !renderEntity.gui[0]->IsUniqued() ) ) ) {
+			renderEntity.gui[0] = uiManager->FindGui( guiName, true, IsLeftGun() || gameLocal.gameType == GAME_COOP, !IsLeftGun() && gameLocal.gameType != GAME_COOP );
 		}
 	}
 	meleeDef = gameLocal.FindEntityDef( weaponDef->dict.GetString( "def_melee" ), false );
@@ -751,6 +751,7 @@ void idWeapon::Clear( void ) {
 	Mem_Free16( presentationJoints );
 	presentationJoints = NULL;
 	presentationJointCount = 0;
+	coopClipPredictionTime = -1;
 	previousViewModel.tick = currentViewModel.tick = -1;
 	borePuff=-1;
 	traceLayers=handLayers=wearLayers=0;
@@ -1915,7 +1916,7 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 	renderEntity.gui[ 0 ] = NULL;
 	guiName = WeaponGuiName( weaponDef );
 	if ( guiName[0] ) {
-		renderEntity.gui[ 0 ] = uiManager->FindGui( guiName, true, IsLeftGun(), !IsLeftGun() );
+		renderEntity.gui[ 0 ] = uiManager->FindGui( guiName, true, IsLeftGun() || gameLocal.gameType == GAME_COOP, !IsLeftGun() && gameLocal.gameType != GAME_COOP );
 	}
 
 	zoomFov = weaponDef->dict.GetInt( "zoomFov", "70" );
@@ -3573,7 +3574,7 @@ bool idWeapon::InterpolateCoopViewModel( renderEntity_t &pose, const renderView_
 				if ( hash != lastPose ) ++distinct;
 				lastPose = hash;
 				if ( now - start >= 1000.0 ) {
-					gameLocal.Printf( "VIEWMODEL samples %.1f/s changed %.1f/s\n", samples * 1000.0 / ( now - start ), distinct * 1000.0 / ( now - start ) );
+					gameLocal.Printf( "VIEWMODEL samples %.1f/s changed %.1f/s guiUnique=%d\n", samples * 1000.0 / ( now - start ), distinct * 1000.0 / ( now - start ), pose.gui[0] && pose.gui[0]->IsUniqued() );
 					start = now;
 					samples = distinct = 0;
 				}
@@ -3625,10 +3626,15 @@ void idWeapon::PresentWeapon( bool showViewModel ) {
 	UpdateVisuals();
 
 	// update the weapon script
+	const int clipBeforeScript = ammoClip;
 	UpdateScript();
+	if ( gameLocal.isClient && gameLocal.gameType == GAME_COOP && gameLocal.isNewFrame &&
+		 owner->entityNumber == gameLocal.localClientNum && ammoClip != clipBeforeScript ) {
+		coopClipPredictionTime = gameLocal.time;
+	}
 	if ( owner && AxeSwingActive() && !gameLocal.isMultiplayer ) AdvanceAxe();
 
-	UpdateGUI();
+	if ( gameLocal.gameType != GAME_COOP || !gameLocal.isClient || gameLocal.isNewFrame ) UpdateGUI();
 
 	// update animation
 	if ( !gameLocal.isMultiplayer ) {
@@ -4302,7 +4308,9 @@ idWeapon::ReadFromSnapshot
 ================
 */
 void idWeapon::ReadFromSnapshot( const idBitMsgDelta &msg ) {
-	ammoClip = msg.ReadBits( ASYNC_PLAYER_INV_CLIP_BITS );
+	const int snapshotClip = msg.ReadBits( ASYNC_PLAYER_INV_CLIP_BITS );
+	const bool predictedClip = gameLocal.gameType == GAME_COOP && owner && owner->entityNumber == gameLocal.localClientNum;
+	if ( !predictedClip || gameLocal.time >= coopClipPredictionTime ) ammoClip = snapshotClip;
 	if (gameLocal.mpGame.IsGametypeCoopBased()) {
 		worldModel.SetCoopId( msg.ReadBits( 32 ) );
 	} else {
