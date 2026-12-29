@@ -29,6 +29,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "sys/platform.h"
 #include <initializer_list>
 #include "idlib/LangDict.h"
+#include "idlib/geometry/JointTransform.h"
 #include "idlib/math/Quat.h"
 
 #include "gamesys/SysCvar.h"
@@ -80,6 +81,34 @@ extern const idEventDef EV_AI_DeathVoice( "<reprisalDeathVoice>" );
 // Older releases showed some of the map's hidden ambush actors before their trigger.
 void idAI::RestoreLegacyAmbush() {
 	if ( gameLocal.isMultiplayer ) return;
+	// The hallway ambush and the rescued companion use different actors.
+	// Restore the same helmet on either, after all saved attachment data
+	// is available. Keep the existing binding, damage owner and pose.
+	for (const char *name : {"marscity2_hallway_marine_1","reprisal_holmes"}) {
+		idEntity *e=gameLocal.FindEntity(name);
+		if(!e || !e->IsType(idAI::Type) || e->health<=0)continue;
+		idAI *ai=static_cast<idAI*>(e);
+		if(ai->spawnArgs.GetInt("rp_escort")!=2 && idStr::Icmp(ai->GetEntityDefName(),"marscity2_hallway_marine"))continue;
+		idAFAttachment *face=ai->head.GetEntity();
+		if(!face || idStr::Icmp(ai->spawnArgs.GetString("def_head"),"head_bloodybald"))continue;
+		idAnimator *rig=face->GetAnimator();
+		// The old face had extra facial joints between the neck and head.
+		idList<idStr> links;
+		for(int j=0;j<ai->copyJoints.Num();j++)links.Append(rig->GetJointName(ai->copyJoints[j].to));
+		face->SetSkin(NULL);
+		face->SetModel("head_marine_helmet");
+		for(int j=ai->copyJoints.Num()-1;j>=0;j--) {
+			ai->copyJoints[j].to=rig->GetJointHandle(links[j]);
+			if(ai->copyJoints[j].to==INVALID_JOINT)ai->copyJoints.RemoveIndex(j);
+		}
+		ai->blink_anim=0;
+		ai->leftEyeJoint=ai->rightEyeJoint=INVALID_JOINT;
+		ai->spawnArgs.Set("def_head","head_marine_helmet");
+		ai->spawnArgs.Set("copy_joint_world eyecontrol","");
+		face->Present();
+		face->SetCombatModel();
+		face->LinkCombat();
+	}
 	const char *key = "remake_retail_human_stage";
 	for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent; ent = ent->spawnNode.Next() ) {
 		if ( !ent->IsType( idAI::Type ) || !ent->spawnArgs.FindKey( key ) ) continue;
@@ -589,6 +618,11 @@ void idAI::Save( idSaveGame *savefile ) const {
 	savefile->WriteInt( wallKneelAt );
 }
 
+static const int ESCORT_HEALTH = 100;
+static int EscortArmor( int role ) {
+	return role == 1 ? 50 : role == 2 ? 100 : 0;
+}
+
 /*
 =====================
 idAI::Restore
@@ -784,7 +818,23 @@ void idAI::Restore( idRestoreGame *savefile ) {
 	// the former stock health pool, keeping injuries and authored map overrides.
 	if ( !gameLocal.isMultiplayer ) {
 		const idDict *definition = gameLocal.FindEntityDefDict( GetEntityDefName(), false );
-		if ( definition ) {
+		const int armor = EscortArmor( spawnArgs.GetInt( "rp_escort" ) );
+		if ( armor && spawnArgs.GetBool( "reprisal_ally" ) ) {
+			if ( health > 0 && !spawnArgs.GetInt("reprisal_test_desk") ) {
+				fl.neverDormant = true;
+				// Old saves do not have a player-side squad mask. Reconcile
+				// after the player's own dictionary has been restored.
+				spawnArgs.SetBool( "rp_confirm_escort", true );
+			}
+			// Pre-armor saves used 88 HP. Preserve the fraction still alive.
+			// An explicit zero is spent armor and must survive repeated loads.
+			if ( health > 0 && !spawnArgs.FindKey( "rp_escort_armor" ) ) {
+				const int pool = Max( 1, spawnArgs.GetInt( "health", "88" ) );
+				health = idMath::ClampInt( 1, ESCORT_HEALTH, ( health * ESCORT_HEALTH + pool / 2 ) / pool );
+				spawnArgs.SetInt( "health", ESCORT_HEALTH );
+				spawnArgs.SetInt( "rp_escort_armor", armor );
+			}
+		} else if ( definition ) {
 			const int previous = definition->GetInt( "reprisal_previous_health" );
 			const int last = definition->GetInt( "reprisal_last_health" );
 			const int savedPool = spawnArgs.GetInt( "health" );
@@ -1656,18 +1706,33 @@ void idAI::DyingBurst() {
 }
 
 
+#include "SquadNoise.h"
+#include "Escort.inl"
+#include "Passage.inl"
+#include "AirlockExit.inl"
+#include "EscortTransit.inl"
+
 // Survivors use the security skeleton but never inherit the hostile patrol
 // controller. Keep target handles, shot timing and poses across save/load.
-idAI *idAI::SpawnSurvivor( const idVec3 &spot, float yaw, int owner ) {
+idAI *idAI::SpawnSurvivor( const idVec3 &spot, float yaw, int owner, int rescue ) {
 	idPlayer *p=gameLocal.GetLocalPlayer();
 	if ( !p || gameLocal.isMultiplayer ) return NULL;
 	idDict a;
-	a.Set("classname","monster_zsec_machinegun");
+	a.Set("classname",rescue==1?"monster_zsec_pistol":"monster_zsec_machinegun");
+	if(rescue) {
+		a.SetBool("talks",rescue==1);
+		a.SetInt("rp_escort",rescue); a.Set("npc_name",rescue==1?"M. Ryan":"S. Holmes");
+		a.Set("name",rescue==1?"reprisal_ryan":"reprisal_holmes");
+		a.SetInt("reprisal_cover_time",gameLocal.time+552);
+	}
 	a.SetVector("origin",spot);
 	a.SetFloat("angle",yaw);
 	a.Set("skin","skins/reprisal/security");
-	a.Set("def_head","head_security_helmet");
-	a.SetInt("health",88);
+	a.Set("def_head",rescue==2?"head_marine_helmet":"head_security_helmet");
+	if(rescue==2)a.Set("copy_joint_world eyecontrol","");
+	const int armor = EscortArmor( rescue );
+	a.SetInt("health",armor ? ESCORT_HEALTH : 88);
+	if ( armor ) a.SetInt( "rp_escort_armor", armor );
 	a.SetInt("team",p->team);
 	a.SetBool("reprisal_ally",true);
 	a.SetBool("neverDormant",false);
@@ -1676,8 +1741,24 @@ idAI *idAI::SpawnSurvivor( const idVec3 &spot, float yaw, int owner ) {
 	if ( !gameLocal.SpawnEntityDef(a,&e) || !e || !e->IsType(idAI::Type) ) return NULL;
 	idAI *ally=static_cast<idAI*>(e);
 	ally->spawnArgs.Delete("def_dropDeathItem9");
+	if(rescue) {
+		ally->spawnArgs.Delete("def_dropDeathItem");
+		ally->spawnArgs.Delete("def_dropDeathItem1");
+	}
+	if ( armor && !owner ) {
+		p->spawnArgs.SetInt( "rp_squad", p->spawnArgs.GetInt("rp_squad") | rescue );
+		ally->fl.neverDormant = true;
+	}
 	ally->ClearEnemy();
 	ally->Show();
+	// A newly rescued guard can be traced before the head's first Think.
+	// Only link a hit surface once the renderer has a model for it.
+	if(rescue && !owner && ally->head.GetEntity()) {
+		idAFAttachment *face=ally->head.GetEntity();
+		face->UpdateVisuals();face->Present();
+		if(face->GetModelDefHandle()>=0)face->LinkCombat();
+		else face->UnlinkCombat();
+	}
 	ally->BecomeActive(TH_THINK|TH_PHYSICS);
 	if ( g_debugDamage.GetBool() ) gameLocal.Printf("Survivor %s at %s\n",ally->GetName(),spot.ToString());
 	return ally;
@@ -1692,25 +1773,118 @@ void idAI::CoverSurvivor() {
 	walkIK.ClearJointMods();
 	const idVec3 org=physicsObj.GetOrigin();
 	idPlayer *p=gameLocal.GetLocalPlayer();
+	const int escort=spawnArgs.GetInt("rp_escort");
+	const bool waitForPlayer=escort && p && p->spawnArgs.GetBool("rp_crane_wait") &&
+		!spawnArgs.GetInt("reprisal_test_desk");
+	if ( escort && p && !spawnArgs.GetInt("reprisal_test_desk") ) {
+		if ( spawnArgs.GetBool("rp_confirm_escort") ) {
+			p->spawnArgs.SetInt("rp_squad",p->spawnArgs.GetInt("rp_squad")|escort);
+			spawnArgs.Delete("rp_confirm_escort");
+		}
+		// Finish the saved stairs without following the player off the
+		// platform. No new waypoints are recorded while on the wire.
+		if ( waitForPlayer && spawnArgs.FindKey("rp_nav_kind") ) {
+			spawnArgs.Delete("rp_nav_kind");spawnArgs.Delete("rp_next_step");
+			spawnArgs.Delete("rp_path_at");
+		}
+		if ( spawnArgs.FindKey("rp_stage_wait") && !ReturnToSquad(*p) ) return;
+		if(spawnArgs.FindKey("rp_bleed_until")) {
+			idDict &s=spawnArgs;
+			if(gameLocal.inCinematic || p->objectiveSystemOpen) {
+				s.SetInt("rp_bleed_until",s.GetInt("rp_bleed_until")+gameLocal.msec);return;
+			}
+			if(now>=s.GetInt("rp_bleed_until")) {
+				if(g_debugDamage.GetBool())gameLocal.Printf("Field expired %s\n",GetName());
+				health=0;Killed(gameLocal.world,gameLocal.world,1,vec3_origin,INVALID_JOINT);return;
+			}
+			if(!s.FindKey("rp_down_start")) {
+				s.SetInt("rp_down_start",now);
+				s.Delete("rp_seated");s.Delete("rp_sip_at");s.Delete("rp_mag_release");
+				s.Delete("rp_passage");s.Delete("rp_approach");s.Delete("rp_lift");s.Delete("rp_lift_seated");
+				ClearEnemy();Escort::LampOff(*this);
+				animator.Clear(ANIMCHANNEL_TORSO,now,140);
+			}
+			if(s.FindKey("rp_help_call") && !Escort::StoryVoice(*p,now) && now>=p->spawnArgs.GetInt("rp_voice_after")) {
+				Escort::Speak(*this,*p,escort==1?"enpro_help_me":"voc_i_need_health");
+				s.Delete("rp_help_call");
+			}
+			Escort::ClearWay(*this,*p);
+			if(EscortShape(true,true))s.SetBool("rp_low_field",true);
+			Escort::MarinePose(*this,"rp_duck",1.f,NULL,false,escort==1);
+			physicsObj.SetDelta(vec3_origin);physicsObj.ForceDeltaMove(false);RunPhysics();
+			UpdateMuzzleFlash();UpdateAnimation();UpdateVisuals();Present();UpdateDamageEffects();LinkCombat();
+			Escort::GearFrame(*this,head.GetEntity());
+			return;
+		}
+		if(spawnArgs.FindKey("rp_low_field") && !spawnArgs.GetBool("rp_squad_brace") && EscortShape(false,false))spawnArgs.Delete("rp_low_field");
+		Escort::ClearWay(*this,*p);
+		Escort::Lamp(*this,*p);
+		Escort::TouchDoors(*this);
+		idEntity *lift=Escort::PlayerLift(*p);
+		const bool posted=spawnArgs.GetInt("rp_order")!=0;
+		if ( ClearAirlockLadder(*p) || ((!posted || spawnArgs.GetBool("rp_gap_air") || spawnArgs.FindKey("rp_vault_lane") ||
+			       spawnArgs.FindKey("rp_vault_shape") || spawnArgs.FindKey("rp_gap_land")) && CrossBrokenSteps(*p)) || (((lift && !posted) || spawnArgs.FindKey("rp_lift")) && EscortElevator(*p,lift)) ||
+		     (spawnArgs.FindKey("rp_passage") && FollowPassage(*p)) ) {
+			if(IsHidden()){Escort::GearOff(*this);return;}
+			if(spawnArgs.FindKey("rp_take_seat"))Escort::ReleaseSeat(*this);
+			spawnArgs.Delete("rp_resting");spawnArgs.Delete("rp_idle_action");spawnArgs.Delete("rp_wall_side");
+			UpdateMuzzleFlash(); UpdateAnimation(); UpdateVisuals(); Present(); UpdateDamageEffects(); LinkCombat();
+			Escort::GearFrame(*this,head.GetEntity());
+			return;
+		}
+	}
+	if(escort && p && !gameLocal.inCinematic && !IsHidden())Escort::Reload(*this,*p);
 	const bool close=p && !gameLocal.inCinematic && !p->objectiveSystemOpen && p->health>0 &&
 	                 (p->GetPhysics()->GetOrigin()-org).LengthSqr()<Square(748.f) && gameLocal.InPlayerPVS(this);
+	bool newContact=false;
 	idEntityPtr<idEntity> picked;
 	picked.SetSpawnId(spawnArgs.GetInt("reprisal_escort_target"));
 	if ( close && now>=spawnArgs.GetInt("reprisal_look") ) {
 		spawnArgs.SetInt("reprisal_look",now+216);
+		// Split the visible approaches without adding a second entity scan.
+		// The rifleman takes over rear security if Ryan falls or lags behind.
+		const bool patrol=escort && !spawnArgs.GetInt("reprisal_test_desk");
+		const idAI *mate=patrol && p->spawnArgs.GetInt("rp_squad")==3?Escort::Companion(3-escort):NULL;
+		const bool pair=mate && mate->health>0 && !mate->IsHidden() && !mate->spawnArgs.FindKey("rp_passage") &&
+			(mate->GetPhysics()->GetOrigin()-p->GetPhysics()->GetOrigin()).LengthSqr()<Square(360.f);
+		const bool rear=patrol && (escort==1 || !pair);
+		if(rear!=spawnArgs.GetBool("rp_rear"))spawnArgs.SetBool("rp_rear",rear);
+		const idVec3 forward=idAngles(0,p->viewAngles.yaw,0).ToForward();
 		idAI *best=NULL;
 		float dist=Square(610.f);
 		for ( idEntity *e=gameLocal.activeEntities.Next();e;e=e->activeNode.Next() ) {
 			if ( e==this || !e->IsType(idAI::Type) || e->health<=0 || e->IsHidden() || e->fl.isDormant ||
-			     e->cinematic || (!e->spawnArgs.GetInt("reprisal_test_desk") && idStr::Icmpn(e->GetName(),"reprisal_post_",14)) ) continue;
+			     e->cinematic || (escort ? (e->spawnArgs.GetBool("reprisal_ally") ||
+			     (!e->spawnArgs.GetBool("rp_rescue_attacker") && !static_cast<idAI*>(e)->GetEnemy())) :
+			     (!e->spawnArgs.GetInt("reprisal_test_desk") && idStr::Icmpn(e->GetName(),"reprisal_post_",14))) ) continue;
 			idAI *foe=static_cast<idAI*>(e);
-			const float r=(foe->GetPhysics()->GetOrigin()-org).LengthSqr();
-			if ( r>=dist || foe->team==team || foe->num_cinematics || !foe->fl.takedamage || !CanSee(foe,false) ) continue;
+			const idVec3 at=foe->GetPhysics()->GetOrigin();
+			float r=(at-org).LengthSqr();
+			if(r>Square(610.f))continue;
+			if(escort && spawnArgs.GetInt("rp_order")==2 && r>Square(110.f) &&
+			   (at-org)*spawnArgs.GetVector("rp_sector")<0)continue;
+			if(escort) {
+				// Favour the current mark, especially an immediate threat to the player.
+				if(foe==picked.GetEntity())r*=.76f;
+				if(now<spawnArgs.GetInt("rp_cover_mate") && gameLocal.GetSpawnId(foe)==spawnArgs.GetInt("rp_cover_target"))r*=.11f;
+				if(foe->GetEnemy()==p)r*=now<spawnArgs.GetInt("rp_protect")?.23f:.76f;
+				if(mate && mate->spawnArgs.FindKey("rp_bleed_until") &&
+				   (foe->GetEnemy()==mate || (at-mate->GetPhysics()->GetOrigin()).LengthSqr()<Square(152.f)))r*=.12f;
+				const idVec3 relative=at-p->GetPhysics()->GetOrigin();
+				const float depth=relative*forward;
+				if(patrol && (rear?depth< -38.f:depth>38.f))r*=pair?.32f:.67f;
+				if(relative.LengthSqr()<Square(126.f))r*=.44f;
+				if(foe->spawnArgs.GetBool("rp_rescue_attacker"))r*=.2f;
+			}
+			if ( r>=dist || foe->team==team || foe->num_cinematics || !foe->fl.takedamage ||
+			     (escort && (foe->spawnArgs.GetBool("boss") || foe->spawnArgs.FindKey("reprisal_boss_label") ||
+			     foe->spawnArgs.GetBool("reprisal_portal_baron"))) || !CanSee(foe,false) ) continue;
 			best=foe; dist=r;
 		}
 		if ( best && picked.GetEntity()!=best ) {
-			best->SetEnemy(this);
-			spawnArgs.SetInt("reprisal_cover_time",now+325);
+			newContact=escort!=0;
+			if(!escort || !best->GetEnemy())best->SetEnemy(this);
+			spawnArgs.SetInt("reprisal_cover_time",now+(escort==1 && best->spawnArgs.GetBool("rp_rescue_attacker")?512:325));
 			spawnArgs.SetInt("reprisal_burst_index",0);
 		}
 		picked=best;
@@ -1718,27 +1892,118 @@ void idAI::CoverSurvivor() {
 	}
 	idEntity *foe=close?picked.GetEntity():NULL;
 	if ( foe && (foe->health<=0 || foe->IsHidden() || foe->fl.isDormant) ) foe=NULL;
-	const int mode=foe?2:1;
-	// Keep the stance running through turns, recoil and the gap between
-	// bursts. Old saves may still have a full-body firing clip here.
-	idAnimBlend *legs=animator.CurrentAnim(ANIMCHANNEL_LEGS);
-	const bool plant=!legs->AnimNum() || legs->IsDone(now) || idStr::Icmp(legs->AnimName(),"stand") ||
-	                 animator.CurrentAnim(ANIMCHANNEL_ALL)->GetFinalWeight()>0.f;
-	if ( plant ) {
-		const int stance=animator.GetAnim("stand");
-		if ( stance ) {
-			animator.Clear(ANIMCHANNEL_ALL,now,0);
-			animator.CycleAnim(ANIMCHANNEL_LEGS,stance,now,0);
-			animator.CurrentAnim(ANIMCHANNEL_LEGS)->AllowFrameCommands(false);
-		}
+	bool running=false;
+	escortStride_t stride=ESCORT_FORWARD;
+	bool onWatch=false;
+	const bool stepping=escort && p && !waitForPlayer && EscortMove(*p,foe,running,stride,onWatch);
+	const int duty=spawnArgs.GetInt("rp_duty");
+	const bool tucked=escort && !stepping && !spawnArgs.FindKey("rp_passage") &&
+	                  (now<spawnArgs.GetInt("rp_tuck") || now<spawnArgs.GetInt("rp_study") || (now<spawnArgs.GetInt("rp_pinned") &&
+	                   now>=spawnArgs.GetInt("rp_protect") && duty!=Escort::Peek && duty!=Escort::Dodge));
+	if(escort && !spawnArgs.GetInt("reprisal_test_desk")) {
+		if(tucked!=spawnArgs.GetBool("rp_squad_brace"))spawnArgs.SetBool("rp_squad_brace",tucked);
+		if(tucked && EscortShape(true,true))spawnArgs.SetBool("rp_low_field",true);
+		else if(!tucked && spawnArgs.GetBool("rp_low_field") && EscortShape(false,false))spawnArgs.Delete("rp_low_field");
+		if(health<=31 && duty!=Escort::Dodge && duty!=Escort::Evade)running=false;
 	}
-	if ( plant || mode!=spawnArgs.GetInt("reprisal_aim_mode") || animator.CurrentAnim(ANIMCHANNEL_TORSO)->IsDone(now) ) {
-		const int anim=animator.GetAnim(foe?"range_attack_aim":"idle");
-		if ( anim ) {
-			animator.CycleAnim(ANIMCHANNEL_TORSO,anim,now,plant?0:142);
-			animator.CurrentAnim(ANIMCHANNEL_TORSO)->AllowFrameCommands(false);
+	if(escort && p && !spawnArgs.GetInt("reprisal_test_desk"))
+		Escort::LifeTick(*this,*p,stepping,foe!=NULL,static_cast<Escort::Assignment>(duty));
+	const bool movingAim=stride!=ESCORT_FORWARD;
+	const bool reverse=stepping && stride==ESCORT_BACK;
+	const bool turning=escort && spawnArgs.GetInt("rp_nav_kind") && spawnArgs.FindKey("rp_next_step") &&
+	                  now<spawnArgs.GetInt("rp_path_at")+40;
+	if(stepping || turning || tucked || (escort && (duty==Escort::HideSpot || spawnArgs.GetBool("rp_safe") || Escort::Reloading(*this) ||
+	   spawnArgs.GetInt("rp_mag","1")<=0 || now<spawnArgs.GetInt("rp_kneel"))))foe=NULL;
+	if(newContact && foe && p) {
+		const idVec3 threat=foe->GetPhysics()->GetOrigin();
+		const bool nearThreat=(threat-p->GetPhysics()->GetOrigin()).LengthSqr()<Square(125.f) ||
+		                      (threat-org).LengthSqr()<Square(155.f);
+		Escort::Callout(*this,*p,Escort::Contact,nearThreat);
+	}
+	if(foe && escort)spawnArgs.SetInt("rp_just_fought",now+4600);
+	if(escort && running!=spawnArgs.GetBool("rp_is_running"))spawnArgs.SetBool("rp_is_running",running);
+	const bool marine=escort && animator.ModelDef() &&
+		!idStr::Icmp(animator.ModelDef()->GetName(),escort==1?"reprisal_escort_ryan":"reprisal_escort_holmes");
+	idAnimBlend *legs=animator.CurrentAnim(ANIMCHANNEL_LEGS);
+	float runSpeed=195.f;
+	if(marine && stepping && running && p) {
+		// Match a sprint at formation distance, with a bounded catch-up
+		// margin. Brake on the approach to a corner or a stationary player.
+		idVec3 delta=p->GetPhysics()->GetOrigin()-org;delta.z=0;
+		const float gap=delta.Normalize();
+		const float forward=idMath::ClampFloat(0.f,285.f,p->GetPhysics()->GetLinearVelocity()*delta);
+		const float room=(spawnArgs.GetVector("rp_next_step")-org).ToVec2().Length();
+		const float target=Max(195.f,forward)+idMath::ClampFloat(0.f,53.f,(gap-98.f)*.64f);
+		runSpeed=Min(target,Min(322.f,175.f+Max(0.f,room-14.f)*2.5f));
+		if(now<spawnArgs.GetInt("rp_java_until") && gap>150.f)runSpeed=Min(330.f,runSpeed*1.12f);
+	}
+	if(marine) {
+		const bool kneel=!stepping && (tucked || now<spawnArgs.GetInt("rp_kneel"));
+		const char *motion=kneel?"rp_duck":!stepping?"rp_stand":reverse?"rp_back":stride==ESCORT_LEFT?"rp_left":
+			stride==ESCORT_RIGHT?"rp_right":running?"rp_run":"rp_walk";
+		float rate=!stepping?1.f:reverse?.74f:movingAim?1.f:running?.89f:.79f;
+		if(stepping && running && !movingAim) {
+			const idAnim *seq=animator.GetAnim(animator.GetAnim(motion));
+			if(seq && seq->TotalMovementDelta().x>1.f)
+				rate=idMath::ClampFloat(.82f,1.52f,runSpeed*seq->Length()/(1000.f*seq->TotalMovementDelta().x));
 		}
-		spawnArgs.SetInt("reprisal_aim_mode",mode);
+		const bool aim=foe || movingAim || onWatch;
+		if(stepping && health<=31 && !running)rate*=.77f;
+		if(stepping!=spawnArgs.GetBool("rp_walking"))spawnArgs.SetBool("rp_walking",stepping);
+		if(Escort::MarinePose(*this,motion,rate,aim && !onWatch?picked.GetEntity():NULL,aim,escort==1)) {
+			// A lowered gun must not lock the shooter's feet facing the
+			// player while the threat is behind him. Turn without firing.
+			if(foe && !stepping) {
+				const float yaw=viewAxis[0].ToYaw();
+				const float toTarget=(foe->GetPhysics()->GetOrigin()-org).ToYaw();
+				const float turn=idMath::AngleNormalize180(toTarget-yaw);
+				const float limit=gameLocal.msec*.32f;
+				Event_SetAngles(idAngles(0,yaw+idMath::ClampFloat(-limit,limit,turn),0));
+			}
+			foe=NULL;
+		}
+		const int mode=foe?2:movingAim?5:stepping?(running?4:3):1;
+		if(mode!=spawnArgs.GetInt("reprisal_aim_mode")) {
+			spawnArgs.SetInt("reprisal_aim_mode",mode);
+			if(foe)spawnArgs.SetInt("reprisal_cover_time",Max(now+145,spawnArgs.GetInt("reprisal_cover_time")));
+		}
+	} else {
+		const char *cycle=!stepping?"stand":stride==ESCORT_LEFT?"step_left":stride==ESCORT_RIGHT?"step_right":running?"run":"walk";
+		const int mode=foe?2:movingAim?5:stepping?(running?4:3):1;
+
+		const bool plant=!legs->AnimNum() || legs->IsDone(now) || idStr::Icmp(legs->AnimName(),cycle) ||
+		                 reverse!=(legs->GetPlaybackRate()<0.f) ||
+		                 animator.CurrentAnim(ANIMCHANNEL_ALL)->GetFinalWeight()>0.f;
+		const int blend=escort?(running?118:145):0;
+		if(plant) {
+			// Select one clip per transition, never roll a new run variant per frame.
+			int stance=running && escort==1 ? animator.GetAnim("run1") : 0;
+			if(!stance)stance=animator.GetAnim(cycle);
+			if(stance) {
+				animator.Clear(ANIMCHANNEL_ALL,now,0);
+				animator.CycleAnim(ANIMCHANNEL_LEGS,stance,now,blend);
+				// Only the locomotion clips contain footsteps. Let the legs emit
+				// them once, never the synchronised torso or a combat frame.
+				legs=animator.CurrentAnim(ANIMCHANNEL_LEGS);
+				legs->AllowFrameCommands(stepping && !reverse);
+				if(movingAim && stepping)legs->SetPlaybackRate(now,reverse?-1.f:1.35f);
+			}
+		}
+		const int previous=spawnArgs.GetInt("reprisal_aim_mode");
+		if(plant || mode!=previous || animator.CurrentAnim(ANIMCHANNEL_TORSO)->IsDone(now)) {
+			if(stepping && !movingAim) {
+				animator.SyncAnimChannels(ANIMCHANNEL_TORSO,ANIMCHANNEL_LEGS,now,blend);
+			} else {
+				const int anim=animator.GetAnim((foe || movingAim)?"range_attack_aim":"idle");
+				if(anim) {
+					animator.CycleAnim(ANIMCHANNEL_TORSO,anim,now,escort?(foe?122:158):(plant?0:142));
+					animator.CurrentAnim(ANIMCHANNEL_TORSO)->AllowFrameCommands(false);
+				}
+				if(escort && foe && previous!=mode)
+					spawnArgs.SetInt("reprisal_cover_time",Max(now+145,spawnArgs.GetInt("reprisal_cover_time")));
+			}
+			spawnArgs.SetInt("reprisal_aim_mode",mode);
+		}
 	}
 	if ( foe ) {
 		const idVec3 chest=foe->GetPhysics()->GetAbsBounds().GetCenter()+idVec3(0,0,6);
@@ -1750,39 +2015,97 @@ void idAI::CoverSurvivor() {
 			GetMuzzle("barrel",muzzle,axis);
 			trace_t tr;
 			spawnArgs.SetInt("reprisal_cover_time",now+117);
-			gameLocal.clip.TracePoint(tr,GetEyePosition(),muzzle,MASK_SHOT_BOUNDINGBOX,this);
-			if ( tr.fraction>=1 ) {
-				gameLocal.clip.TracePoint(tr,muzzle,chest,MASK_SHOT_BOUNDINGBOX,this);
-				if ( tr.fraction>=1 || tr.c.entityNum==foe->entityNumber ) {
-					const int n=spawnArgs.GetInt("reprisal_burst_index");
-					idVec3 dir=chest-muzzle+idVec3(0,n*4.f-4.f,n*2.f);
-					dir.Normalize();
-					idDict a;
-					a.Set("classname","projectile_bullet_zsec_machinegun");
-					a.SetBool("reprisal_ally_round",true);
-					idEntity *e=NULL;
-					if ( gameLocal.SpawnEntityDef(a,&e) && e && e->IsType(idProjectile::Type) ) {
-						idProjectile *bullet=static_cast<idProjectile*>(e);
-						bullet->Create(this,muzzle,dir); bullet->Launch(muzzle,dir,vec3_origin,0,1,.9f);
-						StartSoundShader(declManager->FindSound("monster_machinegun_fire"),SND_CHANNEL_WEAPON,0,false,NULL);
-						TriggerWeaponEffects(muzzle);
-						const int anim=animator.GetAnim("range_attack_loop");
-						if ( anim ) {
-							animator.PlayAnim(ANIMCHANNEL_TORSO,anim,now,52);
-							animator.CurrentAnim(ANIMCHANNEL_TORSO)->AllowFrameCommands(false);
-						}
-						if ( g_debugDamage.GetBool() ) gameLocal.Printf("Survivor volley %d vs %s\n",n+1,foe->GetName());
-						spawnArgs.SetInt("reprisal_burst_index",(n+1)%3);
-						if ( n==2 ) spawnArgs.SetInt("reprisal_cover_time",now+1110);
+			const bool blocked=gameLocal.clip.TracePoint(tr,GetEyePosition(),muzzle,MASK_SHOT_BOUNDINGBOX,this) ||
+				(gameLocal.clip.TracePoint(tr,muzzle,chest,MASK_SHOT_BOUNDINGBOX,this) && tr.c.entityNum!=foe->entityNumber);
+			if(blocked) {
+				if(escort)spawnArgs.SetInt("rp_lane_blocked",now+210);
+			} else {
+				const int n=spawnArgs.GetInt("reprisal_burst_index");
+				idVec3 dir=chest-muzzle+idVec3(0,n*4.f-4.f,n*2.f);
+				dir.Normalize();
+				idDict a;
+				if(escort && p) {
+					if(Escort::PlayerInLane(muzzle,muzzle+dir*(chest-muzzle).Length(),*p,27.f)) {
+						spawnArgs.SetInt("rp_lane_blocked",now+210);
+						spawnArgs.SetInt("reprisal_cover_time",now+180);
+						goto escortPhysics;
 					}
+				}
+				a.Set("classname",escort==1?"projectile_bullet_zsec_pistol":"projectile_bullet_zsec_machinegun");
+				a.SetBool("reprisal_ally_round",true);
+				// Keep the security muzzle/flight effects. Only the rescued
+				// pair uses player damage, never a hostile soldier.
+				if(escort==1 || escort==2)
+					a.Set("def_damage",escort==1?"damage_bullet_pistol":"damage_bullet_machinegun");
+				idEntity *e=NULL;
+				if ( gameLocal.SpawnEntityDef(a,&e) && e && e->IsType(idProjectile::Type) ) {
+					idProjectile *bullet=static_cast<idProjectile*>(e);
+					bullet->Create(this,muzzle,dir);
+					bullet->Launch(muzzle,dir,vec3_origin,0,1,escort?1.f:.9f);
+					if(escort)spawnArgs.SetInt("rp_mag",Max(0,spawnArgs.GetInt("rp_mag",escort==1?"12":"60")-1));
+					StartSoundShader(declManager->FindSound(escort==1?"monster_pistol_fire":"monster_machinegun_fire"),SND_CHANNEL_WEAPON,0,false,NULL);
+					TriggerWeaponEffects(muzzle);
+					const int anim=animator.GetAnim(marine?"rp_fire":"range_attack_loop");
+					if ( anim ) {
+						animator.PlayAnim(ANIMCHANNEL_TORSO,anim,now,marine?(escort==1?39:28):52);
+						idAnimBlend *shot=animator.CurrentAnim(ANIMCHANNEL_TORSO);
+						shot->AllowFrameCommands(false);
+						if(marine)Escort::Pitch(*shot,spawnArgs.GetInt("rp_sight_pitch")*.001f);
+					}
+					if(escort && p && n==0 && now>=spawnArgs.GetInt("rp_burst_quiet"))
+						Escort::Callout(*this,*p,Escort::OpenFire);
+					if ( g_debugDamage.GetBool() ) gameLocal.Printf("Survivor volley %d vs %s\n",n+1,foe->GetName());
+					spawnArgs.SetInt("reprisal_burst_index",(n+1)%3);
+					if(escort==1) spawnArgs.SetInt("reprisal_cover_time",now+520);
+					else if ( n==2 ) spawnArgs.SetInt("reprisal_cover_time",now+1110);
 				}
 			}
 		}
 	}
-	physicsObj.SetDelta(vec3_origin);
+escortPhysics:
+	idVec3 step=vec3_origin;
+	if(stepping && physicsObj.OnGround()) {
+		if(reverse && !marine) {
+			// Reverse walk uses the same cadence as the security backstep.
+			// Do not dispatch attack events or traverse a cycle boundary backwards.
+			const idAnim *walk=animator.GetAnim(legs->AnimNum());
+			const float speed=walk && walk->Length()>0 ? 1000.f*walk->TotalMovementDelta().Length()/walk->Length() : 65.f;
+			step=spawnArgs.GetVector("rp_next_step")-org;
+			step.z=0;step.Normalize();step*=speed*MS2SEC(gameLocal.msec);
+			const int frame=legs->GetFrameNumber(now);
+			if((frame==1 || frame==14) && legs->GetFrameNumber(gameLocal.previousTime)!=frame)
+				StartSoundShader(declManager->FindSound("monster_zombie_security_footstep"),SND_CHANNEL_BODY,0,false,NULL);
+		} else {
+			GetMoveDelta(viewAxis,viewAxis,step);
+			step.z=0;
+			if(marine && health<=31 && !running) {
+				const float phase=legs->AnimTime(now)*6.2831853f/Max(1,legs->Length());
+				step*=.84f+.16f*idMath::Sin(phase)*spawnArgs.GetInt("rp_bad_leg","1");
+			}
+			if(marine && movingAim) {
+				// Keep the authored stride length on short diagonal cover steps.
+				idVec3 dir=spawnArgs.GetVector("rp_next_step")-org;
+				dir.z=0;
+				dir.Normalize();
+				step=dir*Max(0.f,step*dir);
+			}
+		}
+		// Follow authored root motion. Stop short of the waypoint rather than
+		// carrying the final stride past a corner or the player's shoulder.
+		const float remaining=(spawnArgs.GetVector("rp_next_step")-org).ToVec2().Length();
+		step.Truncate(Min(remaining,gameLocal.msec*(running?(marine?runSpeed*.00112f:.205f):.136f)));
+	}
+	physicsObj.SetDelta(step);
 	physicsObj.ForceDeltaMove(false);
 	RunPhysics();
+	// Announce a sidestep once per path, only once the guard actually moves.
+	if(stepping && movingAim && !onWatch && p && (physicsObj.GetOrigin()-org).ToVec2().LengthSqr()>.01f &&
+	   spawnArgs.GetInt("rp_call_step")!=spawnArgs.GetInt("rp_path_at")) {
+		spawnArgs.SetInt("rp_call_step",spawnArgs.GetInt("rp_path_at"));
+		Escort::Callout(*this,*p,reverse?Escort::Retreat:stride==ESCORT_LEFT?Escort::ShiftLeft:Escort::ShiftRight);
+	}
 	UpdateMuzzleFlash(); UpdateAnimation(); UpdateVisuals(); Present(); UpdateDamageEffects(); LinkCombat();
+	if(escort && !spawnArgs.GetInt("reprisal_test_desk"))Escort::GearFrame(*this,head.GetEntity());
 	if ( g_debugDamage.GetBool() && (gameLocal.framenum % 60)==0 ) {
 		idVec3 feet[2]; idMat3 axis;
 		const jointHandle_t l=animator.GetJointHandle(spawnArgs.GetString("ik_foot1"));
@@ -1895,6 +2218,9 @@ void idAI::Think( void ) {
 	}
 	if(spawnArgs.FindKey("rp_action_end") && (health<=0 || gameLocal.inCinematic || kickImpactUntil || combatReactUntil!=spawnArgs.GetInt("rp_action_end") || gameLocal.time>=combatReactUntil || IsHidden())) ReleaseResponse(gameLocal.GetLocalPlayer());
 	if ( combatReactUntil ) UpdateCombatReaction();
+	if (spawnArgs.FindKey("rp_balance") && (health<=0 || IsHidden() || gameLocal.inCinematic ||
+		kickImpactUntil || combatReactUntil!=spawnArgs.GetInt("rp_balance_end") || af.IsActive()))
+		PoseImpactReaction(gameLocal.time,true);
 	if(spawnArgs.FindKey("rp_power_move")) PressurePose(false);
 	if ( spawnArgs.FindKey("reprisal_second_crush") && gameLocal.time>=spawnArgs.GetInt("reprisal_second_crush") ) {
 		spawnArgs.Delete("reprisal_second_crush");
@@ -2164,6 +2490,13 @@ void idAI::Think( void ) {
 						}
 						break;
 					}
+				}
+				if (spawnArgs.FindKey("rp_balance")) {
+					physicsObj.SetDelta(vec3_origin);
+					physicsObj.ForceDeltaMove(false);
+					RunPhysics();
+					AI_ONGROUND=physicsObj.OnGround();
+					break;
 				}
 				if (spawnArgs.FindKey("rp_action_end") && AdvanceResponse(gameLocal.GetLocalPlayer())) break;
 				if ( spawnArgs.FindKey("reprisal_fear_start") && WitnessStep() ) break;
@@ -4551,6 +4884,8 @@ bool idAI::Pain( idEntity *inflictor, idEntity *attacker, int damage, const idVe
 
 	AI_PAIN = idActor::Pain( inflictor, attacker, damage, dir, location );
 	if ( location>=0 && attacker && attacker->IsType(idPlayer::Type) ) BreakKnightGuard(location,damage);
+	if ( attacker && attacker->IsType(idPlayer::Type) && inflictor && inflictor->IsType(idProjectile::Type) )
+		TryImpactReaction(location,damage,dir);
 	AI_DAMAGE = true;
 
 	// force a blink
@@ -4650,6 +4985,19 @@ idAI::Killed
 =====================
 */
 void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location ) {
+	if(!AI_DEAD && !gameLocal.isMultiplayer && spawnArgs.GetBool("reprisal_ally") && spawnArgs.GetInt("rp_escort"))Escort::Fallen(*this);
+	if(!gameLocal.isMultiplayer && inflictor && !spawnArgs.FindKey("rp_terminal")) {
+		const char *kind=inflictor->GetEntityDefName();
+		if(idStr::FindText(kind,"plasma",false)>=0 || idStr::FindText(kind,"bfg",false)>=0)spawnArgs.SetInt("rp_terminal",2);
+		else if(idStr::FindText(kind,"shotgun",false)>=0)spawnArgs.SetInt("rp_terminal",1);
+	}
+	const bool airborneImp=!AI_DEAD && !gameLocal.isMultiplayer && !cinematic && !num_cinematics &&
+		!gameLocal.inCinematic && !idStr::Icmp(GetEntityDefName(),"monster_demon_imp") &&
+		GetPhysics()==&physicsObj && !physicsObj.OnGround() && !GetBindMaster() &&
+		attacker && attacker->IsType(idPlayer::Type) &&
+		(!attack.Icmp("melee_impLeapAttack") || spawnArgs.GetInt("rp_bank")==4 || spawnArgs.FindKey("rp_turn_ms"));
+	const float rollSide=spawnArgs.GetInt("rp_balance") ? float(spawnArgs.GetInt("rp_balance")) :
+		(dir*viewAxis[1]<0 ? -1.f : 1.f);
     const bool skid=!AI_DEAD && spawnArgs.GetInt("reprisal_drive_phase")==DRIVE && spawnArgs.GetBool("reprisal_drive_pinky");
     const idVec3 skidDir=skid?spawnArgs.GetVector("reprisal_drive_dir"):vec3_origin;
     const int skidAge=skid?gameLocal.time-spawnArgs.GetInt("reprisal_drive_start"):0;
@@ -4678,6 +5026,7 @@ void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const id
 	spawnArgs.Delete( "reprisal_imp_contact_end" );
 	spawnArgs.Delete( "reprisal_imp_roar" );
 	// Release the temporary pose before the corpse takes over the skeleton.
+	if (spawnArgs.FindKey("rp_balance")) PoseImpactReaction(gameLocal.time,true);
 	if ( combatReactUntil ) {
 		// The lowered neck has to survive until the AF samples the visible pose.
 		if ( !staggered ) animator.Clear( ANIMCHANNEL_ALL, gameLocal.time, 0 );
@@ -4821,6 +5170,20 @@ void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const id
 		if ( !gameLocal.isMultiplayer && !retailDeath && inflictor && inflictor->IsType( idProjectile::Type ) ) {
 			const idProjectile &shot = *static_cast<const idProjectile *>( inflictor );
 			shot.TipKilledRagdoll( *GetAFPhysics(), dir );
+			if (airborneImp) {
+				// Pass the roll to the articulated body once. No animation
+				// or forced motion after death, including near a wall.
+				idPhysics_AF &rag=*GetAFPhysics();
+				const idVec3 center=rag.GetAbsBounds().GetCenter();
+				const idVec3 spin=viewAxis[0]*(rollSide*6.4f);
+				for(int j=0;j<rag.GetNumClipModels();++j) {
+					idVec3 tangent=spin.Cross(rag.GetOrigin(j)-center);
+					tangent.Truncate(165.f);
+					rag.SetLinearVelocity(rag.GetLinearVelocity(j)+tangent,j);
+					rag.SetAngularVelocity(rag.GetAngularVelocity(j)+spin,j);
+				}
+				if(g_debugDamage.GetBool()) gameLocal.Printf("Airborne ragdoll %s roll %.1f\n",GetName(),rollSide);
+			}
 			corpseGore::TipThermalLimb( *this, shot, dir, location );
 			if ( slide ) {
 				if ( buckshot ) spawnArgs.SetBool("reprisal_slide_pellet",true);
@@ -5024,6 +5387,9 @@ void idAI::Activate( idEntity *activator ) {
 		return;
 	}
 
+	// Scripted reveals can run without switching to a camera first.
+	if ( IsHidden() && !gameLocal.isMultiplayer && !spawnArgs.GetBool("reprisal_ally") )
+		ClearEscortStage(this);
 	// make sure he's not dormant
 	dormantStart = 0;
 
@@ -5583,6 +5949,11 @@ idAI::TalkTo
 =====================
 */
 void idAI::TalkTo( idActor *actor ) {
+	if(spawnArgs.GetInt("rp_escort")==1 && spawnArgs.GetBool("reprisal_ally")) {
+		if(actor && actor==gameLocal.GetLocalPlayer() && GetTalkState()==TALK_OK)
+			Escort::Answer(*this,*static_cast<idPlayer*>(actor));
+		return;
+	}
 	if ( talk_state != TALK_OK ) {
 		return;
 	}
@@ -5610,12 +5981,16 @@ idAI::GetTalkState
 =====================
 */
 talkState_t idAI::GetTalkState( void ) const {
+	if ( spawnArgs.FindKey("rp_bleed_until") ) return TALK_NEVER;
 	if ( ( talk_state != TALK_NEVER ) && AI_DEAD ) {
 		return TALK_DEAD;
 	}
 	if ( IsHidden() ) {
 		return TALK_NEVER;
 	}
+	// Saves from the first rescue build stored TALK_BUSY on the pistol guard.
+	if(spawnArgs.GetInt("rp_escort")==1 && spawnArgs.GetBool("reprisal_ally"))
+		return health<=0 ? TALK_DEAD : (gameLocal.time<spawnArgs.GetInt("rp_reply_due") ? TALK_BUSY : TALK_OK);
 	return talk_state;
 }
 
@@ -6577,6 +6952,172 @@ bool idAI::SuppressWeaponCue( const char *soundKey ) const {
 	return AttackInterrupted() || spawnArgs.GetBool( "reprisal_plasma_rifle" ) || ( (impThrowInterrupted || hasLaunchers) && soundKey && !idStr::Icmp( soundKey, "snd_attackmissile" ) );
 }
 
+// An airborne hit keeps the original collision hull and gravity. Only the pose
+// rotates. A planted hand needs a solid floor, with room for both the forearm
+// and the palm. Never turn a scripted entrance or boss into a damage stun.
+void idAI::TryImpactReaction(int joint,int damage,const idVec3 &from) {
+	const int now=gameLocal.time;
+	const bool imp=!idStr::Icmp(GetEntityDefName(),"monster_demon_imp");
+	if ( (!imp && idStr::Icmp(GetEntityDefName(),"monster_demon_hellknight")) || damage<=0 ||
+	     !CanTakeLimbWound() || cinematic || AttackInterrupted() || kickImpactUntil ||
+	     spawnArgs.GetInt("rp_balance_gap")>now || spawnArgs.FindKey("rp_action_end") ||
+	     spawnArgs.GetBool("boss") || spawnArgs.GetBool("reprisal_portal_baron") ||
+	     spawnArgs.FindKey("reprisal_boss_label") || spawnArgs.GetBool("reprisal_bench_target") ||
+	     spawnArgs.FindKey("reprisal_pull_motion") || spawnArgs.FindKey("reprisal_daze_kind") ||
+	     spawnArgs.FindKey("reprisal_pair_move") || spawnArgs.GetInt("reprisal_trample_down") ) return;
+	const idVec3 origin=physicsObj.GetOrigin();
+	int side=1;
+	if (imp) {
+		const idVec3 velocity=physicsObj.GetLinearVelocity();
+		if (damage<8 || physicsObj.OnGround() || velocity.LengthSqr()<100*100) return;
+		bool leaping=!attack.Icmp("melee_impLeapAttack") || spawnArgs.GetInt("rp_bank")==4;
+		for (int channel : {ANIMCHANNEL_ALL, ANIMCHANNEL_TORSO, ANIMCHANNEL_LEGS}) {
+			auto *a=animator.CurrentAnim(channel);
+			if (a && a->AnimNum() && idStr::FindText(a->AnimName(),"jump",false)>=0) leaping=true;
+		}
+		if (!leaping) return;
+		trace_t tr;
+		gameLocal.clip.TracePoint(tr,origin+idVec3(0,0,1),origin-idVec3(0,0,180),MASK_SOLID,this);
+		const float gravity=Max(1.f,-physicsObj.GetGravity().z);
+		const float height=Max(0.f,origin.z-tr.endpos.z);
+		const int ms=int(1000*(velocity.z+idMath::Sqrt(velocity.z*velocity.z+2*gravity*height))/gravity);
+		if (ms<195 || height<6) return;
+		const int flight=idMath::ClampInt(195,620,ms);
+		if (spawnArgs.GetInt("rp_bank")) FinishManeuver(false);
+		if (!StartCombatReaction("jump_loop",flight+295)) return;
+		side=from*viewAxis[1]>.05f ? 1 : from*viewAxis[1]<-.05f ? -1 : (entityNumber&1?1:-1);
+		idVec3 v=velocity*.57f+from*Min(140.f,damage*3.1f);
+		v.z=velocity.z;
+		physicsObj.SetLinearVelocity(v);
+		spawnArgs.SetInt("rp_turn_ms",flight);
+	} else {
+		if (!physicsObj.OnGround() || joint<0 || joint>=animator.NumJoints() ||
+		    spawnArgs.FindKey("reprisal_knight_slam") || spawnArgs.FindKey("reprisal_drive_phase") ||
+		    spawnArgs.FindKey("rp_power_move") || spawnArgs.FindKey("reprisal_drive_hit")) return;
+		const char *bone=animator.GetJointName(static_cast<jointHandle_t>(joint));
+		if (!bone || !bone[0]) return;
+		if (idStr::Icmp(bone+1,"uparm") && idStr::Icmpn(bone+1,"upmuscle",8) && idStr::Icmp(bone+1,"shldr")) return;
+		if (bone[0]!='l' && bone[0]!='r' && bone[0]!='L' && bone[0]!='R') return;
+		for (const char *name:{"waist","luparm","ruparm","lhand","rhand","lloarm","rloarm"})
+			if (animator.GetJointHandle(name)==INVALID_JOINT) return;
+		side=bone[0]=='l'||bone[0]=='L'?-1:1;
+		const char *sum=side==1?"rp_shoulder_r":"rp_shoulder_l";
+		const char *until=side==1?"rp_shoulder_r_due":"rp_shoulder_l_due";
+		if(now>spawnArgs.GetInt(until)) { spawnArgs.SetInt(sum,0); spawnArgs.SetInt(until,now+145); }
+		spawnArgs.SetInt(sum,spawnArgs.GetInt(sum)+damage);
+		if (spawnArgs.GetInt(sum)<36) return;
+		const idVec3 touch=origin+viewAxis[0]*32.f+viewAxis[1]*(side*22.f);
+		trace_t tr;
+		if ( !gameLocal.clip.TracePoint(tr,touch+idVec3(0,0,18),touch-idVec3(0,0,14),MASK_SOLID,this) ||
+		     tr.c.normal.z<.91f || idMath::Fabs(tr.endpos.z-origin.z)>6.f ) return;
+		const idVec3 hand=tr.endpos+idVec3(0,0,7);
+		if (gameLocal.clip.TracePoint(tr,origin+idVec3(0,0,72),hand,MASK_SOLID,this)) return;
+		if (!StartCombatReaction("idle",1180)) return;
+		RemoveProjectile();
+		spawnArgs.SetVector("rp_palm",hand);
+		physicsObj.SetLinearVelocity(vec3_origin);
+	}
+	walkIK.ClearJointMods();
+	spawnArgs.SetInt("rp_balance",side*(imp?1:2));
+	spawnArgs.SetInt("rp_balance_at",now);
+	spawnArgs.SetInt("rp_balance_end",combatReactUntil);
+	spawnArgs.SetInt("rp_balance_gap",now+(imp?2200:4850));
+	if(g_debugDamage.GetBool()) gameLocal.Printf("Impact reaction %s side %d damage %d time %d\n",GetName(),side,damage,combatReactUntil-now);
+}
+
+static idMat3 ContactRotation(idVec3 a,idVec3 b) {
+	if (a.Normalize()<.01f || b.Normalize()<.01f) return mat3_identity;
+	idVec3 normal=a.Cross(b);
+	if (normal.Normalize()<.0001f) return mat3_identity;
+	idMat3 m=idRotation(vec3_origin,normal,RAD2DEG(idMath::ACos(idMath::ClampFloat(-1,1,a*b)))).ToMat3();
+	return (a*m)*b>(a*m.Transpose())*b ? m : m.Transpose();
+}
+
+void idAI::PoseImpactReaction(int now,bool clear) {
+	const int type=spawnArgs.GetInt("rp_balance"), ms=now-spawnArgs.GetInt("rp_balance_at");
+	const int side=type<0?-1:1;
+	const bool imp=type==side;
+	auto handle=[&](const char *name){return animator.GetJointHandle(name);};
+	const jointHandle_t body=handle("body");
+	if (body>=0) animator.ClearJoint(body);
+	const char *joints[]={"waist","lupleg","lloleg","lankle","rupleg","rloleg","rankle",
+		"luparm","lloarm","lhand","ruparm","rloarm","rhand","neck"};
+	if (!imp) for (const char *name:joints) {
+		const jointHandle_t j=handle(name);
+		if(j>=0) animator.ClearJoint(j);
+	}
+	if (clear || body<0 || ms<0) {
+		for (const char *key:{"rp_balance","rp_balance_at","rp_balance_end","rp_turn_ms","rp_palm","rp_landed"})
+			spawnArgs.Delete(key);
+		return;
+	}
+	auto ease=[](float x){x=idMath::ClampFloat(0,1,x);return x*x*(3-2*x);};
+	if (imp) {
+		const int turn=spawnArgs.GetInt("rp_turn_ms","400");
+		const float u=idMath::ClampFloat(0,1,float(ms)/turn);
+		const float floatTime=idMath::Sin(idMath::PI*u);
+		const float roll=360.f*side*(.42f*u+.58f*ease(u));
+		const float settle=ease((ms-turn+55)/120.f)*(1-ease((ms-turn-60)/193.f));
+		animator.SetJointAxis(body,JOINTMOD_WORLD,idAngles(-16.f*floatTime+13*settle,10.f*side*floatTime,roll).ToMat3());
+		animator.SetJointPos(body,JOINTMOD_WORLD,idVec3(-3*floatTime,side*3*floatTime,3*floatTime-5*settle));
+		if(ms>turn-65 && physicsObj.OnGround() && !spawnArgs.GetBool("rp_landed")) {
+			spawnArgs.SetBool("rp_landed",true);
+			const int anim=animator.GetAnim("jump_end");
+			if(anim) {
+				animator.PlayAnim(ANIMCHANNEL_ALL,anim,now,80);
+				animator.CurrentAnim(ANIMCHANNEL_ALL)->AllowFrameCommands(false);
+			}
+		}
+		return;
+	}
+	const float sink=ease((ms-48)/306.f)*(1-ease((ms-628)/466.f));
+	const float brace=ease(ms/316.f)*(1-ease((ms-620)/391.f));
+	const float weight=ease((ms-248)/148.f)*(1-ease((ms-395)/175.f));
+	const float reach=ease((ms-50)/274.f)*(1-ease((ms-739)/310.f));
+	const idVec3 drop(5.f*sink,side*3.f*sink,-32.f*sink-1.6f*weight);
+	const jointHandle_t waist=handle("waist");
+	if(waist<0) return;
+	const idMat3 bend=idAngles(56.f*brace+3*weight,side*9.f*brace,-side*8.f*brace).ToMat3();
+	int num=0;
+	idJointMat *pose=NULL;
+	animator.CreateFrame(now,true);
+	animator.GetJoints(&num,&pose);
+	if(!pose || waist>=num) return;
+	const idVec3 pivot=pose[waist].ToVec3();
+	// Rotate bones about their own pivots. Solve the knee or elbow first,
+	// then counter-rotate the end joint so its contact does not slide.
+	auto plant=[&](const char *a,const char *b,const char *c,bool arm,float sign) {
+		const jointHandle_t h=handle(a),k=handle(b),f=handle(c);
+		if(h<0||k<0||f<0||h>=num||k>=num||f>=num) return;
+		const idVec3 x=pose[h].ToVec3(),y=pose[k].ToVec3(),z=pose[f].ToVec3();
+		idVec3 start=drop+(arm?pivot+(x-pivot)*bend:x);
+		idVec3 end=z;
+		if(arm) {
+			const idVec3 hand=(spawnArgs.GetVector("rp_palm")-renderEntity.origin)*renderEntity.axis.Transpose();
+			end.Lerp(drop+pivot+(z-pivot)*bend,hand,reach);
+		}
+		const float upper=(y-x).Length(),lower=(z-y).Length();
+		idVec3 joint,dir=end-start;
+		if(dir.Normalize()>upper+lower-.1f) end=start+dir*(upper+lower-.1f);
+		const idVec3 pole=arm?idVec3(-1,sign*.77f,.1f):idVec3(1,.54f*sign,.1f);
+		if(!walkIK.SolveTwoBones(start,end,pole,upper,lower,joint)) return;
+		const float w=arm?reach:sink;
+		joint=(y+drop)*(1-w)+joint*w;
+		const idMat3 top=pose[h].ToMat3()*ContactRotation(y-x,joint-start);
+		const idMat3 bottom=pose[k].ToMat3()*ContactRotation(z-y,end-joint);
+		animator.SetJointAxis(h,JOINTMOD_WORLD_OVERRIDE,top);
+		animator.SetJointAxis(k,JOINTMOD_WORLD_OVERRIDE,bottom);
+		animator.SetJointAxis(f,JOINTMOD_WORLD_OVERRIDE,pose[f].ToMat3()*(arm?idAngles(-45*reach,0,0).ToMat3():mat3_identity));
+	};
+	plant("lupleg","lloleg","lankle",false,1);
+	plant("rupleg","rloleg","rankle",false,-1);
+	if(side>0) plant("luparm","lloarm","lhand",true,1); else plant("ruparm","rloarm","rhand",true,-1);
+	animator.SetJointPos(body,JOINTMOD_WORLD,drop);
+	animator.SetJointAxis(waist,JOINTMOD_WORLD,bend);
+	const jointHandle_t neck=handle("neck");
+	if(neck>=0) animator.SetJointAxis(neck,JOINTMOD_WORLD,idAngles(-22.f*brace,0,0).ToMat3());
+}
+
 bool idAI::StartCombatReaction( const char *animName, int duration, int holdFrame, int kneeSide ) {
 	if ( spawnArgs.GetInt( "reprisal_crawl_stage" ) ) return false;
 	if ( gameLocal.isMultiplayer || gameLocal.inCinematic || IsHidden() ||
@@ -6585,6 +7126,7 @@ bool idAI::StartCombatReaction( const char *animName, int duration, int holdFram
 	if ( !anim && !holdFrame ) anim = animator.GetAnim( "pain" );
 	if ( !anim && !holdFrame ) anim = animator.GetAnim( "idle" );
 	if ( !anim ) return false;
+	if (spawnArgs.FindKey("rp_balance")) PoseImpactReaction(gameLocal.time,true);
 
 	spawnArgs.Delete( "reprisal_imp_followup" );
 	EndAttack();
@@ -8143,6 +8685,7 @@ void idAI::UpdateParticles( void ) {
 		int particlesAlive = 0;
 		for ( int i = 0; i < particles.Num(); i++ ) {
 			if ( particles[i].particle && particles[i].time ) {
+                if(spawnArgs.GetBool("rp_quenched") && health>0){particles[i].time=0;continue;}
 				particlesAlive++;
 				if (af.IsActive()) {
 					realAxis = mat3_identity;
@@ -8218,10 +8761,15 @@ bool idAI::UpdateAnimationControllers( void ) {
 	idAngles	jointAng;
 	float		orientationJointYaw;
 
+	if (health>0 && spawnArgs.FindKey("rp_balance") && !af.IsActive()) {
+		PoseImpactReaction(gameLocal.time,false);
+		CopyJointsFromBodyToHead();
+		return true;
+	}
 	// Do not let walking IK plant the feet a second time during a pull.
 	// The standard look controller writes the chest and both upper arms
 	// after pose sampling, which would take the hand off the live grenade.
-	if ( health>0 && (spawnArgs.FindKey("reprisal_frag_live") || spawnArgs.FindKey("reprisal_frag_follow") ||
+	if ( health>0 && (spawnArgs.FindKey("rp_in_shaft") || spawnArgs.FindKey("rp_gap_air") || spawnArgs.FindKey("reprisal_frag_live") || spawnArgs.FindKey("reprisal_frag_follow") ||
 		spawnArgs.FindKey("reprisal_reel_pose") || spawnArgs.FindKey("reprisal_daze_kind") || spawnArgs.FindKey("reprisal_pair_move")) && !af.IsActive() ) {
 		CopyJointsFromBodyToHead();
 		return true;
@@ -8292,6 +8840,14 @@ bool idAI::UpdateAnimationControllers( void ) {
 		focusPos = focusEnt->GetPhysics()->GetOrigin();
 	}
 
+	if ( focusEnt && focusEnt->IsType(idPlayer::Type) && spawnArgs.FindKey("rp_nod_start") ) {
+		const int age=gameLocal.time-spawnArgs.GetInt("rp_nod_start");
+		if(age<0 || age>810)spawnArgs.Delete("rp_nod_start");
+		else {
+			float t=idMath::ClampFloat(0.f,1.f,(age-140)/485.f);
+			focusPos.z-=Max(28.f,(focusPos-GetEyePosition()).Length()*.58f)*idMath::Sin(t*idMath::PI);
+		}
+	}
 	currentFocusPos = currentFocusPos + ( focusPos - currentFocusPos ) * eyeFocusRate;
 
 	// determine yaw from origin instead of from focus joint since joint may be offset, which can cause us to bounce between two angles

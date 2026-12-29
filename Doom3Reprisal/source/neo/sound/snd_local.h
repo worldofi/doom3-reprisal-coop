@@ -234,6 +234,7 @@ private:
 	idFile *		mhmmio;			// I/O handle for the WAVE
 	mminfo_t		mck;			// Multimedia RIFF chunk
 	mminfo_t		mckRiff;		// used when opening a WAVE file
+	void			ApplyClipEnvelope( byte *pBuffer, int dwSizeToRead );
 	int				clipBytesRemaining = -1;
 	int				clipFadeIn = 0, clipFadeOut = 0;
 	dword			mdwSize;		// size in samples

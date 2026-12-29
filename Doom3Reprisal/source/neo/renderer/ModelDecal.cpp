@@ -322,6 +322,7 @@ void idRenderModelDecal::CreateDecal( const idRenderModel *model, const decalPro
 	ALIGN16( byte localCull[2048] );
 	idList<byte> largeCull;
 	idRenderModelDecal *candidate = this;
+	const bool mirrorCrack = localInfo.material && !idStr::Icmp(localInfo.material->GetName(),"reprisal/washroom/fracture");
 
 	// check all model surfaces
 	for ( int surfNum = 0; surfNum < model->NumSurfaces(); surfNum++ ) {
@@ -332,8 +333,11 @@ void idRenderModelDecal::CreateDecal( const idRenderModel *model, const decalPro
 			continue;
 		}
 
-		// decals and overlays use the same rules
-		if ( !localInfo.force && !surf->shader->AllowOverlays() &&
+		// Fractures belong only to reflective glass. Clip to the actual triangles,
+		// even on a tilted mirror or the broken segments in Delta Labs.
+		if ( mirrorCrack ) {
+			if ( idStr::Icmp(surf->shader->GetName(),"textures/washroom/mirror") ) continue;
+		} else if ( !localInfo.force && !surf->shader->AllowOverlays() &&
 		     !(localInfo.material && (surf->shader->GetSurfaceType()==SURFTYPE_GLASS ||
 		        idStr::FindText(surf->shader->GetName(),"glass",false)>=0) &&
 		       !idStr::Icmp(localInfo.material->GetName(),"textures/decals/handprint01")) ) {

@@ -34,6 +34,7 @@ If you have questions concerning this license or the applicable additional terms
 extern idCVar	developer;
 
 extern idCVar	ui_showGun;
+extern idCVar	ui_autoReload;
 extern idCVar	g_cinematic;
 extern idCVar	g_cinematicMaxSkipTime;
 

@@ -769,6 +769,13 @@ void idLight::DarkenFitting( const idVec3 &point, idEntity *fixture ) {
 		for ( idEntity *e=gameLocal.spawnedEntities.Next(); e; e=e->spawnNode.Next() )
 			for ( int i=0;i<e->targets.Num();++i ) if ( e->targets[i].GetEntity()==best ) return;
 	}
+	if(gameLocal.world) {
+		idDict &s=gameLocal.world->spawnArgs;
+		const int count=s.GetInt("rp_shadows");
+		s.SetInt(va("rp_dark_ref%d",count%6),gameLocal.GetSpawnId(best));
+		s.SetVector(va("rp_dark_at%d",count%6),best->GetRenderLight().origin);
+		s.SetInt("rp_shadows",count+1);
+	}
 	best->spawnArgs.SetVector("rp_fitting_contact",point);
 	best->CancelEvents(&EV_Light_Presence);
 	best->spawnArgs.Delete("reprisal_circuit");
@@ -877,7 +884,8 @@ void idLight::PresentLightDefChange( void ) {
 		                           spawnArgs.GetBool("reprisal_blackout") ? powerGain[idMath::ClampInt(0,powerCount-1,age/powerStep)] : circuit ? circuitGain[idMath::ClampInt(0,circuitCount-1,age / circuitStep)]
 		                           : presenceGain[idMath::ClampInt(0,presenceCount-1,age / presenceStep)];
 		renderLight_t pulse = renderLight;
-		for ( int i=0; i<3; ++i ) pulse.shaderParms[i] *= gain;
+		const bool red=spawnArgs.GetBool("reprisal_blackout") && gain<.96f;
+		for (int i=0;i<3;i++) pulse.shaderParms[i] *= red && !i ? gain+(1.f-gain)*.51f : gain;
 		gameRenderWorld->UpdateLightDef( lightDefHandle, &pulse );
 		return;
 	}

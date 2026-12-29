@@ -2030,13 +2030,17 @@ bool idSessionLocal::IronmanBlocksSaveLoad() const {
 	return false;
 }
 
+#include "Recovery.inl"
 void idSessionLocal::WriteSaveGameState( idFile *file, const char *gameName ) {
 	file->WriteString( gameName );
 	file->WriteInt( SAVEGAME_VERSION );
 	file->WriteString( mapSpawnData.serverInfo.GetString( "si_map" ) );
 	for ( int i = 0; i < MAX_ASYNC_CLIENTS; i++ ) {
 		mapSpawnData.persistentPlayerInfo[i] = game->GetPersistentPlayerInfo( i );
-		mapSpawnData.persistentPlayerInfo[i].WriteToFileHandle( file );
+		idDict &header=mapSpawnData.persistentPlayerInfo[i];
+		if (!i) header.Set("rp_overlays_21",*FS_ReprisalLoadOrder()?FS_ReprisalLoadOrder():"|");
+		header.WriteToFileHandle(file);
+		if (!i) header.Delete("rp_overlays_21");
 	}
 	game->SaveGame( file );
 }
@@ -2203,6 +2207,7 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 		renderSystem->UnCrop();
 	}
 
+	if (ready) KeepPreviousSlot(gameFile,gamePath,suffix);
 	const bool saved = ready && Sys_CommitSaveSlot( stagedGamePath, gamePath, stagedDescriptionPath, descriptionPath,
 		autosave ? NULL : stagedPreviewPath.c_str(), previewPath );
 	if ( !saved ) {
@@ -2337,7 +2342,14 @@ bool idSessionLocal::LoadGame( const char *saveName ) {
 
 	// persistent player info
 	for ( i = 0; i < MAX_ASYNC_CLIENTS; i++ ) {
-		mapSpawnData.persistentPlayerInfo[i].ReadFromFileHandle( savegameFile );
+		idDict header;
+		header.ReadFromFileHandle(savegameFile);
+		if (!i && !CheckOverlaySet(header)) {
+			fileSystem->CloseFile(savegameFile); savegameFile=NULL; loadingSaveGame=false;
+			return false;
+		}
+		header.Delete("rp_overlays_21");
+		mapSpawnData.persistentPlayerInfo[i]=header;
 	}
 
 	// check the version, if it doesn't match, cancel the loadgame,
@@ -2760,6 +2772,16 @@ void idSessionLocal::Draw() {
 		}
 
 		guiActive->Redraw( com_frameTime );
+		if(guiActive==guiRestartMenu && *guiActive->GetStateString("rp_last_hits")) {
+			idUserInterface *recap=uiManager->FindGui("guis/reprisal_recap.gui",true,false,false);
+			if(recap) {
+				const char *msg=guiActive->GetStateString("rp_last_hits");
+				if(idStr::Cmp(recap->GetStateString("text"),msg)) {
+					recap->SetStateString("text",msg);recap->StateChanged(com_frameTime);
+				}
+				recap->Redraw(com_frameTime);
+			}
+		}
 	} else if ( readDemo ) {
 		rw->RenderScene( &currentDemoRenderView );
 		renderSystem->DrawDemoPics();
@@ -3213,6 +3235,10 @@ void idSessionLocal::RunGameTic() {
 			// restart on the same map
 			UnloadMap();
 			SetGUI(guiRestartMenu, NULL);
+			if(guiRestartMenu) {
+				guiRestartMenu->SetStateString("rp_last_hits",cvarSystem->GetCVarString("g_runLoss"));
+				cvarSystem->SetCVarString("g_runLoss","");
+			}
 		} else if ( !idStr::Icmp( args.Argv(0), "disconnect" ) ) {
 			// A game-scripted ending is not a player requesting a suspension.
 			ironmanSkill = 0;

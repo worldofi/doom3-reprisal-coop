@@ -39,6 +39,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "SmokeParticles.h"
 
 #include "Projectile.h"
+#include "StationLife.h"
 
 #include "CorpseGore.h"
 #include "renderer/PelletTrace.h"
@@ -1213,6 +1214,7 @@ bool idProjectile::Impact( const trace_t &collision, const idVec3 &velocity, boo
 
 	ent = gameLocal.entities[ collision.c.entityNum ];
 	const bool fleshChip = ent && ent->IsType( idDebris::Type ) && ent->spawnArgs.GetBool( "reprisal_flesh_fragment" );
+	if ( gameLocal.world && !fleshChip && collision.c.entityNum==ENTITYNUM_WORLD ) gameLocal.world->HitMirror(collision.c,false);
 	// Some original gib surfaces use a visual-only noimpact shader. The triangle
 	// here is the chip's own verified contact, so it still receives its impulse.
 	if ( !fleshChip && collision.c.material && ( collision.c.material->GetSurfaceFlags() & SURF_NOIMPACT ) ) {
@@ -1297,6 +1299,8 @@ bool idProjectile::Impact( const trace_t &collision, const idVec3 &velocity, boo
 		     ent->IsType(idMover::Type) || ent->IsType(idBrittleFracture::Type) )
 			gameLocal.world->RoundImpact(roundFX,collision.c,dir,ent->IsType(idBrittleFracture::Type));
 	}
+	if ( playerOwned && !fleshChip && gameLocal.world && !gameLocal.isMultiplayer && ent && !ent->IsType(idActor::Type) )
+		Station::Hit(*ent,collision.c,dir);
 	if ( (playerOwned || (roundFX&idWorldspawn::ROUND_HOSTILE)) && gameLocal.world && (ent == gameLocal.world || ent->IsType(idStaticEntity::Type)) )
 		gameLocal.world->HitUtility(collision.c);
 	if ( playerOwned && !gameLocal.isMultiplayer && ( ent->IsType( idProjectile::Type ) || ent->IsType( idAI::Type ) ) ) {
@@ -1534,10 +1538,29 @@ bool idProjectile::Impact( const trace_t &collision, const idVec3 &velocity, boo
 			const int headPart = livingAI ? corpseGore::HeadContact( livingAI, ent, collision, dir, optic ) : 0;
 			const int beforeHead = headPart>0 ? livingAI->health : 0;
 			const float contactScale = optic && headPart ? 1.25f * damageScale : damageScale;
+			// The Tyson corridor walker is a different entity from the staged killer.
+			const bool gapShot=playerOwned && !gameLocal.isMultiplayer && body && body->health>0 &&
+				!idStr::Icmp(body->GetName(),"marscity2_hallway_zombie_2") &&
+				idStr::FindText(gameLocal.GetMapName(),"mars_city2",false)>=0 && gameLocal.FindEntity("marscity2_hallway_marine_1");
 			if ( !playerDamageApplied ) {
 				directDamageContact = &collision;
 				ent->Damage( this, owner.GetEntity(), dir, damageDefName, contactScale, joint );
 				directDamageContact = NULL;
+			}
+			if(gapShot && body->health<=0 && dir.x<-.2f && owner.GetEntity()) {
+				idEntity *door=gameLocal.FindEntity("func_door_252");
+				const idVec3 eye=static_cast<idPlayer*>(owner.GetEntity())->GetEyePosition();
+				const idVec3 hit=collision.c.point;
+				if(door && door->IsType(idDoor::Type) && static_cast<idDoor*>(door)->IsOpen() &&
+				   eye.x>-3184 && eye.x<-2930 && eye.y>-3240 && eye.y<-2880 && hit.x<-3184) {
+					const idVec3 through=hit+dir*((-3184.f-hit.x)/dir.x);
+					// The solid door and adjoining walls have already clipped this projectile.
+					if(through.y>-3124 && through.y<-3004 && through.z>=184 && through.z<294 &&
+						!gameLocal.world->spawnArgs.GetBool("rp_holmes_scene")) {
+						gameLocal.world->spawnArgs.SetBool("rp_holmes_saved",true);
+						if(g_debugDamage.GetBool()) gameLocal.Printf("Rescue gap confirmed at %s\n",through.ToString(1));
+					}
+				}
 			}
 			if ( headPart>0 && livingAI->health<beforeHead )
 				corpseGore::CranialContact(*livingAI,headPart,collision.c.point,dir,beforeHead-livingAI->health);
@@ -3236,6 +3259,7 @@ idDebris::~idDebris
 =================
 */
 idDebris::~idDebris( void ) {
+	SpentCasings::ForgetCase( *this );
 	if ( spawnArgs.GetBool( "reprisal_flesh_fragment" ) ) SpentCasings::ForgetFleshFlight( *this );
 	if ( scaledFleshModel ) {
 		FreeModelDef();
@@ -3276,6 +3300,7 @@ idDebris::Restore
 =================
 */
 void idDebris::Restore( idRestoreGame *savefile ) {
+	if ( spawnArgs.GetBool("rp_spent_case") || spawnArgs.GetBool("reprisal_live_case") ) SpentCasings::TrackCase( *this );
 	owner.Restore( savefile );
 
 	savefile->ReadStaticObject( physicsObj );

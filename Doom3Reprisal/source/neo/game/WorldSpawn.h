@@ -82,6 +82,7 @@ public:
 	void			TransferCharredRemains( idEntity &source, idEntity &anchor, bool floor );
 	void            DropBlood( const idVec3 &origin, const idVec3 &velocity, const idVec3 &gravity, int seed );
 	bool			AddBulletHole( const contactInfo_t &hit, float size, const char *material );
+	bool            HitMirror( const contactInfo_t &hit, bool melee );
 	void            HitUtility( const contactInfo_t &hit );
 	enum { ROUND_BULLET=1, ROUND_HOSTILE=2, ROUND_TRAIL=4, ROUND_HEAVY=8, ROUND_PASSED=16 };
 	int BeginRound( const char *def, idEntity *shooter, bool restoring=false );
@@ -128,6 +129,8 @@ public:
 	void			RememberRemains( idEntity &body, bool piece = false );
 	void			TrimCorpses();
 	int *GoreParticleBudget();
+	void CountCosmeticBurst();
+	int burstWindow=0, burstRequests=0, fxPressure=0, fxUntil=0;
 	int TakeFragmentSlots( int wanted );
 	void			RefreshSurfaceMarks( bool reproject = false );
 	void			SurfaceRemoved( int entityNum ) {

@@ -226,6 +226,7 @@ public:
 
 class idMD5Anim {
 private:
+	bool					LoadEscort( const char *filename, const char *clip, bool pistol );
 	int						numFrames;
 	int						frameRate;
 	int						animLength;

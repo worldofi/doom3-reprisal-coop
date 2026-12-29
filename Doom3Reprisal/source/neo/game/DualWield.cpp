@@ -91,6 +91,7 @@ void idPlayer::ClearDualReload() {
 		weapon.GetEntity()->ShowWorldModel();
 	}
 	spawnArgs.Delete( "reprisal_dual_reload" );
+	spawnArgs.Delete( "reprisal_dual_auto" );
 	spawnArgs.Delete( "reprisal_dual_stow_until" );
 }
 
@@ -193,7 +194,7 @@ void idPlayer::ToggleDualWield() {
 }
 
 void idPlayer::TryDrawDualWeapon() {
-	if (!cvarSystem->GetCVarBool("g_allowDual")) { pendingDualSlot=-1; return; }
+	if (!(cvarSystem->GetCVarBool("g_allowDual") && cvarSystem->GetCVarInteger("g_campaignStyle")!=2)) { pendingDualSlot=-1; return; }
 	if ( pendingDualSlot != currentWeapon || idealWeapon != currentWeapon || gameLocal.isMultiplayer ||
 	     health <= 0 || spectating || gameLocal.inCinematic || hiddenWeapon || !weaponEnabled || privateCameraView ||
 	     objectiveSystemOpen || gameLocal.world->spawnArgs.GetBool( "no_Weapons" ) || !(dualOwned & inventory.weapons & (1 << currentWeapon)) ) {
@@ -224,11 +225,18 @@ static bool NeedsDualReload( idWeapon *gun ) {
 	return gun && gun->IsLinked() && gun->AmmoInClip() < gun->MaxLoadedRounds() && gun->AmmoAvailable() > gun->AmmoInClip();
 }
 
-void idPlayer::StartDualReload() {
+void idPlayer::StartDualReload( bool automatic ) {
 	idWeapon *left = dualWeapon.GetEntity(), *right = weapon.GetEntity();
 	if ( !left || !right || spawnArgs.GetInt( "reprisal_dual_reload" ) != DUAL_IDLE ) return;
-	const bool rightFirst = NeedsDualReload( right );
-	if ( !rightFirst && !NeedsDualReload( left ) ) return;
+	const bool rightFirst = automatic ? right->NeedsAutoReload() : NeedsDualReload( right );
+	if ( !rightFirst && !(automatic ? left->NeedsAutoReload() : NeedsDualReload( left )) ) return;
+	if ( automatic ) {
+		// Let the other gun finish firing before borrowing its hand.
+		if ( DualDrawFraction( gameLocal.time ) < 0.96f || !left->IsReady() || !right->IsReady() ||
+		     ((usercmd.buttons & DualTrigger(true)) && left->AmmoInClip() > 0) ||
+		     ((usercmd.buttons & DualTrigger(false)) && right->AmmoInClip() > 0) ) return;
+		spawnArgs.SetBool( "reprisal_dual_auto", true );
+	}
 	left->EndAttack();
 	right->EndAttack();
 	spawnArgs.SetInt( "reprisal_dual_reload", rightFirst ? STOW_LEFT : STOW_RIGHT );
@@ -252,11 +260,13 @@ void idPlayer::DualCombat() {
 			loading->Reload();
 			spawnArgs.SetInt( "reprisal_dual_reload", rightFirst ? RELOAD_RIGHT : RELOAD_LEFT );
 		} else if ( !loading->ReloadUsesOffhand() ) {
-			if ( rightFirst && NeedsDualReload( left ) ) {
+			if ( rightFirst && NeedsDualReload( left ) &&
+			     (!spawnArgs.GetBool("reprisal_dual_auto") || left->ClipTooLowToFire()) ) {
 				spawnArgs.SetInt( "reprisal_dual_reload", STOW_RIGHT );
 				spawnArgs.SetInt( "reprisal_dual_stow_until", gameLocal.time + dualStowTime );
 			} else {
 				spawnArgs.Delete( "reprisal_dual_reload" );
+				spawnArgs.Delete( "reprisal_dual_auto" );
 				parked->RaiseWeapon();
 				if ( !IsHidden() ) parked->ShowWorldModel();
 			}
@@ -274,7 +284,7 @@ void idPlayer::DualCombat() {
 		idWeapon *gun = hands[i];
 		const int trigger = buttons[i];
 		if ( !(usercmd.buttons & trigger) || influenceActive || weaponGone || hiddenWeapon || quickStart >= 0 ||
-		     !gun->IsReady() || gun->ReloadUsesOffhand() || (gun == left && DualDrawFraction( gameLocal.time ) < 0.96f) ) {
+		     !gun->IsReady() || gun->PlasmaCooling() || gun->ReloadUsesOffhand() || (gun == left && DualDrawFraction( gameLocal.time ) < 0.96f) ) {
 			gun->EndAttack();
 		} else if ( !gun->ClipTooLowToFire() && gun->AmmoInClip() > 0 && gun->AmmoAvailable() != 0 ) {
 			gun->BeginAttack();

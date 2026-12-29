@@ -3259,30 +3259,36 @@ static idCVar in_remakeActionBindings( "in_remakeActionBindings", "0", CVAR_SYST
 static void MigrateRemakeActionBindings() {
 	if ( idStr::Icmp( cvarSystem->GetCVarString( "fs_game" ), "Doom3Reprisal" ) ) return;
 	const int version = in_remakeActionBindings.GetInteger();
-	if ( version >= 6 ) return;
+	if ( version >= 7 ) return;
+	if ( !*idKeyInput::GetBinding('u') && !idKeyInput::NumBinds("_interact") && !idKeyInput::NumBinds("_impulse37") )
+		idKeyInput::SetBinding( 'u', "_interact" );
+	if ( version == 6 ) {
+		in_remakeActionBindings.SetInteger( 7 );
+		return;
+	}
 	if ( !*idKeyInput::GetBinding('i') && !idKeyInput::NumBinds("_inspectWeapon") && !idKeyInput::NumBinds("_impulse36") )
 		idKeyInput::SetBinding( 'i', "_inspectWeapon" );
 	if ( version == 5 ) {
-		in_remakeActionBindings.SetInteger( 6 );
+		in_remakeActionBindings.SetInteger( 7 );
 		return;
 	}
 	if ( !*idKeyInput::GetBinding('x') && !idKeyInput::NumBinds("_gloryKill") && !idKeyInput::NumBinds("_impulse35") )
 		idKeyInput::SetBinding( 'x', "_gloryKill" );
 	if ( version == 4 ) {
-		in_remakeActionBindings.SetInteger( 6 );
+		in_remakeActionBindings.SetInteger( 7 );
 		return;
 	}
 	if ( !*idKeyInput::GetBinding('l') && !idKeyInput::NumBinds("_weaponLight") && !idKeyInput::NumBinds("_impulse34") )
 		idKeyInput::SetBinding( 'l', "_weaponLight" );
 	if ( version == 3 ) {
-		in_remakeActionBindings.SetInteger( 6 );
+		in_remakeActionBindings.SetInteger( 7 );
 		return;
 	}
 	if ( !*idKeyInput::GetBinding( 'v' ) && !idKeyInput::NumBinds( "_dualWield" ) && !idKeyInput::NumBinds( "_impulse33" ) ) {
 		idKeyInput::SetBinding( 'v', "_dualWield" );
 	}
 	if ( version == 2 ) {
-		in_remakeActionBindings.SetInteger( 6 );
+		in_remakeActionBindings.SetInteger( 7 );
 		return;
 	}
 
@@ -3302,7 +3308,7 @@ static void MigrateRemakeActionBindings() {
 		if ( oldDefault ) idKeyInput::SetBinding( 'h', "" );
 		idKeyInput::SetBinding( 'e', "_toggleShield" );
 	}
-	in_remakeActionBindings.SetInteger( 6 );
+	in_remakeActionBindings.SetInteger( 7 );
 }
 
 /*

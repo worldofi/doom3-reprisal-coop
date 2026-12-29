@@ -43,6 +43,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "BrittleFracture.h"
 #include "Moveable.h"
 #include "WorldSpawn.h"
+#include "StationLife.h"
 
 /*
 ===============================================================================
@@ -817,6 +818,7 @@ bool idAFEntity_Base::LoadAF( void ) {
 	af.GetPhysics()->Translate( spawnOrigin );
 
 	LoadState( spawnArgs );
+	if ( spawnArgs.GetBool("rp_site_corpse") ) Station::FoldSleeves(*this);
 
 	af.UpdateAnimation();
 	animator.CreateFrame( gameLocal.time, true );

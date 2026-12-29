@@ -63,6 +63,7 @@ void idWorldspawn::RoundBudget() {
 	roundSprayLeft=tier>=3?17:tier>=2?34:88;
 }
 void idWorldspawn::Spray(const char *name,const idVec3 &at,const idVec3 &normal) {
+	CountCosmeticBurst();
 	RoundBudget();
 	if ( roundSprayLeft<=0 || !gameLocal.smokeParticles ) return;
 	auto *fx=static_cast<const idDeclParticle*>(declManager->FindType(DECL_PARTICLE,name,false));

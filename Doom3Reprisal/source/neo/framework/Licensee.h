@@ -42,7 +42,7 @@ If you have questions concerning this license or the applicable additional terms
 #endif
 
 #define ENGINE_VERSION					"dhewm3 1.5.5"	// printed in console, used for window title
-#define REPRISAL_VERSION "2.0.0"
+#define REPRISAL_VERSION "2.1.0"
 
 #ifdef ID_REPRODUCIBLE_BUILD
 	// for reproducible builds we hardcode values that would otherwise come from __DATE__ and __TIME__

@@ -41,11 +41,15 @@ If you have questions concerning this license or the applicable additional terms
 #include "Fx.h"
 #include "Game_local.h"
 #include "PinkyLegs.h"
+#include "Player.h"
 #include "Weapon.h"
 
 #include "anim/Anim.h"
 #include "anim/GuardPitch.h"
+#include "../StationLife.h"
 #include "GroundCastPose.inl"
+
+
 
 static const char *channelNames[ ANIM_NumAnimChannels ] = {
 	"all", "torso", "legs", "head", "eyelids"
@@ -3234,7 +3238,14 @@ void idAnimator::Restore( idRestoreGame *savefile ) {
 
 	const idDeclModelDef *savedModel = modelDef;
 	modelDef = CampaignBosses::VisualModel( entity, savedModel );
-	if ( modelDef != savedModel && entity->GetRenderEntity()->hModel == savedModel->ModelHandle() ) {
+	// Old escort saves reference the shared security mesh even when the
+	// animation declaration already has its own name. Keep the same rig.
+	if ( modelDef && entity && entity->spawnArgs.GetInt("rp_escort")==2 &&
+	     !idStr::Icmp(modelDef->GetName(),"reprisal_escort_holmes") &&
+	     entity->GetRenderEntity()->hModel && !idStr::Icmp(entity->GetRenderEntity()->hModel->Name(),
+	     "models/md5/monsters/zombies/zsec_machinegun/zsecmachinegun.md5mesh") ) {
+		entity->GetRenderEntity()->hModel = modelDef->ModelHandle();
+	} else if ( modelDef != savedModel && entity->GetRenderEntity()->hModel == savedModel->ModelHandle() ) {
 		entity->GetRenderEntity()->hModel = modelDef->ModelHandle();
 	}
 
@@ -5859,8 +5870,25 @@ bool idAnimator::CreateFrame( int currentTime, bool force ) {
 			}
 			blendWeight = baseBlend;
 			blend = channels[ i ];
+			const idPlayer *player = ( i == ANIMCHANNEL_TORSO && entity && entity->IsType(idPlayer::Type) ) ?
+				static_cast<const idPlayer *>(entity) : NULL;
 			for( j = 0; j < ANIM_MaxAnimsPerChannel; j++, blend++ ) {
-				if ( blend->BlendAnim( currentTime, i, numJoints, jointFrame, blendWeight, removeOriginOffset, false, debugInfo ) ) {
+				// Sample a visual substitute only. Preserve the live clip, its
+				// frame commands, cross-fade weights and savegame timing.
+				float pitch;
+				const int ready = player ? player->ReaperSwitchPose( *blend, currentTime, pitch ) : 0;
+				bool sampled;
+				if ( ready ) {
+					idAnimBlend pose( *blend );
+					pose.animNum = ready;
+					pose.animWeights[0] = Max( 0.f, pitch );
+					pose.animWeights[1] = 1.f - idMath::Fabs( pitch );
+					pose.animWeights[2] = Max( 0.f, -pitch );
+					sampled = pose.BlendAnim( currentTime, i, numJoints, jointFrame, blendWeight, removeOriginOffset, false, debugInfo );
+				} else {
+					sampled = blend->BlendAnim( currentTime, i, numJoints, jointFrame, blendWeight, removeOriginOffset, false, debugInfo );
+				}
+				if ( sampled ) {
 					hasAnim = true;
 					if ( blendWeight >= 1.0f ) {
 						// fully blended
@@ -6095,8 +6123,29 @@ bool idAnimator::CreateFrame( int currentTime, bool force ) {
 	SIMDProcessor->TransformJoints( joints, jointParent, i, numJoints - 1 );
 	if ( entity && entity->IsType(idWeapon::Type) ) {
 		static_cast<idWeapon *>(entity)->GuardedShotgunPose(*modelDef,joints,currentTime,CurrentAnim(ANIMCHANNEL_ALL));
+    } else if ( entity && entity->health>0 && entity->IsType(idPlayer::Type) && entity->GetAnimator()==this ) {
+        static_cast<idPlayer*>(entity)->RestWorldHands(joints,jointParent,currentTime);
 	} else if ( entity && entity->health>0 && entity->IsType(idAI::Type) ) {
-		if ( entity->spawnArgs.FindKey("reprisal_knight_slam") ) {
+        if(!gameLocal.inCinematic && entity->spawnArgs.FindKey("rp_pane_start") &&
+           currentTime-entity->spawnArgs.GetInt("rp_pane_start")<4700 && !static_cast<idAI*>(entity)->GetEnemy()){
+            GroundCast::Rig rig={*this,joints,jointParent};
+            rig.Window(entity->spawnArgs,currentTime);
+        }
+        if(!gameLocal.inCinematic && entity->spawnArgs.FindKey("rp_react_time") &&
+           currentTime<entity->spawnArgs.GetInt("rp_react_lock") && (!static_cast<idAI*>(entity)->GetEnemy() ||
+            (entity->spawnArgs.GetInt("rp_escort") && !entity->spawnArgs.GetInt("reprisal_escort_target")))){
+            GroundCast::Rig rig={*this,joints,jointParent};
+            rig.Reply(entity->spawnArgs,currentTime);
+        }
+        if(entity->spawnArgs.GetInt("rp_escort") && entity->spawnArgs.GetBool("reprisal_ally") &&
+           !entity->spawnArgs.GetInt("reprisal_test_desk") && !gameLocal.inCinematic) {
+            GroundCast::Rig rig={*this,joints,jointParent};
+            rig.EscortPose(entity->spawnArgs,currentTime,entity->health);
+        }
+        if(entity->spawnArgs.GetBool("rp_bench")) {
+            GroundCast::Rig rig={*this,joints,jointParent};
+            rig.Bench(entity->GetPhysics()->GetOrigin().z-152.f);
+        } else if ( entity->spawnArgs.FindKey("reprisal_knight_slam") ) {
 			GroundCast::Rig rig={*this,joints,jointParent};
 			rig.Smash(currentTime-entity->spawnArgs.GetInt("reprisal_knight_slam"));
 		} else if ( entity->spawnArgs.FindKey("reprisal_gravity_mark") ) {

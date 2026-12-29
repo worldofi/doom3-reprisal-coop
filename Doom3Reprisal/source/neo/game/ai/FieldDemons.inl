@@ -1,9 +1,33 @@
 // Short states only. The normal navigation, claw frame commands and
 // damage checks remain authoritative after an evasive step or an approach.
+extern void RP_DemoZone(const idVec3 &at,const idVec3 &n,bool arc);
+extern void RP_Pinched(idAI &a,const idVec3 &inward);
 void idAI::FieldDemo() {
 	spawnArgs.Delete("rp_demo_at");
 	if ( health<=0 || IsHidden() || !spawnArgs.GetInt("reprisal_test_desk") || !spawnArgs.GetBool("reprisal_response_trial") ) return;
 	const int mode=spawnArgs.GetInt("rp_field_mode");
+	if(mode>=69 && mode<=73) {
+		const idVec3 n=viewAxis[0],org=physicsObj.GetOrigin();
+		spawnArgs.Delete("rp_hold_trial");
+		if(mode==69) {
+			TryImpactReaction(animator.GetJointHandle("ruparm"),49,-n);
+		} else if(mode==70) {
+			if(!spawnArgs.GetBool("rp_airlift")) {
+				spawnArgs.SetBool("rp_airlift",true);
+				spawnArgs.SetInt("rp_demo_at",gameLocal.time+89);
+				physicsObj.SetLinearVelocity(n*184.f+idVec3(0,0,363));
+				animator.PlayAnim(ANIMCHANNEL_ALL,animator.GetAnim("jump_loop"),gameLocal.time,86);
+				BeginAttack("melee_impLeapAttack");
+				return;
+			}
+			TryImpactReaction(0,19,-n);
+			if(!spawnArgs.GetInt("rp_balance"))EndAttack();
+		} else if(mode==71)RP_DemoZone(org+idVec3(0,0,47),n,true);
+		else if(mode==72)RP_DemoZone(org+n*58+idVec3(0,0,42),-n,false);
+		else RP_Pinched(*this,viewAxis[1]);
+		if(g_debugDamage.GetBool())gameLocal.Printf("Field range demo %d balance %d\n",mode,spawnArgs.GetInt("rp_balance"));
+		return;
+	}
 	if((mode>=49 && mode<=53) || (mode>=64 && mode<=68)) { ResponseDemo(mode); return; }
 	if(mode>=44 && mode<=48) { DemonTrial(mode); return; }
 	if ( (mode>=31 && mode<=33) || (mode>=39 && mode<=41) ) {

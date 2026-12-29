@@ -1848,7 +1848,11 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 			volume = 1.0f;
 		}
 
-		volume *= 0.333f; // (0.333 worked fine, 0.5 didn't)
+		// Original player weapons already saturate the pre-mix cap. Give
+		// selected reports +6 dB from the existing headroom, without stacking
+		// a second voice or overriding the player's master gain and fades.
+		const bool closeReport=(shader->parms.soundShaderFlags & SSF_CLOSE_REPORT)!=0;
+		volume *= closeReport ? .666f : .333f;
 	}
 
 	// Leave voice/UI, music and script-controlled sound class fades alone.

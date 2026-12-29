@@ -69,6 +69,11 @@ const idEventDef EV_Touch( "<touch>", "et" );
 const idEventDef EV_GetName( "getName", NULL, 's' );
 const idEventDef EV_SetName( "setName", "s" );
 const idEventDef EV_Activate( "activate", "e" );
+#include "StationLife.h"
+const idEventDef EV_StationPulse("<rpStationPulse>","dvv");
+void idEntity::Event_StationPulse(int mode,const idVec3 &point,const idVec3 &axis) {
+	Station::Pulse(*this,mode,point,axis);
+}
 const idEventDef EV_ActivateTargets( "activateTargets", "e" );
 const idEventDef EV_NumTargets( "numTargets", NULL, 'f' );
 const idEventDef EV_GetTarget( "getTarget", "f", 'e' );
@@ -138,6 +143,7 @@ ABSTRACT_DECLARATION( idClass, idEntity )
 	EVENT( EV_CoolWound, idEntity::Event_CoolWound )
 	EVENT( EV_WoundAsh, idEntity::Event_WoundAsh )
 	EVENT( EV_FindTargets,			idEntity::Event_FindTargets )
+	EVENT( EV_StationPulse,          idEntity::Event_StationPulse )
 	EVENT( EV_ActivateTargets,		idEntity::Event_ActivateTargets )
 	EVENT( EV_NumTargets,			idEntity::Event_NumTargets )
 	EVENT( EV_GetTarget,			idEntity::Event_GetTarget )
@@ -3906,7 +3912,10 @@ idEntity::ActivateTargets
 "activator" should be set to the entity that initiated the firing.
 ==============================
 */
+#include "Light.h"
+#include "Rescue.inl"
 void idEntity::ActivateTargets( idEntity *activator ) const {
+	const int rescue=Rescue::Branch(*this);
 	idEntity	*ent;
 	int			i, j;
 
@@ -3915,6 +3924,10 @@ void idEntity::ActivateTargets( idEntity *activator ) const {
 		if ( !ent ) {
 			continue;
 		}
+		if(rescue && (ent->name=="underground_fatty_1" || ent->name=="underground_security_helmet_mark_1" ||
+		   ent->name=="env_ragdoll_zsecm_0" || ent->name=="marscity2_hallway_marine_1" ||
+		   ent->name=="marscity2_hallway_zombie_1" || ent->name=="moveable_item_helmet_1" ||
+		   ent->name=="speaker_347" || ent->name=="speaker_131"))continue;
 		if ( ent->RespondsTo( EV_Activate ) || ent->HasSignal( SIG_TRIGGER ) ) {
 			ent->Signal( SIG_TRIGGER );
 			ent->ProcessEvent( &EV_Activate, activator );
@@ -4417,6 +4430,12 @@ void idEntity::Event_StartSoundShader( const char *soundName, int channel ) {
 	//     to stop a playing sound. special-casing this to avoid playing beep sound (if s_playDefaultSound 1)
 	if ( soundName == NULL || soundName[0] == '\0' ) {
 		StopSound( (s_channelType)channel, false );
+		idThread::ReturnFloat( 0.0f );
+		return;
+	}
+
+	// Older saves can have the delayed Marine reply already queued.
+	if ( !idStr::Icmp( soundName, "rp_hall_radio" ) && !CampaignHordes::MarineRadioAllowed() ) {
 		idThread::ReturnFloat( 0.0f );
 		return;
 	}
@@ -5590,6 +5609,35 @@ int	idAnimatedEntity::GetDefaultSurfaceType( void ) const {
 idAnimatedEntity::AddLocalDamageEffect
 ==============
 */
+// A torn jacket rides the same animated joint as the underlying entry mark.
+// Keep only one per victim and at most eight for this world.
+static void EmbedJacket(idAnimatedEntity &target,jointHandle_t joint,const idVec3 &p,const idVec3 &outward) {
+	idPlayer *viewer=gameLocal.GetLocalPlayer();
+	if(!gameLocal.world || !viewer || gameLocal.inCinematic || !g_goreExtras.GetBool() || !g_decals.GetBool() ||
+	   !g_bloodEffects.GetBool() || g_goreQuality.GetInteger()<2 || GorePressure() || joint<0 ||
+	   !target.IsType(idAI::Type) || target.spawnArgs.GetInt("rp_embedded")>gameLocal.time ||
+	   (p-viewer->GetEyePosition()).LengthSqr()>Square(540.f))return;
+	idDict &s=gameLocal.world->spawnArgs;
+	if(gameLocal.time<s.GetInt("rp_frag_time"))return;
+	int slot=0;
+	for(;slot<8 && s.GetInt(va("rp_jacket%d",slot))>gameLocal.time;slot++){}
+	if(slot==8)return;
+	idDict a;
+	a.Set("classname","func_static"); a.Set("model","models/reprisal/trace/jacket.ase");
+	a.SetBool("solid",false); a.SetBool("noshadows",true); a.SetVector("origin",p);
+	idEntity *e=NULL;
+	if(!gameLocal.SpawnEntityDef(a,&e) || !e)return;
+	e->GetPhysics()->SetContents(0);
+	e->SetAxis(outward.ToMat3());
+	e->BindToJoint(&target,joint,true);
+	e->PostEventMS(&EV_Remove,11000);
+	s.SetInt("rp_frag_time",gameLocal.time+233);
+	s.SetInt(va("rp_jacket%d",slot),gameLocal.time+11000);
+	target.spawnArgs.SetInt("rp_embedded",gameLocal.time+11000);
+	if(target.spawnArgs.GetInt("reprisal_test_desk"))e->spawnArgs.SetInt("reprisal_test_desk",target.spawnArgs.GetInt("reprisal_test_desk"));
+	if(g_debugDamage.GetBool())gameLocal.Printf("Embedded %s joint %d\n",target.GetName(),int(joint));
+}
+
 void idAnimatedEntity::AddLocalDamageEffect( jointHandle_t jointNum, const idVec3 &localOrigin, const idVec3 &localNormal, const idVec3 &localDir, const idDeclEntityDef *def, const idMaterial *collisionMaterial ) {
 	const char *sound, *splat, *decal, *bleed, *key;
 	damageEffect_t	*de;
@@ -5649,9 +5697,18 @@ void idAnimatedEntity::AddLocalDamageEffect( jointHandle_t jointNum, const idVec
 				const bool covered = renderEntity.blood && lastFleshWoundModel == renderEntity.hModel &&
 					lastFleshWoundJoint == jointNum && (lastFleshWoundPoint-localOrigin).LengthSqr() < 4.0f &&
 					lastFleshWoundNormal * localNormal > 0.95f;
-				if ( !covered ) {
+				const bool growth=g_goreExtras.GetBool() && !modelBlood.BallisticFull() && !GorePressure();
+				const int tier=covered && growth?spawnArgs.GetInt("rp_puncture","1"):0;
+				if ( !covered || (growth && tier<3 && gameLocal.time>=spawnArgs.GetInt("rp_wound_ready")) ) {
 					const int before = modelBlood.ballisticTriangles;
-					ProjectOverlay( origin, intoSkin * dir > 0.0f ? intoSkin : dir, corpseGore::FleshWoundSize( def->GetName() ), decal );
+					float width=corpseGore::FleshWoundSize( def->GetName() )*(1.f+.26f*tier);
+					ProjectOverlay( origin, intoSkin * dir > 0.0f ? intoSkin : dir, width, decal );
+					if(growth && modelBlood.ballisticTriangles>before) {
+						spawnArgs.SetInt("rp_puncture",tier+1);
+						spawnArgs.SetInt("rp_wound_ready",gameLocal.time+108);
+						if(tier==2 || idStr::FindText(def->GetName(),"shotgun",false)>=0)
+							EmbedJacket(*this,jointNum,origin,-intoSkin);
+					}
 					if ( modelBlood.ballisticTriangles > before ) {
 						lastFleshWoundModel = renderEntity.hModel;
 						lastFleshWoundJoint = jointNum;

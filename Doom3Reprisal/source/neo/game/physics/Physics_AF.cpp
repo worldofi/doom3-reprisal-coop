@@ -6014,7 +6014,7 @@ bool idPhysics_AF::TestIfAtRest( float timeStep ) {
 
 	current.activateTime += timeStep;
 
-	// Distant persistent corpses can finish settling early. Require a solid
+	// Persistent corpses can finish settling early. Require a solid
 	// floor, slow rotation AND translation of every part, and no contact
 	// with a moving pusher. Normal activation, impacts and gravity still work.
 	if ( (g_corpseSleep.GetBool() || g_activeRagdolls.GetInteger()) && current.activateTime >= .42f && !gameLocal.isMultiplayer && self && self->health <= 0 &&
@@ -6031,7 +6031,10 @@ bool idPhysics_AF::TestIfAtRest( float timeStep ) {
 		const bool outside=range2>Square(radius) || (viewer && range2>Square(289.f) &&
 			( gap*viewer->viewAngles.ToForward() < -104.f || !gameLocal.InPlayerPVS(self) ));
 		const bool surplus=viewer && OutsideActiveBudget(self);
-        if ( viewer && (surplus || (outside && g_corpseSleep.GetBool())) && IsFreeCorpse() ) {
+		const bool nearby = !outside && !surplus;
+		// Near the camera, require a longer settling period and very little
+		// motion. Use normal rest contacts so kicks and projectiles wake it.
+		if ( viewer && (surplus || (g_corpseSleep.GetBool() && (outside || current.activateTime >= 1.25f))) && IsFreeCorpse() ) {
 			bool floor = false, stable = true;
 			for ( int j=0; j<contacts.Num(); ++j ) {
 				const contactInfo_t &hit = contacts[j];
@@ -6050,10 +6053,11 @@ bool idPhysics_AF::TestIfAtRest( float timeStep ) {
 			}
 			for ( int j=0; floor && stable && j<bodies.Num(); ++j ) {
 				const idVec6 &v = bodies[j]->current->spatialVelocity;
-				stable = v.SubVec3(0).LengthSqr() < Square(surplus?32.f:13.f) && v.SubVec3(1).LengthSqr() < Square(surplus?2.45f:1.1f);
+				stable = v.SubVec3(0).LengthSqr() < Square(nearby?2.6f:surplus?32.f:13.f) &&
+				         v.SubVec3(1).LengthSqr() < Square(nearby?.18f:surplus?2.45f:1.1f);
 			}
 			if ( floor && stable ) {
-				if ( g_debugDamage.GetBool() ) gameLocal.Printf("Distant corpse settled %s at %.2fs\n",self->GetName(),current.activateTime);
+				if ( g_debugDamage.GetBool() ) gameLocal.Printf("%s corpse settled %s at %.2fs\n",nearby?"Nearby":"Distant",self->GetName(),current.activateTime);
 				return true;
 			}
 		}

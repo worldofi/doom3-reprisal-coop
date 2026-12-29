@@ -1111,6 +1111,7 @@ static void InitBindingEntries()
 		{ "_offhand",      "Shield Block / Soul Cube", nullptr, "Hold to block with the UAC Shield. Press to launch the equipped Soul Cube." },
 		{ "_impulse11",    "Armor Flashlight",    nullptr, "Toggle the armor-mounted light." },
 		{ "_quickGrenade", "Quick Grenade",       nullptr },
+		{ "_interact", "Interact", nullptr, "Aim at a tap, soap dispenser or hand dryer and press to use it." },
 		{ "_inspectWeapon", "Inspect weapon", nullptr, "Turn the equipped weapon to view both sides. Press again to lower it." },
 		{ "_gloryKill",    "Glory Kill",          nullptr, "Look down at a nearby crawling zombie to stomp its head." },
 	};
@@ -2365,7 +2366,7 @@ static CVarOption gameOptions[] = {
 	CVarOption( "in_toggleRun", "Toggle Run (Multiplayer-only by default)", OT_BOOL ),
 	CVarOption( "in_toggleCrouch", "Toggle Crouch", OT_BOOL ),
 	CVarOption( "in_toggleZoom", "Toggle Zoom", OT_BOOL ),
-	CVarOption( "ui_autoReload", "Auto Weapon Reload (Multiplayer)", OT_BOOL ),
+	CVarOption( "ui_autoReload", "Auto Weapon Reload", OT_BOOL ),
 	CVarOption( "ui_autoSwitch", "Auto Weapon Switch", OT_BOOL ),
 	CVarOption( "Visual" ),
 	CVarOption( "g_showHud", "Show HUD", OT_BOOL ),

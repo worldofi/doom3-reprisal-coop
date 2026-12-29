@@ -396,6 +396,35 @@ static bool R_ParseImageProgram_r( idLexer &src, byte **pic, int *width, int *he
 	src.ReadToken( &token );
 	AppendToken( token );
 
+	// Only the inner ceramic island of the washroom atlas changes. Keep
+	// the local drain, seat, fittings, resolution and alpha. This runs
+	// once per material load, including the HD pack's replacement atlas.
+	if ( !token.Icmp( "rinseBowl" ) ) {
+		MatchAndAppendToken( src, "(" );
+		if ( !R_ParseImageProgram_r( src, pic, width, height, timestamps, depth ) ) return false;
+		MatchAndAppendToken( src, ")" );
+		if ( pic && *pic && *width > 0 && *height > 0 ) {
+			for ( int y = 0; y < *height * 2 / 5; y++ ) {
+				const float v = ( ( y + .5f ) / *height - .216f ) / .153f;
+				for ( int x = *width / 6; x < *width * 3 / 4; x++ ) {
+					const float u = ( ( x + .5f ) / *width - .444f ) / .253f;
+					const float r = u*u + v*v;
+					if ( r >= 1.f ) continue;
+					byte *pixel = *pic + 4*( y * *width + x );
+					// The dark blue strainer and its holes have their own
+					// UVs in this island. Leave their edge intact.
+					const float dx = (u - .392f)*3.1f, dy = (v - .159f)*3.05f;
+					const float rim = idMath::ClampFloat(0.f,1.f,(dx*dx + dy*dy - .74f)*3.8f);
+					const float wash = rim*idMath::ClampFloat(0.f,1.f,(1.f-r)*3.8f);
+					const float porcelain = 134.f + 41.f*r;
+					for ( int c = 0; c < 3; c++ )
+						pixel[c] = byte( pixel[c] + wash*(porcelain + (c-1)*3.f - pixel[c]) );
+				}
+			}
+		}
+		return true;
+	}
+
 	if ( !token.Icmp( "heightmap" ) ) {
 		MatchAndAppendToken( src, "(" );
 

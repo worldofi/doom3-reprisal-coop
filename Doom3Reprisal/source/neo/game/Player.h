@@ -290,7 +290,7 @@ public:
 	void                    ToggleDualWield();
 	void                    TryDrawDualWeapon();
 	void                    SyncDualWeapon();
-	void                    StartDualReload();
+	void                    StartDualReload( bool automatic = false );
 	void                    DualCombat();
 	void                    MapDualTriggers();
 	idUserInterface *		hud;				// MP: is NULL if not local player
@@ -369,6 +369,7 @@ public:
 	void					Save( idSaveGame *savefile ) const;					// archives object for save game file
 	void					Restore( idRestoreGame *savefile );					// unarchives object from save game file
 	void					ReplaceMissingDoomstick();
+	int						ReaperSwitchPose( const idAnimBlend &clip, int now, float &pitch ) const;
 
 	virtual void			Hide( void );
 	virtual void			Show( void );
@@ -427,10 +428,15 @@ public:
 	void InterpolateRenderView( renderView_t& view ) const;
 	void ApplyKickCamera( renderView_t& view ) const;
 	void PresentMelee( const renderView_t& view );
+    void RestWorldHands(idJointMat *joints,const int *parents,int now);
+    bool StowWorldWeaponForHands() const;
 	void PresentSecurityShield( const renderView_t& view );
 	void PresentArmorFlashlight( const renderView_t& view );
 	void GiveArmorFlashlight();
 	void InterruptArmorFlashlight();
+    bool ThreateningWeapon() const {
+        return weaponEnabled && !hiddenWeapon && currentWeapon>0 && currentWeapon!=weapon_fists && !fixtureKind;
+    }
 	const char *EquippedGunName() const {
 		return currentWeapon >= 0 ? spawnArgs.GetString(va("def_weapon%d",currentWeapon)) : "";
 	}
@@ -870,10 +876,20 @@ private:
 	jointHandle_t			gripJoint = INVALID_JOINT;
 	int						meleeStartTime = -1000;
 	int						meleeEndTime = -1000;
+	// Cosmetic reach is transient. Running dispensers save as timed emitters.
+	int                     fixtureStart = -1500;
+	int                     fixtureKind = 0;
+	idVec3                  fixturePoint = vec3_origin;
+	void                    TryFixture();
+	void                    UpdateFixture();
+	float                   FixtureDip(int now) const;
 	int						kickModelHandle = -1;
+    int                     drinkModelHandle=-1,drinkTabHandle=-1;
+    void                    FreeDrinkModels();
 	bool					meleeGunPosed = false;
 	bool					CanMelee() const;
 	bool					HasMeleeControl() const;
+	bool                    HasFixtureControl() const;
 	bool					FacingPeacefulMirror() const;
 	bool					TraceKickProp( trace_t &hit, const idVec3 &viewOrigin, const idMat3 &viewAxis, float reach ) const;
 	float					BaseStaminaCapacity() const;
@@ -889,7 +905,7 @@ private:
 	int                     finishHandCount = 0;
 	void                    FreeFinishEffects();
 	void                    PresentFinishEffects( float age );
-	bool                    PresentFinishHands( const renderView_t &view, float age );
+	bool                    PresentFinishHands( const renderView_t &view, float age, bool press = false );
 	void                    PresentFinishKnee( float age );
 	void                    ClearReelRequest();
 	void                    UpdateGloryStomp();

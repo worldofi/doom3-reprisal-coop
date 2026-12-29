@@ -64,6 +64,11 @@ public :
 
 	idEntity *				GetOwner( void ) const;
 	bool                    LooseGrenade() const;
+	bool IsLiveGrenade() const {
+		return state==LAUNCHED && !IsHidden() && (spawnArgs.GetBool("reprisal_kickable_grenade") ||
+			!idStr::Icmpn(GetEntityDefName(),"projectile_grenade",18) ||
+			!idStr::Icmp(GetEntityDefName(),"projectile_reprisal_rifle_grenade"));
+	}
 	void                    BootGrenade( idPlayer &marine, const idVec3 &velocity );
 	int						PelletVolley() const;
 	const trace_t *			DirectDamageContact() const { return directDamageContact; }

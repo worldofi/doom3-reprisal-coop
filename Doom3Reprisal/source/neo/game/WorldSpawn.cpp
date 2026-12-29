@@ -72,14 +72,16 @@ END_CLASS
 
 namespace {
 	// Append only. The first two indices are already stored in existing saves.
-	enum { IMPACT_BULLET, IMPACT_GLASS, IMPACT_PHASE, NUM_IMPACTS };
+	enum { IMPACT_BULLET, IMPACT_GLASS, IMPACT_PHASE, IMPACT_MIRROR, NUM_IMPACTS };
 	const char *const bulletMaterials[NUM_IMPACTS] = {
-		"textures/decals/bulleth02", "textures/decals/testbulletglass1", "models/reprisal/modules/epd_scorch"
+		"textures/decals/bulleth02", "textures/decals/testbulletglass1", "models/reprisal/modules/epd_scorch",
+		"reprisal/washroom/fracture"
 	};
 }
 
 #include "Ballistics.inl"
 #include "FieldEffects.inl"
+#include "UtilityZones.inl"
 
 static void PrecacheImpactMedia() {
 	CacheBallistics();
@@ -411,6 +413,22 @@ static void DropMissingSurfaces( idList<Mark> &marks ) {
 }
 
 void idWorldspawn::RefreshSurfaceMarks( bool reproject ) {
+	if(!reproject && spawnArgs.FindKey("rp_zones")) {
+		if(gameLocal.time>=spawnArgs.GetInt("rp_zones")) spawnArgs.Delete("rp_zones");
+		else {
+			UtilityTick(*this);
+			if(gameLocal.time<spawnArgs.GetInt("rp_env_end0") && !g_skipFX.GetBool() &&
+			   gameLocal.time>=spawnArgs.GetInt("rp_floor_fx")) {
+				spawnArgs.SetInt("rp_floor_fx",gameLocal.time+(GorePressure()?212:112));
+				const idVec3 o=spawnArgs.GetVector("rp_env_at0");
+				const idVec3 d=idAngles(0,float((gameLocal.time/7)%360),0).ToForward();
+				trace_t tr; gameLocal.clip.TracePoint(tr,o,o+d*98,MASK_SOLID,NULL);
+				const idVec3 mid=(o+tr.endpos)*.5f+idVec3(0,0,5);
+				Streak(o,mid,1.42f,118);Streak(mid,tr.endpos,1.18f,114);
+				if(!GorePressure())Spray("rp_short",mid,idVec3(0,0,1));
+			}
+		}
+	}
 	if ( fxPending ) TickBallistics(reproject);
 	if ( !reproject && pendingGore != GORE_CUE_COUNT ) PlayGoreCue();
 	if ( reproject ) {
@@ -451,7 +469,28 @@ void idWorldspawn::RefreshSurfaceMarks( bool reproject ) {
 	}
 }
 
+// Use the existing saved impact list and the render mesh for edge clipping.
+// Shotgun pellets on one sheet share a single crack and a single sound.
+bool idWorldspawn::HitMirror(const contactInfo_t &hit,bool melee) {
+	if(!hit.material || gameLocal.isMultiplayer || idStr::Icmp(hit.material->GetName(),"textures/washroom/mirror"))return false;
+	const int now=gameLocal.time;
+	if(now<spawnArgs.GetInt("rp_glass_next"))return true;
+	spawnArgs.SetInt("rp_glass_next",now+82);
+	RoundSound("rp_mirror_chip",hit.point+hit.normal);
+	if(!g_decals.GetBool())return true;
+	const int n=spawnArgs.GetInt("rp_mirror_marks");
+	if(n>=32)return true;
+	const int before=bulletHoles.Num();
+	StoreImpactMark(hit,melee?39.f:25.f+(n%3)*3.f,IMPACT_MIRROR);
+	if(bulletHoles.Num()!=before) {
+		spawnArgs.SetInt("rp_mirror_marks",n+1);
+		if(g_debugDamage.GetBool())gameLocal.Printf("Mirror crack %d at %s %s\n",n+1,hit.point.ToString(1),melee?"melee":"shot");
+	}
+	return true;
+}
+
 bool idWorldspawn::AddBulletHole( const contactInfo_t &hit, float size, const char *material ) {
+	if(hit.material && !idStr::Icmp(hit.material->GetName(),"textures/washroom/mirror"))return true;
 	if ( gameLocal.isMultiplayer || !g_decals.GetBool() || !( size > 0 && size <= 96 ) ) return false;
 	if ( !idStr::IcmpPath( material, bulletMaterials[IMPACT_BULLET] ) ) return StoreImpactMark( hit, size, IMPACT_BULLET );
 	if ( !idStr::IcmpPath( material, bulletMaterials[IMPACT_GLASS] ) ) return StoreImpactMark( hit, size, IMPACT_GLASS );
@@ -498,6 +537,14 @@ void idWorldspawn::AddPhaseScorch( const contactInfo_t &hit ) {
 
 // A ruptured pipe or panel vents along its surface normal. There are only
 // three contact tests per leak. No permanent triggers or searches for actors.
+void RP_DemoZone(const idVec3 &at,const idVec3 &n,bool arc) {
+	UtilityZone(at,n,arc,true);
+	if(arc) {
+		idLight::DemonPresence(at,true);
+		corpseGore::EmitDrops("reprisal_fuse_arc",at,n,gameLocal.time);
+	}
+	else { idVec3 outlet=at,normal=n; gameLocal.world->PostEventMS(&EV_PipeVent,0,outlet,normal,26); }
+}
 static void UtilityPulse(const idVec3 &at,const idVec3 &n,bool arc) {
     if(gameLocal.inCinematic || gameLocal.isMultiplayer) return;
     trace_t ray;
@@ -576,7 +623,7 @@ void idWorldspawn::HitUtility( const contactInfo_t &hit ) {
                 Glow(outlet+normal*4,true);
             }
         }
-        if(breaker && !shorted) UtilityPulse(outlet,normal,true);
+        if(breaker && !shorted) { UtilityZone(outlet,normal,true,hitProp->spawnArgs.GetBool("reprisal_lab_box")); UtilityPulse(outlet,normal,true); }
 		idLight::DemonPresence(outlet,true);
 		const idDeclParticle *fx = static_cast<const idDeclParticle *>(declManager->FindType(DECL_PARTICLE,"reprisal_fuse_arc",false));
 		idMat3 axis;
@@ -591,6 +638,7 @@ void idWorldspawn::HitUtility( const contactInfo_t &hit ) {
 		if ( !freeSlot ) return;
 		freeSlot->point = outlet;
 		freeSlot->until = now+2950;
+		UtilityZone(outlet,normal,false);
 		nextVent = now+420;
 		if ( FullBallistics() ) Spray("rp_pressure",outlet,normal);
 		Event_Vent(outlet,normal,26);
@@ -650,7 +698,7 @@ bool idWorldspawn::StoreImpactMark( const contactInfo_t &hit, float size, int sp
 	}
 	// Suppress overlapping scorch samples and coincident pellet holes. Other faces
 	// of the same crate and a second wall behind the first keep their own marks.
-	const float radius = sprite == IMPACT_PHASE ? size * 0.36f : Min( 2.0f, size * 0.2f );
+	const float radius = sprite == IMPACT_MIRROR ? 5.f : sprite == IMPACT_PHASE ? size * 0.36f : Min( 2.0f, size * 0.2f );
 	const idVec3 &p = mark.point;
 	for ( int z = BulletCell( p.z - radius ); z <= BulletCell( p.z + radius ); ++z ) {
 		for ( int y = BulletCell( p.y - radius ); y <= BulletCell( p.y + radius ); ++y ) {
@@ -668,7 +716,8 @@ bool idWorldspawn::StoreImpactMark( const contactInfo_t &hit, float size, int sp
 	if ( bulletHoles.Num() >= MAX_BULLET_HOLES ) return false;
 	mark.size = size;
 	// Avoid advancing the gameplay RNG when sweeping the beam across scenery.
-	mark.angle = sprite == IMPACT_PHASE ? ( phaseScorches % 32 ) * (idMath::TWO_PI * 13.0f / 32.0f)
+	mark.angle = sprite == IMPACT_MIRROR ? (bulletHoles.Num()%29)*2.399963f :
+	               sprite == IMPACT_PHASE ? ( phaseScorches % 32 ) * (idMath::TWO_PI * 13.0f / 32.0f)
 	                                   : gameLocal.random.RandomFloat() * idMath::TWO_PI;
 	mark.sprite = sprite;
 	const int index = bulletHoles.Append( mark );
