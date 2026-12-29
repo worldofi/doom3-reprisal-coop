@@ -200,3 +200,12 @@ Zkušební přechodový soubor obsahoval dvě identity. Po novém spuštění ho
 ## 0.5.1-dev (1.1056)
 COOP zpracovává kliknutí do PDA nezávisle na dostupnosti modelu zbraně. Otevřené vzdálené PDA blokuje kliknutí do světa. Server použije vlastní zaměření panelu, páruje stisk a uvolnění na stejném panelu a pošle klientům odezvu. Kurzor při aktualizaci zaměření už nepřeskakuje do rohu.
 V krátkém testu se připojili dva klienti. Dokončení úvodní hlášky, Download a platný kód skříňky 001 nebyly ve zkušebním okně potvrzeny. Návaznost všech původních skriptů, zvuků a vizuálních stavů zůstává k ověření.
+
+## 0.6.0-dev rozpracováno
+Zálohy backup/0.5.1-dev a vývojové větve development/0.6-dev existují ve workspace i v repozitáři enginu. Dosavadní distribuce a profily nebyly upraveny.
+
+Snímek uživatele potvrzuje vydání Reprisalu 2.1 i kitu na ModDB. Oficiální seznam v indexu vyhledávače stále ukazoval 2.0, živý HTTP přístup narazil na ověření Cloudflare a obě rozhraní pro ovládání prohlížeče selhala při zápisu souborů jádra. Archivy 2.1 a Hellraiser nebyly nalezeny v kontrolovaných místních adresářích. Pro migraci je potřeba skutečný kit 2.1 a pro kompatibilitu místní archiv Hellraiseru. Výchozí upstream pro třícestné porovnání je 888c73a, COOP základ d173660. Hellraiser 1.0 je podle svého ModDB záznamu proprietární addon pro Reprisal 1.5.
+
+Vývojový launcher čte seznam map a jejich názvy z instalovaných PK4 a volných souborů. Kampaň řadí podle základní deklarace a odděluje speciální a multiplayerové mapy. Přímý výběr mapy se při načítání pozice nepředává. Test tools/Test-MapCatalog.ps1 a kompilace C# prošly. Test našel 27 map kampaně, 5 speciálních a testovacích a 5 multiplayerových. Rozběhnutí všech map v COOP není ověřeno.
+
+Ruční COOP uložení zatím chybí. Session::SaveGame výslovně blokuje síťovou hru a dedikovaný server. GameLocal::SaveGame již ukládá objekty a skripty, ale InitFromSaveGame neobnovuje registr COOP entit, síťové vazby nově připojených klientů ani nároky pickupů. Před zpřístupněním ručního uložení je potřeba otestovat serverový obnovovací postup a pořadí připojení. Transition0.dat a transition1.dat se nemění. Žádný nový distribuční balíček nebyl vytvořen.

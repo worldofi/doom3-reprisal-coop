@@ -4,7 +4,7 @@
  [ValidateRange(1024,65535)][int]$Port=27676,
  [ValidateRange(1024,65535)][int]$ClientPort=27677,
  [ValidatePattern('^[a-zA-Z0-9_-]{1,24}$')][string]$ProfileName='player1',
- [ValidatePattern('^game/[a-zA-Z0-9_]+$')][string]$Map='game/mars_city2',
+ [ValidatePattern('^(?:[a-zA-Z0-9_][a-zA-Z0-9_-]*/)+[a-zA-Z0-9_][a-zA-Z0-9_-]*$')][string]$Map='game/mars_city2',
  [ValidateRange(0,5)][int]$Skill=1,
  [switch]$FriendlyFire,[ValidateRange(1,200)][int]$RespawnHealth=100,[switch]$Menu,[ValidateSet(9,13,15,20)][int]$VideoMode=15,[switch]$Windowed,[switch]$Muted,[ValidateRange(-2,1)][int]$ResumeSlot=-1
 )
@@ -44,7 +44,7 @@ if($Mode -eq 'Host' -and $ResumeSlot -ne -1){
     $savedMap=[Text.Encoding]::ASCII.GetString($reader.ReadBytes($len))
     $savedSkill=$reader.ReadInt32();$savedFire=$reader.ReadInt32();$savedHP=$reader.ReadInt32()
     $reader.BaseStream.Position=$reader.BaseStream.Length-4
-    if($reader.ReadInt32() -ne 0x43525031 -or $savedMap -notmatch '^game/[a-zA-Z0-9_]+$' -or
+    if($reader.ReadInt32() -ne 0x43525031 -or $savedMap -notmatch '^(?:[a-zA-Z0-9_][a-zA-Z0-9_-]*/)+[a-zA-Z0-9_][a-zA-Z0-9_-]*$' -or
        $savedSkill -lt 0 -or $savedSkill -gt 5 -or $savedHP -lt 1 -or $savedHP -gt 200){continue}
     [pscustomobject]@{Slot=$slot;Generation=$generation;Map=$savedMap;Skill=$savedSkill;Fire=$savedFire;HP=$savedHP}
    }finally{$reader.Dispose()}

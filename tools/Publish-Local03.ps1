@@ -8,7 +8,7 @@ $meta.reprisal.integrationCommit=$rev
 $meta.protocol="1.1056"
 $meta.created=Get-Date -Format o
 $meta | ConvertTo-Json -Depth 10 | Set-Content SOURCES.json
-& C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe /nologo /target:winexe /platform:x64 /out:build\Reprisal.exe package\Reprisal.cs
+& C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe /nologo /target:winexe /platform:x64 /out:build\Reprisal.exe /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll package\Reprisal.cs package\MapCatalog.cs
 if($LASTEXITCODE){throw 'Launcher compilation failed'}
 Copy-Item build/Reprisal.exe $dst -Force
 Copy-Item SOURCES.json $dst -Force

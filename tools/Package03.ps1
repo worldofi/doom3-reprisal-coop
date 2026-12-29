@@ -6,7 +6,7 @@ if(-not $BundleDirectory){$BundleDirectory=Join-Path $root 'dist\reprisal-coop-0
 if(-not $ArchivePath){$ArchivePath=Join-Path $root 'dist\reprisal-coop-0.5.1-dev-win64.zip'}
 $bundle=(Resolve-Path -LiteralPath $BundleDirectory).Path
 # Explicit allowlist: installing/running the bundle must never put .local in a distributable.
-$allowed=@('Reprisal.exe','Reprisal.cs','bin','licenses','coop-assets','source.zip','COPYING.txt','SOURCES.json','README-CS.md','Import-HD.ps1','Install-LocalData.ps1','Launch.ps1','Setup.cmd','Host.cmd','Join.cmd','.gitignore')
+$allowed=@('Reprisal.exe','Reprisal.cs','MapCatalog.cs','bin','licenses','coop-assets','source.zip','COPYING.txt','SOURCES.json','README-CS.md','Import-HD.ps1','Install-LocalData.ps1','Launch.ps1','Setup.cmd','Host.cmd','Join.cmd','.gitignore')
 $stream=[IO.File]::Open($ArchivePath,[IO.FileMode]::Create,[IO.FileAccess]::Write)
 $zip=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Create)
 try{

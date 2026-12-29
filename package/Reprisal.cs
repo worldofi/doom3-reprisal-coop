@@ -10,7 +10,7 @@ using System.Linq;
 class Reprisal : Form {
  readonly Color amber=Color.FromArgb(255,154,73);
  readonly Color steel=Color.FromArgb(42,52,61);
- ComboBox ip,video,map,save;
+ ComboBox ip,video,map,save,category;
  CheckBox window,ff;
  NumericUpDown hp;
  string root=AppDomain.CurrentDomain.BaseDirectory;
@@ -41,13 +41,30 @@ class Reprisal : Form {
    ip.SelectedIndex=0;
    LabelAt("Rozlišení",32,143,200);LabelAt("Počáteční mapa hostitele",257,143,220);
    video=ListAt(32,168,211,"1920 × 1080","1600 × 900","1280 × 720","3840 × 2160");
-   map=ListAt(257,168,211,"Mars City 2","Začátek kampaně","Podzemí Mars City");
+   category=ListAt(257,168,211,"Kampaň","Speciální a testovací","Multiplayer");
+   map=ListAt(257,198,211);
+   map.DropDownWidth=385;
+   try {
+     var maps=MapCatalog.Scan(Path.Combine(root,@".local\game"));
+     EventHandler refresh=(sender,e)=>{
+       map.Items.Clear();
+       map.Items.AddRange(maps.Where(item=>item.Category==(string)category.SelectedItem).Cast<object>().ToArray());
+       if(map.Items.Count>0)map.SelectedIndex=0;
+     };
+     category.SelectedIndexChanged+=refresh;
+     refresh(null,EventArgs.Empty);
+   } catch (IOException e) {
+     MessageBox.Show("Katalog map se nepodařilo načíst. "+e.Message);
+   } catch (InvalidDataException e) {
+     MessageBox.Show("Poškozený balík herních dat. "+e.Message);
+   }
    window=Add(new CheckBox{Text="V okně"},32,208,210,29);
-   ff=Add(new CheckBox{Text="Přátelská palba"},257,208,215,29);
-   LabelAt("Minimum HP po smrti",257,253,155);
-   hp=Add(new NumericUpDown{Minimum=1,Maximum=200,Value=100},410,250,58,27);
+   ff=Add(new CheckBox{Text="Přátelská palba"},257,231,215,29);
+   LabelAt("Minimum HP po smrti",257,269,155);
+   hp=Add(new NumericUpDown{Minimum=1,Maximum=200,Value=100},410,266,58,27);
    LabelAt("Postup hostitele",32,242,200);
    save=ListAt(32,266,211,"Nová hra","Pokračovat v poslední hře","Načíst pozici 1","Načíst pozici 2");
+   save.SelectedIndexChanged+=(s,e)=>{ category.Enabled=map.Enabled=save.SelectedIndex==0; };
    ActionAt("ZALOŽIT HRU",32,amber).Click+=(s,e)=>Run(true);
    ActionAt("PŘIPOJIT SE",257,steel).Click+=(s,e)=>Run(false);
    LabelAt("Pouze důvěryhodná LAN nebo soukromá VPN",32,380,445);
@@ -63,7 +80,11 @@ class Reprisal : Form {
    if(host&&!ip.Items.Contains(a.ToString())){MessageBox.Show("Vyber místní adresu síťového adaptéru.");return;}
    if(!File.Exists(Path.Combine(root,@".local\game\Doom3Reprisal\reprisal_local.pk4"))){MessageBox.Show("Nejdřív spusť Setup.cmd.");return;}
    string args="-NoProfile -ExecutionPolicy Bypass -File \""+Path.Combine(root,"Launch.ps1")+"\" -Address "+a+" -VideoMode "+new int[]{15,13,9,20}[video.SelectedIndex]+(window.Checked?" -Windowed":"");
-   args+=host?" -Mode Host -Map game/"+new string[]{"mars_city2","mars_city1","mc_underground"}[map.SelectedIndex]+" -RespawnHealth "+hp.Value+(ff.Checked?" -FriendlyFire":""):" -Mode Join -ProfileName player2";
+   if(host && save.SelectedIndex==0 && map.SelectedItem==null){
+     MessageBox.Show("Vyber mapu z nainstalovaných herních dat.");return;
+   }
+   args+=host?" -Mode Host -RespawnHealth "+hp.Value+(ff.Checked?" -FriendlyFire":""):" -Mode Join -ProfileName player2";
+   if(host && save.SelectedIndex==0)args+=" -Map "+((MapChoice)map.SelectedItem).Path;
    if(host && save.SelectedIndex>0){
      int slot=save.SelectedIndex==1 ? -2 : save.SelectedIndex-2;
      args+=" -ResumeSlot "+slot;
