@@ -8,7 +8,7 @@ using System.Diagnostics;
 using System.Linq;
 
 class WorldSave {
- public string Name;public DateTime Time;
+ public string Name,Addon;public DateTime Time;
  public override string ToString(){return Name+"  ·  "+Time.ToString("d. M. yyyy H:mm");}
 }
 
@@ -16,7 +16,7 @@ class Reprisal : Form {
  readonly Color amber=Color.FromArgb(255,154,73);
  readonly Color steel=Color.FromArgb(42,52,61);
  ComboBox ip,video,map,save,category;
- CheckBox window,ff;
+ CheckBox window,ff,hellraiser;
  NumericUpDown hp;
  string root=AppDomain.CurrentDomain.BaseDirectory;
  T Add<T>(T c,int x,int y,int w,int h) where T:Control {
@@ -63,7 +63,9 @@ class Reprisal : Form {
    } catch (InvalidDataException e) {
      MessageBox.Show("Poškozený balík herních dat. "+e.Message);
    }
-   window=Add(new CheckBox{Text="V okně"},32,208,210,29);
+   window=Add(new CheckBox{Text="V okně"},32,208,88,29);
+   hellraiser=Add(new CheckBox{Text="Hellraiser"},125,208,120,29);
+   hellraiser.Enabled=File.Exists(Path.Combine(root,@".local\game\Doom3Reprisal\addons\zz_coop_hellraiser.pk4"));
    ff=Add(new CheckBox{Text="Přátelská palba"},257,231,215,29);
    LabelAt("Minimum HP po smrti",257,269,155);
    hp=Add(new NumericUpDown{Minimum=1,Maximum=200,Value=100},410,266,58,27);
@@ -72,12 +74,22 @@ class Reprisal : Form {
    string worlds=Path.Combine(root,@".local\profiles\host\Doom3Reprisal\coop\saves");
    if(Directory.Exists(worlds))
      foreach(var file in new DirectoryInfo(worlds).GetFiles("*.save").Where(f=>f.Extension==".save"&&System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileNameWithoutExtension(f.Name),"^[a-zA-Z0-9_]{1,64}$")).OrderByDescending(f=>f.LastWriteTimeUtc))
-       save.Items.Add(new WorldSave{Name=Path.GetFileNameWithoutExtension(file.Name),Time=file.LastWriteTime});
+       save.Items.Add(new WorldSave{Name=Path.GetFileNameWithoutExtension(file.Name),Time=file.LastWriteTime,Addon=AddonOf(Path.ChangeExtension(file.FullName,".txt"))});
    save.DropDownWidth=330;
-   save.SelectedIndexChanged+=(s,e)=>{ category.Enabled=map.Enabled=save.SelectedIndex==0; };
+   save.SelectedIndexChanged+=(s,e)=>{ category.Enabled=map.Enabled=save.SelectedIndex==0;
+     var chosen=save.SelectedItem as WorldSave;
+     if(chosen!=null&&chosen.Addon!=null&&hellraiser.Enabled)hellraiser.Checked=chosen.Addon!="";
+   };
    ActionAt("ZALOŽIT HRU",32,amber).Click+=(s,e)=>Run(true);
    ActionAt("PŘIPOJIT SE",257,steel).Click+=(s,e)=>Run(false);
    LabelAt("Pouze důvěryhodná LAN nebo soukromá VPN",32,380,445);
+ }
+ // Fourth quoted field of the save description; null in saves made before it existed.
+ static string AddonOf(string file){
+   try{
+     var m=System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(file),"\"([^\"]*)\"");
+     return m.Count>3?m[3].Groups[1].Value:null;
+   }catch(IOException){return null;}
  }
  static bool Private(IPAddress a){
    if(a.AddressFamily!=AddressFamily.InterNetwork)return false;
@@ -96,6 +108,10 @@ class Reprisal : Form {
    args+=host?" -Mode Host -RespawnHealth "+hp.Value+(ff.Checked?" -FriendlyFire":""):" -Mode Join -ProfileName player2";
    if(host && save.SelectedIndex==0)args+=" -Map "+((MapChoice)map.SelectedItem).Path;
    var world=save.SelectedItem as WorldSave;
+   if(hellraiser.Checked)args+=" -Hellraiser";
+   if(host && world!=null && world.Addon!=null && (world.Addon!="")!=hellraiser.Checked){
+     MessageBox.Show(world.Addon!=""?"Tato pozice potřebuje Hellraiser. Spusť Hellraiser.cmd a volbu zapni.":"Tato pozice vznikla bez Hellraiseru. Volbu vypni.");return;
+   }
    if(host && world!=null)args+=" -WorldSave "+world.Name;
    else if(host && save.SelectedIndex>0){
      int slot=save.SelectedIndex==1 ? -2 : save.SelectedIndex-2;

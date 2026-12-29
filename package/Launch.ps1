@@ -6,7 +6,7 @@
  [ValidatePattern('^[a-zA-Z0-9_-]{1,24}$')][string]$ProfileName='player1',
  [ValidatePattern('^(?:[a-zA-Z0-9_][a-zA-Z0-9_-]*/)+[a-zA-Z0-9_][a-zA-Z0-9_-]*$')][string]$Map='game/mars_city2',
  [ValidateRange(0,5)][int]$Skill=1,
- [switch]$FriendlyFire,[ValidateRange(1,200)][int]$RespawnHealth=100,[switch]$Menu,[ValidateSet(9,13,15,20)][int]$VideoMode=15,[switch]$Windowed,[switch]$Muted,[ValidateRange(-2,1)][int]$ResumeSlot=-1,[ValidatePattern('^[a-zA-Z0-9_]{1,64}$')][string]$WorldSave
+ [switch]$FriendlyFire,[ValidateRange(1,200)][int]$RespawnHealth=100,[switch]$Menu,[ValidateSet(9,13,15,20)][int]$VideoMode=15,[switch]$Windowed,[switch]$Muted,[ValidateRange(-2,1)][int]$ResumeSlot=-1,[ValidatePattern('^[a-zA-Z0-9_]{1,64}$')][string]$WorldSave,[switch]$Hellraiser
 )
 $ErrorActionPreference='Stop'
 if(-not [Environment]::Is64BitOperatingSystem){throw 'Windows x64 is required'}
@@ -30,10 +30,17 @@ if(-not $private){throw 'This build is limited to loopback, private LAN and priv
 if($Port -eq $ClientPort){throw 'Server and local client must use different ports'}
 $game=Join-Path $PSScriptRoot '.local\game'
 if(-not(Test-Path -LiteralPath (Join-Path $game 'Doom3Reprisal\reprisal_local.pk4'))){throw 'Run Setup.cmd first'}
+$addon=if($Hellraiser){'hellraiser-1.0-coop1'}else{''}
+if($Hellraiser -and -not(Test-Path -LiteralPath (Join-Path $game 'Doom3Reprisal\addons\zz_coop_hellraiser.pk4'))){throw 'Run Hellraiser.cmd first'}
 $hostData=Join-Path $PSScriptRoot '.local\profiles\host\Doom3Reprisal'
 if($WorldSave){
  if($Mode -ne 'Host' -or $ResumeSlot -ne -1){throw 'WorldSave is for the host and cannot be combined with ResumeSlot'}
  if(!(Test-Path -LiteralPath (Join-Path $hostData "coop\saves\$WorldSave.save"))){throw "Cooperative save $WorldSave not found"}
+ $note=Join-Path $hostData "coop\saves\$WorldSave.txt"
+ if(Test-Path -LiteralPath $note){
+  $tokens=[regex]::Matches([IO.File]::ReadAllText($note),'"([^"]*)"')
+  if($tokens.Count -ge 4 -and $tokens[3].Groups[1].Value -ne $addon){throw "Save $WorldSave needs the same Hellraiser setting it was made with"}
+ }
 }
 if($Mode -eq 'Host' -and $ResumeSlot -ne -1){
  $saves=@(foreach($slot in 0,1){
@@ -59,6 +66,8 @@ if($Mode -eq 'Host' -and $ResumeSlot -ne -1){
  if(!$chosen){throw 'No complete cooperative transition save in the selected slot'}
  $ResumeSlot=$chosen.Slot;$Map=$chosen.Map;$Skill=$chosen.Skill;$FriendlyFire=($chosen.Fire -ne 0);$RespawnHealth=$chosen.HP
 }
+$addonArgs=@('+set','fs_remakeAddons',([int]$Hellraiser.IsPresent).ToString(),'+set','coop_addon',$addon,'+set','si_coopAddon',$addon)
+if($Hellraiser){$addonArgs+=@('+set','g_helmetVisor','1','+set','g_gloryKills','1')}
 function Start-Engine([string]$Executable,[string]$Role,[string[]]$Extra){
  $profilePath=Join-Path $PSScriptRoot ('.local\profiles\'+$Role)
  New-Item -ItemType Directory -Force $profilePath | Out-Null
@@ -68,11 +77,14 @@ function Start-Engine([string]$Executable,[string]$Role,[string[]]$Extra){
   $identity=[IO.File]::ReadAllText($idFile).Trim()
   if($identity -notmatch '^[0-9a-f]{32}$'){throw "Invalid cooperative profile ID in $idFile"}
   $Extra=@('+set','ui_coopProfile',$identity,'+bind','TAB','_impulse19')+$Extra
+  $config=Join-Path $profilePath 'Doom3Reprisal\dhewm.cfg'
+  # X is the addon's default finisher key; a key the player chose stays.
+  if($Hellraiser -and -not((Test-Path -LiteralPath $config) -and (Select-String -LiteralPath $config -SimpleMatch '_button5' -Quiet))){$Extra=@('+bind','x','_button5')+$Extra}
  }
  $oldHome=$env:REPRISAL_COOP_HOME
  $env:REPRISAL_COOP_HOME=$profilePath
  try{
-  $list=@('+set','fs_basepath',$game,'+set','fs_savepath',$profilePath,'+set','fs_configpath',$profilePath,'+set','fs_game','Doom3Reprisal','+set','net_LANServer','1','+set','net_serverSnapshotDelay','16','+set','net_serverMaxClientRate','512000','+set','net_clientMaxRate','512000','+set','net_clientDownload','0','+set','net_serverDownload','0','+set','g_clientsideDamage','0','+set','g_spawnInCheckpoints','1','+set','net_clientSideMovement','0','+set','logFile','2','+set','com_allowConsole','1')+$Extra
+  $list=@('+set','fs_basepath',$game,'+set','fs_savepath',$profilePath,'+set','fs_configpath',$profilePath,'+set','fs_game','Doom3Reprisal','+set','net_LANServer','1','+set','net_serverSnapshotDelay','16','+set','net_serverMaxClientRate','512000','+set','net_clientMaxRate','512000','+set','net_clientDownload','0','+set','net_serverDownload','0','+set','g_clientsideDamage','0','+set','g_spawnInCheckpoints','1','+set','net_clientSideMovement','0','+set','logFile','2','+set','com_allowConsole','1')+$addonArgs+$Extra
   # Windows paths cannot contain double quotes; all other free input is validated above.
   $line=($list | ForEach-Object {'"'+$_+'"'}) -join ' '
   $exe=Join-Path $PSScriptRoot ('bin\'+$Executable)
