@@ -1701,6 +1701,8 @@ idPlayer::idPlayer() {
 	focusTime				= 0;
 	focusGUIent				= NULL;
 	focusUI					= NULL;
+	coopRemotePda = false;
+	coopPressedPanel = NULL;
 	focusCharacter			= NULL;
 	talkCursor				= 0;
 	focusVehicle			= NULL;
@@ -6317,6 +6319,58 @@ void idPlayer::WeaponRisingCallback( void ) {
 idPlayer::Weapon_GUI
 ===============
 */
+void idPlayer::CoopGuiInput() {
+	if ( gameLocal.gameType != GAME_COOP || !gameLocal.isNewFrame || spectating || health <= 0 ) return;
+	if ( !( ( oldButtons ^ usercmd.buttons ) & BUTTON_ATTACK ) ) return;
+	const bool down = ( usercmd.buttons & BUTTON_ATTACK ) != 0;
+	sysEvent_t ev = sys->GenerateMouseButtonEvent( 1, down );
+	if ( objectiveSystemOpen && objectiveSystem && entityNumber == gameLocal.localClientNum ) {
+		if ( getenv( "COOP_CHECK" ) ) gameLocal.Printf( "COOP PDA click p=%d down=%d\n", entityNumber, down );
+		HandleGuiCommands( this, objectiveSystem->HandleEvent( &ev, gameLocal.time ) );
+		return;
+	}
+	if ( !gameLocal.isServer ) return;
+
+	if ( down ) {
+		coopPressedPanel = NULL;
+		if ( objectiveSystemOpen || coopRemotePda || coopGuiTraceTime != gameLocal.time || !focusGUIent || !focusUI ) return;
+		coopPressedPanel = focusGUIent;
+		coopPressedSlot = sync_guip.guiId;
+	}
+	idEntity *panel = coopPressedPanel.GetEntity();
+	if ( !panel || coopPressedSlot < 1 || coopPressedSlot > 3 ) return;
+	idUserInterface *gui = panel->GetRenderEntity()->gui[coopPressedSlot - 1];
+	if ( !gui || !gui->IsInteractive() ) return;
+
+	const bool onPanel = coopGuiTraceTime == gameLocal.time && panel == focusGUIent && gui == focusUI;
+	const float x = onPanel ? sync_guip.x : 0.0f;
+	const float y = onPanel ? sync_guip.y : 0.0f;
+	if ( !onPanel ) {
+		gui->SetCursor( 0.0f, 0.0f );
+		sysEvent_t move = sys->GenerateMouseMoveEvent( 0, 0 );
+		gui->HandleEvent( &move, gameLocal.time );
+	}
+	const char *command = gui->HandleEvent( &ev, gameLocal.time );
+	if ( onPanel ) HandleGuiCommands( panel, command );
+	panel->UpdateVisuals();
+
+	byte buffer[MAX_EVENT_PARAM_SIZE];
+	idBitMsg msg;
+	msg.Init( buffer, sizeof( buffer ) );
+	msg.BeginWriting();
+	msg.WriteInt( panel->entityCoopNumber );
+	msg.WriteInt( coopPressedSlot );
+	msg.WriteFloat( x );
+	msg.WriteFloat( y );
+	msg.WriteBits( down, 1 );
+	const bool vital = eventSyncVital;
+	eventSyncVital = true; // Keep matched press and release for the GUI mirror.
+	ServerSendEvent( EVENT_GUI_CLICK, &msg, false, -1 );
+	eventSyncVital = vital;
+	if ( !down ) coopPressedPanel = NULL;
+	if ( getenv( "COOP_CHECK" ) ) gameLocal.Printf( "COOP GUI %s p=%d down=%d command=%s\n", panel->GetName(), entityNumber, down, command ? command : "" );
+}
+
 void idPlayer::Weapon_GUI( void ) {
 
 	if ( !objectiveSystemOpen ) {
@@ -6326,6 +6380,8 @@ void idPlayer::Weapon_GUI( void ) {
 		StopFiring();
 		weapon.GetEntity()->LowerWeapon();
 	}
+
+	if ( gameLocal.gameType == GAME_COOP ) return;
 
 	// disable click prediction for the GUIs. handy to check the state sync does the right thing
 	if ( gameLocal.isClient && !net_clientPredictGUI.GetBool() && (!gameLocal.mpGame.IsGametypeCoopBased() || (entityNumber != gameLocal.localClientNum)) ) {
@@ -8856,6 +8912,7 @@ void idPlayer::UpdateFocus( void ) {
 			ClearFocus();
 			focusGUIent = ent;
 			focusUI = ui;
+			coopGuiTraceTime = gameLocal.time;
 			sync_guip.guiId=pt.guiId;
 			sync_guip.x=pt.x*SCREEN_WIDTH;
 			sync_guip.y=pt.y*SCREEN_HEIGHT;
@@ -8916,15 +8973,22 @@ void idPlayer::UpdateFocus( void ) {
 				ui->StateChanged(gameLocal.time);
 				appliedPanelRevision=gameLocal.panelRevision;
 			}
-			// clamp the mouse to the corner
-			ev = sys->GenerateMouseMoveEvent( -2000, -2000 );
-			command = focusUI->HandleEvent( &ev, gameLocal.time );
-			HandleGuiCommands( focusGUIent, command );
+			if ( gameLocal.gameType == GAME_COOP ) {
+				focusUI->SetCursor( sync_guip.x, sync_guip.y );
+				ev = sys->GenerateMouseMoveEvent( 0, 0 );
+				command = focusUI->HandleEvent( &ev, gameLocal.time );
+				if ( gameLocal.isServer ) HandleGuiCommands( focusGUIent, command );
+			} else {
+				// clamp the mouse to the corner
+				ev = sys->GenerateMouseMoveEvent( -2000, -2000 );
+				command = focusUI->HandleEvent( &ev, gameLocal.time );
+				HandleGuiCommands( focusGUIent, command );
 
-			// move to an absolute position
-			ev = sys->GenerateMouseMoveEvent( pt.x * SCREEN_WIDTH, pt.y * SCREEN_HEIGHT );
-			command = focusUI->HandleEvent( &ev, gameLocal.time );
-			HandleGuiCommands( focusGUIent, command );
+				// move to an absolute position
+				ev = sys->GenerateMouseMoveEvent( pt.x * SCREEN_WIDTH, pt.y * SCREEN_HEIGHT );
+				command = focusUI->HandleEvent( &ev, gameLocal.time );
+				HandleGuiCommands( focusGUIent, command );
+			}
 			focusTime = gameLocal.time + FOCUS_GUI_TIME;
 			break;
 		}
@@ -10017,6 +10081,14 @@ void idPlayer::TogglePDA( void ) {
 		objectiveSystem->Activate( false, gameLocal.time );
 	}
 	objectiveSystemOpen ^= 1;
+	if ( gameLocal.isClient && gameLocal.gameType == GAME_COOP && entityNumber == gameLocal.localClientNum ) {
+		byte buffer[1];
+		idBitMsg msg;
+		msg.Init( buffer, sizeof( buffer ) );
+		msg.BeginWriting();
+		msg.WriteBits( objectiveSystemOpen, 1 );
+		ClientSendEvent( EVENT_COOP_PDA_STATE, &msg );
+	}
 	if ( gameLocal.gameType == GAME_COOP && getenv( "COOP_CHECK" ) ) gameLocal.Printf( "COOP PDA open=%d p=%d\n", objectiveSystemOpen, entityNumber );
 	if ( objectiveSystemOpen && !gameLocal.isMultiplayer && !gameLocal.inCinematic && !g_skipFX.GetBool() &&
 	     gameLocal.time>=spawnArgs.GetInt("reprisal_static_next") ) {
@@ -11135,6 +11207,7 @@ void idPlayer::Think( void ) {
 
 		// update GUIs, Items, and character interactions
 		UpdateFocus();
+		CoopGuiInput();
 
 		UpdateLocation();
 
@@ -13201,6 +13274,7 @@ void idPlayer::ClientPredictionThink( void ) {
 
 	// update GUIs, Items, and character interactions
 	UpdateFocus();
+	CoopGuiInput();
 
 	// service animations
 	if ( !spectating && !af.IsActive() && IsPhysicsFrameClientside() ) {
@@ -14044,6 +14118,10 @@ bool idPlayer::ServerReceiveEvent( int event, int time, const idBitMsg &msg ) {
 
 	// client->server events
 	switch( event ) {
+		case EVENT_COOP_PDA_STATE: {
+			if ( gameLocal.gameType == GAME_COOP ) coopRemotePda = msg.ReadBits( 1 ) != 0;
+			return true;
+		}
 		case EVENT_IMPULSE: {
 			const int impulse = msg.ReadBits( 6 );
 			PerformImpulse( impulse );
@@ -14076,9 +14154,8 @@ bool idPlayer::ClientReceiveEvent( int event, int time, const idBitMsg &msg ) {
 			idUserInterface *gui=model?model->gui[panel-1]:NULL;
 			if (!gui || !gui->IsInteractive()) return true;
 			// Replay pointer feedback only. Map commands execute on the server.
-			sysEvent_t ev=sys->GenerateMouseMoveEvent(-2000,-2000);
-			gui->HandleEvent(&ev,gameLocal.time);
-			ev=sys->GenerateMouseMoveEvent(int(x),int(y));
+			gui->SetCursor( x, y );
+			sysEvent_t ev=sys->GenerateMouseMoveEvent(0,0);
 			gui->HandleEvent(&ev,gameLocal.time);
 			ev=sys->GenerateMouseButtonEvent(1,down);
 			gui->HandleEvent(&ev,gameLocal.time);

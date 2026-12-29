@@ -256,6 +256,7 @@ public:
 		EVENT_PLAYERTELEPORT,  //addded by stradex
 		EVENT_SENDDAMAGE, //addded by stradex
 		EVENT_GUI_CLICK, //addded by stradex (only click now: Ideally click and move)
+		EVENT_COOP_PDA_STATE,
 		EVENT_MAXEVENTS
 	};
 
@@ -831,6 +832,11 @@ private:
 	void					Weapon_Combat( void );
 	void					Weapon_NPC( void );
 	void					Weapon_GUI( void );
+	void CoopGuiInput();
+	int coopGuiTraceTime = -1;
+	idEntityPtr<idEntity> coopPressedPanel;
+	int coopPressedSlot = 0;
+	bool coopRemotePda = false;
 	void					UpdateWeapon( void );
 	void					UpdateSpectating( void );
 	void					SpectateFreeFly( bool force );	// ignore the timeout to force when followed spec is no longer valid
