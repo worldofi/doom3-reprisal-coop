@@ -657,7 +657,7 @@ void idGameLocal::SaveGame( idFile *f ) {
 	savegame.WriteBuildNumber( BUILD_NUMBER );
 
 	// DG: add some more information to savegame to make future quirks easier
-	savegame.WriteInt( INTERNAL_SAVEGAME_VERSION ); // to be independent of BUILD_NUMBER
+	savegame.WriteInt( isMultiplayer && gameType == GAME_COOP ? INTERNAL_SAVEGAME_VERSION : 12 ); // to be independent of BUILD_NUMBER
 	savegame.WriteString( D3_OSTYPE ); // operating system - from CMake
 	savegame.WriteString( D3_ARCH ); // CPU architecture (e.g. "x86" or "x86_64") - from CMake
 	savegame.WriteString( ENGINE_VERSION );
@@ -820,6 +820,8 @@ void idGameLocal::SaveGame( idFile *f ) {
 	// makingBuild
 	// shakeSounds
 
+	if ( isMultiplayer && gameType == GAME_COOP ) WriteCoopWorldState( savegame );
+
 	// write out pending events
 	idEvent::Save( &savegame );
 
@@ -978,6 +980,165 @@ bool idGameLocal::RestoreCoopProfile( idPlayer *player ) {
 		}
 	}
 	return false;
+}
+
+void idGameLocal::WriteCoopWorldState( idSaveGame &save ) const {
+	save.WriteInt( coopCount );
+	save.WriteInt( mapCoopCount );
+	save.WriteInt( firstFreeCoopIndex );
+	save.WriteInt( num_coopentities );
+	save.WriteInt( mapSpawnCount );
+	for ( int i = 0; i < MAX_GENTITIES; ++i ) {
+		save.WriteInt( coopentities[i] ? coopentities[i]->entityNumber : -1 );
+		save.WriteInt( coopIds[i] );
+	}
+	save.WriteInt( num_removeSyncEntities );
+	for ( int i = 0; i < num_removeSyncEntities; ++i ) {
+		save.WriteInt( removeSyncEntities[i] ? removeSyncEntities[i]->entityNumber : -1 );
+	}
+	save.WriteInt( serverLevelInventory.Num() );
+	for ( int i = 0; i < serverLevelInventory.Num(); ++i ) save.WriteDict( serverLevelInventory[i] );
+	save.WriteInt( coopProfiles.Num() );
+	for ( int i = 0; i < coopProfiles.Num(); ++i ) save.WriteDict( &coopProfiles[i] );
+	for ( int i = 0; i < MAX_CLIENTS; ++i ) {
+		save.WriteVec3( mpGame.playerCheckpoints[i] );
+		save.WriteBool( mpGame.playerUseCheckpoints[i] );
+	}
+}
+
+void idGameLocal::ReadCoopWorldState( idRestoreGame &save ) {
+	save.ReadInt( coopCount );
+	save.ReadInt( mapCoopCount );
+	save.ReadInt( firstFreeCoopIndex );
+	save.ReadInt( num_coopentities );
+	save.ReadInt( mapSpawnCount );
+	if ( firstFreeCoopIndex < MAX_CLIENTS || firstFreeCoopIndex > MAX_GENTITIES ||
+		 num_coopentities < MAX_CLIENTS || num_coopentities > MAX_GENTITIES ) {
+		save.Error( "Invalid COOP entity counters" );
+		return;
+	}
+	coopSyncEntities.Clear();
+	for ( int i = 0; i < MAX_GENTITIES; ++i ) {
+		int slot = -1;
+		save.ReadInt( slot );
+		save.ReadInt( coopIds[i] );
+		if ( slot < -1 || slot >= MAX_GENTITIES || ( slot >= 0 && !entities[slot] ) ) {
+			save.Error( "Invalid COOP entity reference" );
+			return;
+		}
+		idEntity *ent = slot >= 0 ? entities[slot] : NULL;
+		coopentities[i] = ent;
+		if ( ent ) {
+			if ( ent->coopNode.InList() ) {
+				save.Error( "Duplicate COOP entity reference" );
+				return;
+			}
+			ent->entityCoopNumber = i;
+			ent->coopNode.AddToEnd( coopSyncEntities );
+		}
+	}
+	save.ReadInt( num_removeSyncEntities );
+	if ( num_removeSyncEntities < 0 || num_removeSyncEntities > MAX_GENTITIES ) {
+		save.Error( "Invalid COOP removal count" );
+		return;
+	}
+	memset( removeSyncEntities, 0, sizeof( removeSyncEntities ) );
+	for ( int i = 0; i < num_removeSyncEntities; ++i ) {
+		int slot = -1;
+		save.ReadInt( slot );
+		if ( slot < -1 || slot >= MAX_GENTITIES || ( slot >= 0 && !entities[slot] ) ) {
+			save.Error( "Invalid COOP removable map entity" );
+			return;
+		}
+		if ( slot >= 0 ) {
+			idEntity *ent = entities[slot];
+			removeSyncEntities[i] = ent;
+			ent->entityRemoveSyncNumber = i;
+		}
+	}
+	int count = 0;
+	save.ReadInt( count );
+	if ( count < 0 || count > MAX_GENTITIES ) {
+		save.Error( "Invalid COOP inventory count" );
+		return;
+	}
+	serverLevelInventory.DeleteContents( true );
+	for ( int i = 0; i < count; ++i ) {
+		idDict *record = new idDict;
+		serverLevelInventory.Append( record );
+		save.ReadDict( record );
+	}
+	save.ReadInt( count );
+	if ( count < 0 || count > MAX_CLIENTS ) {
+		save.Error( "Invalid COOP profile count" );
+		return;
+	}
+	coopProfiles.SetNum( count );
+	for ( int i = 0; i < count; ++i ) save.ReadDict( &coopProfiles[i] );
+	for ( int i = 0; i < MAX_CLIENTS; ++i ) {
+		save.ReadVec3( mpGame.playerCheckpoints[i] );
+		save.ReadBool( mpGame.playerUseCheckpoints[i] );
+	}
+}
+
+bool idGameLocal::ArchiveCoopWorld() {
+	if ( !isServer || !isMultiplayer || gameType != GAME_COOP || gamestate != GAMESTATE_ACTIVE ||
+		 !world || world->spawnArgs.GetBool( "coop_transition_pending" ) ) return false;
+	const char *stage = "coop/world.pending";
+	const char *current = "coop/world.dat";
+	const char *backup = "coop/world.previous.dat";
+	const char *stagedBackup = "coop/world.previous.pending";
+	idStrList identities;
+	int playerSlots[MAX_CLIENTS];
+	for ( int i = 0; i < numClients; ++i ) {
+		idEntity *ent = entities[i];
+		if ( !ent || !ent->IsType( idPlayer::Type ) ) continue;
+		const idStr profile = static_cast<idPlayer *>( ent )->CoopProfileKey();
+		if ( profile == "name:" || identities.FindIndex( profile ) >= 0 ) {
+			Warning( "Cooperative archive requires distinct player profiles" );
+			return false;
+		}
+		playerSlots[identities.Num()] = i;
+		identities.Append( profile );
+	}
+	idFile *file = fileSystem->OpenFileWrite( stage );
+	if ( !file ) return false;
+	idStr map = GetMapName();
+	map.StripFileExtension();
+	file->WriteInt( 0x43574c44 ); // CWLD
+	file->WriteInt( 1 ); // archive envelope version
+	file->WriteString( map );
+	file->WriteInt( time );
+	file->WriteInt( framenum );
+	file->WriteInt( identities.Num() );
+	for ( int i = 0; i < identities.Num(); ++i ) {
+		file->WriteInt( playerSlots[i] );
+		file->WriteString( identities[i] );
+	}
+	SaveGame( file );
+	file->WriteInt( 0x43574c44 );
+	file->Flush();
+	const int size = file->Length();
+	fileSystem->CloseFile( file );
+
+	idFile *check = fileSystem->OpenFileRead( stage, false );
+	int footer = 0;
+	if ( check && check->Length() == size && size > 16 && !check->Seek( -4, FS_SEEK_END ) ) check->ReadInt( footer );
+	if ( check ) fileSystem->CloseFile( check );
+	if ( footer != 0x43574c44 ) return false;
+
+	const idStr from = fileSystem->RelativePathToOSPath( stage, "fs_savepath" );
+	const idStr to = fileSystem->RelativePathToOSPath( current, "fs_savepath" );
+	const idStr prior = fileSystem->RelativePathToOSPath( backup, "fs_savepath" );
+	void *oldData = NULL;
+	const int oldSize = fileSystem->ReadFile( current, &oldData );
+	if ( oldSize >= 0 ) {
+		const int written = fileSystem->WriteFile( stagedBackup, oldData, oldSize, "fs_savepath" );
+		fileSystem->FreeFile( oldData );
+		const idStr staged = fileSystem->RelativePathToOSPath( stagedBackup, "fs_savepath" );
+		if ( written != oldSize || !Sys_ReplaceSaveFile( staged, prior ) ) return false;
+	}
+	return Sys_ReplaceSaveFile( from, to );
 }
 
 void idGameLocal::SaveCoopTransition( const char *map ) {
@@ -2590,6 +2751,8 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	// newInfo
 	// makingBuild
 	// shakeSounds
+
+	if ( savegame.GetInternalSavegameVersion() >= 13 && isMultiplayer && gameType == GAME_COOP ) ReadCoopWorldState( savegame );
 
 	// Read out pending events
 	idEvent::Restore( &savegame );

@@ -2400,7 +2400,16 @@ Let the system know about all of our commands
 so it can perform tab completion
 =================
 */
+static void Cmd_CoopArchive_f( const idCmdArgs &args ) {
+	if ( gameLocal.ArchiveCoopWorld() ) {
+		gameLocal.Printf( "COOP world archive written to coop/world.dat. Network resume is not available yet.\n" );
+	} else {
+		gameLocal.Warning( "Could not archive an active cooperative server map" );
+	}
+}
+
 void idGameLocal::InitConsoleCommands( void ) {
+	cmdSystem->AddCommand( "coop_archive", Cmd_CoopArchive_f, CMD_FL_GAME, "archive the current cooperative server world for development" );
 	cmdSystem->AddCommand( "testCombatMusic", CampaignMusic::Preview, CMD_FL_GAME, "Module Test Range soundtrack preview (1, 2, 3, end, next or off)" );
 	cmdSystem->AddCommand( "listTypeInfo",			ListTypeInfo_f,				CMD_FL_GAME,				"list type info" );
 	cmdSystem->AddCommand( "writeGameState",		WriteGameState_f,			CMD_FL_GAME,				"write game state" );

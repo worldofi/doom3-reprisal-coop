@@ -563,6 +563,9 @@ public:
 	void RememberCoopProfile( idPlayer *player );
 	bool RestoreCoopProfile( idPlayer *player );
 	void SaveCoopTransition( const char *map );
+	bool ArchiveCoopWorld();
+	void WriteCoopWorldState( idSaveGame &save ) const;
+	void ReadCoopWorldState( idRestoreGame &save );
 	idList<idDict> coopProfiles;
 	bool coopResumeChecked = false;
 	void					LoadGlobalInventory( int clientNum );
@@ -575,7 +578,7 @@ public:
 private:
 	void					RadiusPushObjects( const idVec3 &origin, float radius, float push, const idEntity *inflictor, const idEntity *ignore, float inflictorScale, bool quake, bool skipLooseFlesh );
 	const static int		INITIAL_SPAWN_COUNT = 1;
-	const static int		INTERNAL_SAVEGAME_VERSION = 12; // v12 stores a cooling wound and its joint-local contact
+	const static int		INTERNAL_SAVEGAME_VERSION = 13; // v13 includes the server COOP world registry
 
 	idStr					mapFileName;			// name of the map, empty string if no map loaded
 	idMapFile *				mapFile;				// will be NULL during the game unless in-game editing is used
@@ -731,6 +734,13 @@ ID_INLINE void idEntityPtr<type>::Save( idSaveGame *savefile ) const {
 template< class type >
 ID_INLINE void idEntityPtr<type>::Restore( idRestoreGame *savefile ) {
 	savefile->ReadInt( spawnId );
+	coopId = 0;
+	const int slot = spawnId & ( MAX_GENTITIES - 1 );
+	if ( gameLocal.gameType == GAME_COOP && spawnId && gameLocal.spawnIds[slot] == ( spawnId >> GENTITYNUM_BITS ) ) {
+		const idEntity *ent = gameLocal.entities[slot];
+		if ( ent && ent->entityCoopNumber >= 0 && ent->entityCoopNumber < MAX_GENTITIES &&
+			 gameLocal.coopentities[ent->entityCoopNumber] == ent ) coopId = gameLocal.GetCoopId( ent );
+	}
 }
 
 template< class type >

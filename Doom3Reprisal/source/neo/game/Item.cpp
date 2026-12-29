@@ -120,6 +120,12 @@ void idItem::Save( idSaveGame *savefile ) const {
 	savefile->WriteInt( inViewTime );
 	savefile->WriteInt( lastCycle );
 	savefile->WriteInt( lastRenderViewTime );
+	if ( gameLocal.isMultiplayer && gameLocal.gameType == GAME_COOP ) {
+		savefile->WriteBool( firstTimePicked );
+		savefile->WriteInt( coopPickupOwners.Num() );
+		for ( int i = 0; i < coopPickupOwners.Num(); ++i ) savefile->WriteString( coopPickupOwners[i] );
+		for ( int spawn : coopPickupSpawns ) savefile->WriteInt( spawn );
+	}
 }
 
 bool idItem::IsLegacyArmorLabel( const char *label ) {
@@ -146,6 +152,18 @@ void idItem::Restore( idRestoreGame *savefile ) {
 	savefile->ReadInt( inViewTime );
 	savefile->ReadInt( lastCycle );
 	savefile->ReadInt( lastRenderViewTime );
+	if ( savefile->GetInternalSavegameVersion() >= 13 && gameLocal.gameType == GAME_COOP && gameLocal.isMultiplayer ) {
+		savefile->ReadBool( firstTimePicked );
+		int count = 0;
+		savefile->ReadInt( count );
+		if ( count < 0 || count > MAX_GENTITIES ) {
+			savefile->Error( "Invalid COOP pickup claim count" );
+			return;
+		}
+		coopPickupOwners.SetNum( count );
+		for ( int i = 0; i < count; ++i ) savefile->ReadString( coopPickupOwners[i] );
+		for ( int &spawn : coopPickupSpawns ) savefile->ReadInt( spawn );
+	}
 
 	itemShellHandle = -1;
 	if ( RemoveRetiredModule() ) return;
