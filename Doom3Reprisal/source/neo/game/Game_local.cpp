@@ -2572,6 +2572,15 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	}
 	// DG end
 
+	const bool restoringCoop = savegame.GetInternalSavegameVersion() == 13;
+	if ( restoringCoop ) {
+		isServer = true;
+		isClient = false;
+		isMultiplayer = true;
+		gameType = GAME_COOP;
+		Printf( "COOP restore: creating saved objects and restoring scripts\n" );
+	}
+
 	// Create the list of all objects in the game
 	savegame.CreateObjects();
 
@@ -2586,6 +2595,7 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 		return false;
 	}
 
+	if ( restoringCoop ) Printf( "COOP restore: loading and precaching map\n" );
 	// load the map needed for this savegame
 	LoadMap( mapName, 0 );
 
@@ -2611,7 +2621,12 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 		}
 	}
 
+	if ( restoringCoop ) Printf( "COOP restore: map precache complete, restoring saved state\n" );
 	savegame.ReadDict( &si );
+	if ( restoringCoop && idStr::Icmp( si.GetString( "si_gameType" ), "Coop" ) != 0 ) {
+		savegame.Error( "COOP archive has invalid game type" );
+		return false;
+	}
 	SetServerInfo( si );
 
 	savegame.ReadInt( numClients );
@@ -2752,12 +2767,14 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	// makingBuild
 	// shakeSounds
 
-	if ( savegame.GetInternalSavegameVersion() >= 13 && isMultiplayer && gameType == GAME_COOP ) ReadCoopWorldState( savegame );
+	if ( restoringCoop ) ReadCoopWorldState( savegame );
 
 	// Read out pending events
 	idEvent::Restore( &savegame );
 
+	if ( restoringCoop ) Printf( "COOP restore: restoring objects\n" );
 	savegame.RestoreObjects();
+	if ( restoringCoop ) Printf( "COOP restore: object state restored\n" );
 	for ( idEntity *ent = spawnedEntities.Next(); ent; ent = ent->spawnNode.Next() ) {
 		idPhysics *physics = ent->GetPhysics();
 		if ( physics && physics->IsType( idPhysics_AF::Type ) ) {
