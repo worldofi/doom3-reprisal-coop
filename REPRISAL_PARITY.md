@@ -1,6 +1,6 @@
-﻿# Parita Reprisal COOP
+# Parita Reprisal COOP
 
-Výchozí stav je Reprisal 2.0 a COOP 0.5.1-dev. Změny na větvi 0.6 jsou rozpracované.
+Výchozí stav je Reprisal 2.0 a COOP 0.5.1-dev. Na větvi 0.6 je sloučen zdrojový kód Reprisalu 2.1.0. Úplná funkční parita zatím nebyla ověřena.
 
 | Oblast | Stav | Ověření nebo omezení |
 |---|---|---|
@@ -18,4 +18,5 @@ Výchozí stav je Reprisal 2.0 a COOP 0.5.1-dev. Změny na větvi 0.6 jsou rozpr
 | Dynamická hudba a HD data | Částečně ověřeno | Místní HD balíky se načítaly. Úplná synchronizace hudebních stavů není ověřená. |
 | Přechodové pozice kampaně | Částečně ověřeno | Existující formát 0.5.x zůstává zachován. Předchozí test načetl dva záznamy a doložil obnovu jednoho profilu. |
 | Ruční uložení uvnitř mapy | Chybí | Stávající ukládání obnovuje stav na začátku cílové mapy. |
-| Novinky Reprisalu 2.1 a Hellraiser | Neověřené | Čeká se na získání zdrojového kitu 2.1 a místního archivu addonu. |
+| Novinky Reprisalu 2.1 | Částečně ověřené | Klient a server jsou sestavené a proběhlo připojení dvou klientů. Jednotlivé nové mechaniky čekají na ověření. |
+| Hellraiser 1.0 | Odložené | Místní archiv má kolize se skripty, definicemi a HUD. Viz docs/HELLRAISER_COMPAT.md. |

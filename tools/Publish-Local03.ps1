@@ -1,6 +1,6 @@
 ﻿$ErrorActionPreference='Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
-$dst='dist/reprisal-coop-0.5.1-dev-win64'
+$dst='dist/reprisal-coop-0.6.0-dev-win64'
 $rev=git -C sources/reprisal-kit rev-parse HEAD
 if(!$rev -or (git -C sources/reprisal-kit status --porcelain -uno)){throw 'Commit source changes first'}
 $meta=Get-Content SOURCES.json -Raw | ConvertFrom-Json
@@ -20,7 +20,7 @@ foreach($file in Get-ChildItem "$dst/bin/*.exe"){
 }
 git -C sources/reprisal-kit archive --format=zip --prefix=source/ -o "$PWD/$dst/source.zip" HEAD
 if($LASTEXITCODE){throw 'Source archive failed'}
-git -C sources/reprisal-kit diff --output="$PWD/patches/reprisal-coop-03.patch" 888c73a HEAD
+git -C sources/reprisal-kit diff --output="$PWD/patches/reprisal-coop-03.patch" 1e7d0e1 HEAD
 if($LASTEXITCODE){throw 'Patch failed'}
 ./tools/Package03.ps1
 

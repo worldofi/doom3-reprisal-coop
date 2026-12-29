@@ -2,11 +2,11 @@
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 if(-not $Doom3Path){$Doom3Path=Read-Host 'Path to your original Doom 3 installation'}
-if(-not $ReprisalArchive){$ReprisalArchive=Read-Host 'Path to Doom3Reprisal-2.0.0-Windows-x64.zip'}
+if(-not $ReprisalArchive){$ReprisalArchive=Read-Host 'Path to Doom3Reprisal-2.1.0-Windows-x64.zip'}
 $Doom3Path=(Resolve-Path -LiteralPath $Doom3Path).Path
 $ReprisalArchive=(Resolve-Path -LiteralPath $ReprisalArchive).Path
-$expected='A8DC9F17AE6D914D427AFF82D4BCBF6A605BAAD3BAE33B8B9CE8883539FE1464'
-if((Get-FileHash -LiteralPath $ReprisalArchive -Algorithm SHA256).Hash -ne $expected){throw 'Archive does not match the pinned official Reprisal 2.0 release. See SOURCES.json.'}
+$expected='2575B772F287B60D69340AC528746327954C195113362E30AA3D6B1ED19A491E'
+if((Get-FileHash -LiteralPath $ReprisalArchive -Algorithm SHA256).Hash -ne $expected){throw 'Archive does not match the pinned official Reprisal 2.1.0 release. See SOURCES.json.'}
 foreach($i in 0..8){$name='pak{0:000}.pk4' -f $i; if(-not(Test-Path -LiteralPath (Join-Path $Doom3Path "base\$name"))){throw "Missing base\$name; original Doom 3 1.3.1 is required."}}
 $local=Join-Path $PSScriptRoot '.local'
 $game=Join-Path $local 'game'
@@ -44,6 +44,14 @@ foreach($i in 0..8){
   if($entry){$reader=[IO.StreamReader]::new($entry.Open());try{$main=$reader.ReadToEnd()}finally{$reader.Dispose()}}
  }finally{$zip.Dispose()}
 }
+# Prefer the importer's current script over the stock script whenever it exists.
+foreach($pack in 'reprisal.pk4','reprisal_local.pk4'){
+ $zip=[IO.Compression.ZipFile]::OpenRead((Join-Path $mod $pack))
+ try{
+  $entry=$zip.GetEntry('script/doom_main.script')
+  if($entry){$reader=[IO.StreamReader]::new($entry.Open());try{$main=$reader.ReadToEnd()}finally{$reader.Dispose()}}
+ }finally{$zip.Dispose()}
+}
 if(-not $main){throw 'Original doom_main.script not found'}
 $marker='#include "script/ai_base.script"'
 if(-not $main.Contains($marker)){throw 'Unexpected original doom_main.script format'}
@@ -55,6 +63,6 @@ $resolvedLocal=(Resolve-Path -LiteralPath $local).Path
 if(-not $resolvedStage.StartsWith($resolvedLocal+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Invalid staging boundary'}
 & (Join-Path $PSScriptRoot 'Import-HD.ps1') $Doom3Path $mod
 Move-Item -LiteralPath $resolvedStage -Destination $game
-@{version='0.1-dev';reprisal='2.0.0';archiveSHA256=$expected;created=(Get-Date).ToString('o')} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $local 'installed.json') -Encoding UTF8
+@{version='0.6-dev';reprisal='2.1.0';archiveSHA256=$expected;created=(Get-Date).ToString('o')} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $local 'installed.json') -Encoding UTF8
 Write-Output "Ready: $game"
 Write-Output 'Do not distribute .local: it contains your proprietary game data and personal profiles.'
