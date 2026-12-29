@@ -1102,6 +1102,9 @@ void idGameLocal::FinishCoopRestore() {
 				}
 				Printf( "COOP world player p=%d health=%d armor=%d weapons=%d\n", i, info.GetInt( "health" ), info.GetInt( "armor" ), info.GetInt( "weapon_bits" ) );
 			}
+			// A restored player only finds the left weapon later, so it does not go away with the player.
+			idEntity *left = FindEntity( va( "%s_leftweapon", player->name.c_str() ) );
+			delete left;
 			delete player;
 		}
 		userInfo[i].Clear();

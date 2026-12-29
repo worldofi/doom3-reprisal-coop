@@ -2439,7 +2439,13 @@ static void Cmd_CoopTestState_f( const idCmdArgs &args ) {
 			player->Give( first ? "ammo_shells" : "ammo_clip", first ? "23" : "77" );
 			player->health = first ? 63 : 41;
 			player->inventory.armor = first ? 37 : 12;
-			player->Teleport( player->GetPhysics()->GetOrigin() + idVec3( first ? 24 : -24, 90, 0 ), idAngles( 0, first ? 45 : 135, 0 ) );
+			idVec3 spot = player->GetPhysics()->GetOrigin() + idVec3( first ? 24 : -24, 90, 0 );
+			trace_t hit;
+			for ( int step = 0; step < 9; ++step, spot.y -= 10 ) {
+				gameLocal.clip.Translation( hit, spot, spot, player->GetPhysics()->GetClipModel(), player->GetPhysics()->GetClipModel()->GetAxis(), MASK_PLAYERSOLID, player );
+				if ( hit.fraction == 1.0f ) break;
+			}
+			player->Teleport( spot, idAngles( 0, first ? 45 : 135, 0 ) );
 		}
 		for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent; ent = ent->spawnNode.Next() ) {
 			// One personal pickup claimed by player one only.
@@ -2460,6 +2466,49 @@ static void Cmd_CoopTestState_f( const idCmdArgs &args ) {
 				static_cast<idDoor *>( ent )->Open();
 				++removed;
 			}
+		}
+	} else if ( !idStr::Icmp( args.Argv( 1 ), "gear" ) ) {
+		// Equipment through the game's own pickups: a shield with its coil for one, a second pistol for two.
+		static const char *const forOne[] = { "moveable_item_shield", "item_reprisal_shield_coil", "item_armor_security" };
+		static const char *const forTwo[] = { "weapon_pistol", "pda_underground_maint_young_daniel", "item_medkit" };
+		for ( int i = 0; i < 2; ++i ) {
+			idPlayer *player = gameLocal.entities[i] ? gameLocal.GetClientByNum( i ) : NULL;
+			if ( !player ) continue;
+			const bool first = !idStr::Icmp( player->GetUserInfo()->GetString( "ui_name" ), "one" );
+			for ( int j = 0; j < 3; ++j ) {
+				idDict dict;
+				const char *name = first ? forOne[j] : forTwo[j];
+				dict.Set( "classname", name );
+				dict.SetVector( "origin", player->GetPhysics()->GetOrigin() + idVec3( 0, 0, 40 ) );
+				idEntity *ent = NULL;
+				if ( !gameLocal.FindEntityDefDict( name, false ) || !gameLocal.SpawnEntityDef( dict, &ent ) || !ent || !ent->IsType( idItem::Type ) ) {
+					gameLocal.Printf( "GEAR cannot spawn %s\n", name );
+					continue;
+				}
+				const bool taken = static_cast<idItem *>( ent )->Pickup( player );
+				gameLocal.Printf( "GEAR %s %s taken=%d\n", first ? "one" : "two", name, taken );
+			}
+			if ( !first ) player->SelectWeapon( 1, true );
+		}
+		// World: one corpse, one locked door and one changed terminal.
+		bool corpse = false, locked = false, panel = false;
+		for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent; ent = ent->spawnNode.Next() ) {
+			if ( !corpse && ent->IsType( idAI::Type ) && ent->health > 7 && ent->fl.takedamage && !ent->IsHidden() ) {
+				ent->Damage( NULL, NULL, idVec3( 1, 0, 0 ), "damage_triggerhurt_1000", 5, INVALID_JOINT );
+				corpse = ent->health <= 0;
+				gameLocal.Printf( "GEAR corpse %s hp=%d\n", ent->name.c_str(), ent->health );
+			} else if ( !locked && ent->IsType( idDoor::Type ) && !static_cast<idDoor *>( ent )->IsLocked() && !static_cast<idDoor *>( ent )->IsOpen() ) {
+				static_cast<idDoor *>( ent )->Lock( 1 );
+				locked = true;
+			} else if ( !panel && !ent->IsType( idPlayer::Type ) && ent->GetRenderEntity()->gui[0] ) {
+				ent->GetRenderEntity()->gui[0]->SetStateString( "gui_parm7", "coop-kept" );
+				panel = true;
+			}
+		}
+	} else if ( !idStr::Icmp( args.Argv( 1 ), "dual" ) ) {
+		for ( int i = 0; i < 2; ++i ) {
+			idPlayer *player = gameLocal.entities[i] ? gameLocal.GetClientByNum( i ) : NULL;
+			if ( player && !idStr::Icmp( player->GetUserInfo()->GetString( "ui_name" ), "two" ) ) player->ToggleDualWield();
 		}
 	} else if ( !idStr::Icmp( args.Argv( 1 ), "spoil" ) ) {
 		for ( int i = 0; i < gameLocal.numClients; ++i ) {
@@ -2482,6 +2531,25 @@ static void Cmd_CoopTestState_f( const idCmdArgs &args ) {
 		}
 	}
 	gameLocal.Printf( "WORLD ai=%d wounded=%d items=%d claims=%d doors=%d\n", ai, wounded, items, claims, doors );
+	int dead = 0, panels = 0, kept = 0;
+	for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent; ent = ent->spawnNode.Next() ) {
+		if ( ent->IsType( idAI::Type ) && ent->health <= 0 ) ++dead;
+		if ( ent->IsType( idDoor::Type ) && static_cast<idDoor *>( ent )->IsLocked() ) gameLocal.Printf( "DOOR %s locked=%d\n", ent->name.c_str(), static_cast<idDoor *>( ent )->IsLocked() );
+		if ( !ent->IsType( idPlayer::Type ) && ent->GetRenderEntity()->gui[0] ) {
+			++panels;
+			kept += !idStr::Icmp( ent->GetRenderEntity()->gui[0]->GetStateString( "gui_parm7" ), "coop-kept" );
+		}
+	}
+	if ( !idStr::Icmp( args.Argv( 1 ), "names" ) ) {
+		for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent; ent = ent->spawnNode.Next() )
+			if ( ent->IsType( idItem::Type ) ) gameLocal.Printf( "ITEM %s hid=%d\n", ent->name.c_str(), ent->IsHidden() );
+		for ( int i = 0; i < idThread::GetThreads().Num(); ++i ) {
+			idThread *thread = idThread::GetThreads()[i];
+			gameLocal.Printf( "SCRIPT %s\n", idStr::Icmpn( thread->GetThreadName(), "thread_", 7 ) ? thread->GetThreadName() : "unnamed" );
+			if ( !idStr::Icmpn( thread->GetThreadName(), "thread_", 7 ) ) thread->DisplayInfo();
+		}
+	}
+	gameLocal.Printf( "WORLD dead=%d panels=%d changed=%d scripts=%d\n", dead, panels, kept, idThread::GetThreads().Num() );
 	gameLocal.Printf( "CLOCK %d\n", gameLocal.time );
 	for ( int i = 0; i < gameLocal.numClients; ++i ) {
 		idPlayer *player = gameLocal.entities[i] ? gameLocal.GetClientByNum( i ) : NULL;
@@ -2490,7 +2558,18 @@ static void Cmd_CoopTestState_f( const idCmdArgs &args ) {
 		const idDict &info = gameLocal.persistentPlayerInfo[i];
 		const char *who = player->GetUserInfo()->GetString( "ui_name" );
 		const idVec3 &at = player->GetPhysics()->GetOrigin();
-		gameLocal.Printf( "SLOT %s %d\nSTATE %s at=%d,%d yaw=%d\n", who, i, who, (int)at.x, (int)at.y, (int)idMath::Rint( player->viewAngles.yaw ) );
+		gameLocal.Printf( "SLOT %s %d\nSTATE %s at=%d,%d ground=%d yaw=%d\n", who, i, who, (int)at.x, (int)at.y, player->GetPhysics()->HasGroundContacts(), (int)idMath::Rint( player->viewAngles.yaw ) );
+		for ( int j = 0; j < player->inventory.pdaSecurity.Num(); ++j ) gameLocal.Printf( "STATE %s access=%s\n", who, player->inventory.pdaSecurity[j].c_str() );
+		gameLocal.Printf( "FEET %s z=%.3f vz=%.2f ground=%d legs=%s\n", who, at.z, player->GetPhysics()->GetLinearVelocity().z, player->GetPhysics()->HasGroundContacts(), player->GetAnimState( ANIMCHANNEL_LEGS ) );
+		for ( int up = 0; up < 2; ++up ) {
+			idVec3 spot = at;
+			if ( !up ) spot.z = 16.5f;
+			trace_t hit;
+			gameLocal.clip.Translation( hit, spot, spot, player->GetPhysics()->GetClipModel(), player->GetPhysics()->GetClipModel()->GetAxis(), MASK_PLAYERSOLID, player );
+			const int num = hit.fraction < 1.0f ? hit.c.entityNum : -1;
+			gameLocal.Printf( "FEET %s z=%.2f blocked by %d %s type=%d noclip=%d move=%d\n", who, spot.z, num, num >= 0 && gameLocal.entities[num] ? gameLocal.entities[num]->name.c_str() : "-", hit.c.contents, player->noclip, static_cast<idPhysics_Player *>( player->GetPhysics() )->IsCrouching() );
+		}
+		gameLocal.Printf( "STATE %s dual=%d left=%d\n", who, player->DualWielding(), player->dualWeapon.GetEntity() != NULL );
 		for ( int j = 0; j < info.GetNumKeyVals(); ++j ) {
 			const idKeyValue *kv = info.GetKeyVal( j );
 			if ( kv->GetValue().Length() && kv->GetValue().Cmp( "0" ) && kv->GetValue().Cmp( "-1" ) ) {

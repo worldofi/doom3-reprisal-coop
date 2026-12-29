@@ -3303,8 +3303,13 @@ void idPlayer::SpawnFromSpawnSpot( void ) {
 	}
 	const bool resumed = TakeCoopWorldSpot( spawn_origin, spawn_angles );
 	if ( resumed ) {
-		// The saved spot was valid; only move when somebody else stands there now.
-		for ( int i = 0; i < gameLocal.numClients; ++i ) {
+		// Move only when somebody else stands there now, or when a door has closed on the saved spot.
+		idBounds box( idVec3( -pm_bboxwidth.GetFloat() * 0.5f, -pm_bboxwidth.GetFloat() * 0.5f, 1.0f ),
+			idVec3( pm_bboxwidth.GetFloat() * 0.5f, pm_bboxwidth.GetFloat() * 0.5f, pm_crouchheight.GetFloat() ) );
+		trace_t blocked;
+		bool moved = gameLocal.clip.TraceBounds( blocked, spawn_origin, spawn_origin, box, MASK_SOLID, this );
+		if ( moved ) FindCoopSpawn( spawn_origin );
+		for ( int i = 0; !moved && i < gameLocal.numClients; ++i ) {
 			idPlayer *other = gameLocal.entities[i] ? gameLocal.GetClientByNum( i ) : NULL;
 			if ( other && other != this && !other->spectating && other->health > 0 &&
 				( other->GetPhysics()->GetOrigin() - spawn_origin ).LengthFast() < pm_bboxwidth.GetFloat() * 1.5f ) {
@@ -5038,7 +5043,9 @@ bool idPlayer::GiveItem( idItem *item ) {
 	}
 
 	const bool coopFirstPair = gameLocal.isServer && gameLocal.gameType == GAME_COOP && firstWeapon && gave;
-	if ( ( ( !gameLocal.isMultiplayer && !firstWeapon ) || coopFirstPair ) && health > 0 && SupportsOffhandItem( slot ) &&
+	// A weapon from the starting loadout becomes a pair with the next pickup, as in the campaign.
+	const bool coopNextPair = gameLocal.isServer && duplicateCoopWeapon;
+	if ( ( ( !gameLocal.isMultiplayer && !firstWeapon ) || coopFirstPair || coopNextPair ) && health > 0 && SupportsOffhandItem( slot ) &&
 	     (inventory.weapons & (1 << slot)) && !(dualOwned & (1 << slot)) &&
 	     !gameLocal.world->spawnArgs.GetBool( "no_Weapons" ) ) {
 		dualOwned |= 1 << slot;
