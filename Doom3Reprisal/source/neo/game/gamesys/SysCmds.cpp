@@ -2402,13 +2402,110 @@ so it can perform tab completion
 */
 static void Cmd_CoopArchive_f( const idCmdArgs &args ) {
 	if ( gameLocal.ArchiveCoopWorld() ) {
-		gameLocal.Printf( "COOP world archive written to coop/world.dat. Network resume is not available yet.\n" );
+		gameLocal.Printf( "COOP world archive written to coop/world.dat.\n" );
 	} else {
 		gameLocal.Warning( "Could not archive an active cooperative server map" );
 	}
 }
 
+#ifdef COOP_TEST
+#include "../Mover.h"
+// Only in test builds: give both players and the world a distinct state, and list it.
+static void Cmd_CoopTestState_f( const idCmdArgs &args ) {
+	if ( !idStr::Icmp( args.Argv( 1 ), "set" ) ) {
+		for ( int i = 0; i < 2; ++i ) {
+			idPlayer *player = gameLocal.entities[i] ? gameLocal.GetClientByNum( i ) : NULL;
+			if ( !player ) continue;
+			const bool first = !idStr::Icmp( player->GetUserInfo()->GetString( "ui_name" ), "one" );
+			player->Give( "weapon", first ? "weapon_shotgun" : "weapon_machinegun" );
+			player->Give( first ? "ammo_shells" : "ammo_clip", first ? "23" : "77" );
+			player->health = first ? 63 : 41;
+			player->inventory.armor = first ? 37 : 12;
+			player->Teleport( player->GetPhysics()->GetOrigin() + idVec3( first ? 24 : -24, 90, 0 ), idAngles( 0, first ? 45 : 135, 0 ) );
+		}
+		for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent; ent = ent->spawnNode.Next() ) {
+			// One personal pickup claimed by player one only.
+			if ( !ent->IsType( idItem::Type ) || ent->IsHidden() ) continue;
+			idItem *item = static_cast<idItem *>( ent );
+			idPlayer *player = gameLocal.GetClientByNum( 0 );
+			if ( player && idStr::Icmp( player->GetUserInfo()->GetString( "ui_name" ), "one" ) ) player = gameLocal.GetClientByNum( 1 );
+			if ( player ) item->Pickup( player );
+			if ( item->CoopClaimCount() ) break;
+		}
+		int removed = 0;
+		for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent; ent = ent->spawnNode.Next() ) {
+			if ( ent->IsType( idAI::Type ) && ent->health > 0 && removed < 60 ) {
+				if ( removed++ < 59 ) ent->PostEventMS( &EV_Remove, 0 );
+				else ent->health = 7;
+			}
+			if ( ent->IsType( idDoor::Type ) && removed == 60 ) {
+				static_cast<idDoor *>( ent )->Open();
+				++removed;
+			}
+		}
+	} else if ( !idStr::Icmp( args.Argv( 1 ), "spoil" ) ) {
+		for ( int i = 0; i < gameLocal.numClients; ++i ) {
+			idPlayer *player = gameLocal.entities[i] ? gameLocal.GetClientByNum( i ) : NULL;
+			if ( player ) { player->health = 90 + i; player->inventory.armor = 0; }
+		}
+	}
+	int ai = 0, wounded = 0, items = 0, doors = 0, claims = 0;
+	for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent; ent = ent->spawnNode.Next() ) {
+		if ( ent->IsType( idAI::Type ) && ent->health > 0 ) { ++ai; wounded += ent->health == 7; }
+		if ( ent->IsType( idItem::Type ) ) { ++items; claims += static_cast<idItem *>( ent )->CoopClaimCount(); }
+		if ( ent->IsType( idDoor::Type ) ) {
+			const bool open = static_cast<idDoor *>( ent )->IsOpen();
+			doors += open;
+			if ( open ) gameLocal.Printf( "DOOR %s\n", ent->name.c_str() );
+		}
+	}
+	gameLocal.Printf( "WORLD ai=%d wounded=%d items=%d claims=%d doors=%d\n", ai, wounded, items, claims, doors );
+	gameLocal.Printf( "CLOCK %d\n", gameLocal.time );
+	for ( int i = 0; i < gameLocal.numClients; ++i ) {
+		idPlayer *player = gameLocal.entities[i] ? gameLocal.GetClientByNum( i ) : NULL;
+		if ( !player || player->spectating ) continue;
+		player->SavePersistantInfo();
+		const idDict &info = gameLocal.persistentPlayerInfo[i];
+		const char *who = player->GetUserInfo()->GetString( "ui_name" );
+		const idVec3 &at = player->GetPhysics()->GetOrigin();
+		gameLocal.Printf( "SLOT %s %d\nSTATE %s at=%d,%d yaw=%d\n", who, i, who, (int)at.x, (int)at.y, (int)idMath::Rint( player->viewAngles.yaw ) );
+		for ( int j = 0; j < info.GetNumKeyVals(); ++j ) {
+			const idKeyValue *kv = info.GetKeyVal( j );
+			if ( kv->GetValue().Length() && kv->GetValue().Cmp( "0" ) && kv->GetValue().Cmp( "-1" ) ) {
+				gameLocal.Printf( "STATE %s %s=%s\n", who, kv->GetKey().c_str(), kv->GetValue().c_str() );
+			}
+		}
+	}
+}
+#endif
+
+static void Cmd_CoopSave_f( const idCmdArgs &args ) {
+	idStr name = args.Argc() > 1 ? args.Argv( 1 ) : "QuickSave";
+	bool valid = name.Length() > 0 && name.Length() <= 64;
+	for ( int i = 0; valid && i < name.Length(); ++i ) {
+		const char c = name[i];
+		valid = ( c >= '0' && c <= '9' ) || ( c >= 'a' && c <= 'z' ) || ( c >= 'A' && c <= 'Z' ) || c == '_';
+	}
+	if ( !valid ) {
+		gameLocal.Printf( "Invalid cooperative save name\n" );
+		return;
+	}
+	bool alive = false;
+	for ( int i = 0; i < gameLocal.numClients; ++i ) {
+		const idPlayer *player = gameLocal.entities[i] ? gameLocal.GetClientByNum( i ) : NULL;
+		alive |= player && !player->spectating && player->health > 0;
+	}
+	const bool saved = alive && gameLocal.ArchiveCoopWorld( name );
+	const char *text = saved ? "Hra ulozena" : "Hru se nepodarilo ulozit";
+	gameLocal.Printf( "%s: %s\n", text, name.c_str() );
+	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "say \"%s: %s\"\n", text, name.c_str() ) );
+}
+
 void idGameLocal::InitConsoleCommands( void ) {
+#ifdef COOP_TEST
+	cmdSystem->AddCommand( "coop_test_state", Cmd_CoopTestState_f, CMD_FL_GAME, "test build only" );
+#endif
+	cmdSystem->AddCommand( "coop_save", Cmd_CoopSave_f, CMD_FL_GAME, "save the current cooperative server world" );
 	cmdSystem->AddCommand( "coop_archive", Cmd_CoopArchive_f, CMD_FL_GAME, "archive the current cooperative server world for development" );
 	cmdSystem->AddCommand( "testCombatMusic", CampaignMusic::Preview, CMD_FL_GAME, "Module Test Range soundtrack preview (1, 2, 3, end, next or off)" );
 	cmdSystem->AddCommand( "listTypeInfo",			ListTypeInfo_f,				CMD_FL_GAME,				"list type info" );

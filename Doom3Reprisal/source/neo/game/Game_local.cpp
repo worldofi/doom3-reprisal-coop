@@ -1081,13 +1081,58 @@ void idGameLocal::ReadCoopWorldState( idRestoreGame &save ) {
 	}
 }
 
-bool idGameLocal::ArchiveCoopWorld() {
+// Saved players become identity records. Whoever connects first can take any slot
+// and still receives the state that belongs to their profile.
+void idGameLocal::FinishCoopRestore() {
+	for ( int i = 0; i < MAX_CLIENTS; ++i ) {
+		if ( entities[i] && entities[i]->IsType( idPlayer::Type ) ) {
+			idPlayer *player = static_cast<idPlayer *>( entities[i] );
+			if ( !player->spectating ) {
+				RememberCoopProfile( player );
+				const idDict &info = persistentPlayerInfo[i];
+				// The profile itself also travels to other maps, so the position is added afterwards.
+				for ( int j = 0; j < coopProfiles.Num(); ++j ) {
+					if ( idStr::Cmp( coopProfiles[j].GetString( "_coop_profile" ), player->CoopProfileKey() ) ) continue;
+					coopProfiles[j].Set( "coop_world_map", GetMapName() );
+					coopProfiles[j].SetVector( "coop_world_origin", player->GetPhysics()->GetOrigin() );
+					coopProfiles[j].SetAngles( "coop_world_angles", player->viewAngles );
+				}
+				for ( idEntity *ent = spawnedEntities.Next(); ent; ent = ent->spawnNode.Next() ) {
+					if ( ent->IsType( idItem::Type ) ) static_cast<idItem *>( ent )->RememberCoopClaim( player );
+				}
+				Printf( "COOP world player p=%d health=%d armor=%d weapons=%d\n", i, info.GetInt( "health" ), info.GetInt( "armor" ), info.GetInt( "weapon_bits" ) );
+			}
+			delete player;
+		}
+		userInfo[i].Clear();
+		persistentPlayerInfo[i].Clear();
+	}
+	for ( int i = 0; i < MAX_GENTITIES; ++i ) {
+		if ( !coopentities[i] ) continue;
+		for ( int client = 0; client < MAX_CLIENTS; ++client ) {
+			coopentities[i]->firstTimeInClientPVS[client] = true;
+			coopentities[i]->inSnapshotQueue[client] = 0;
+			coopentities[i]->snapshotMissingCount[client] = 0;
+		}
+	}
+	memset( usercmds, 0, sizeof( usercmds ) );
+	numClients = 0;
+	localClientNum = -1;
+	// The start spot already fired its targets and the transition slots do not apply.
+	firstClientToSpawn = true;
+	coopResumeChecked = true;
+	RandomizeInitialSpawns();
+}
+
+bool idGameLocal::ArchiveCoopWorld( const char *name ) {
 	if ( !isServer || !isMultiplayer || gameType != GAME_COOP || gamestate != GAMESTATE_ACTIVE ||
 		 !world || world->spawnArgs.GetBool( "coop_transition_pending" ) ) return false;
-	const char *stage = "coop/world.pending";
-	const char *current = "coop/world.dat";
-	const char *backup = "coop/world.previous.dat";
-	const char *stagedBackup = "coop/world.previous.pending";
+	const bool named = name[0] != 0;
+	const idStr base = named ? idStr( "coop/saves/" ) + name : idStr( "coop/world" );
+	const idStr stage = base + ".pending";
+	const idStr current = base + ( named ? ".save" : ".dat" );
+	const idStr backup = base + ( named ? ".save.previous" : ".previous.dat" );
+	const idStr stagedBackup = base + ".previous.pending";
 	idStrList identities;
 	int playerSlots[MAX_CLIENTS];
 	for ( int i = 0; i < numClients; ++i ) {
@@ -1138,7 +1183,18 @@ bool idGameLocal::ArchiveCoopWorld() {
 		const idStr staged = fileSystem->RelativePathToOSPath( stagedBackup, "fs_savepath" );
 		if ( written != oldSize || !Sys_ReplaceSaveFile( staged, prior ) ) return false;
 	}
-	return Sys_ReplaceSaveFile( from, to );
+	if ( !Sys_ReplaceSaveFile( from, to ) ) return false;
+	if ( named ) {
+		idStr title = map;
+		title.StripLeading( "maps/" );
+		idStr shot = title;
+		shot.StripPath();
+		const idDeclEntityDef *def = static_cast<const idDeclEntityDef *>( declManager->FindType( DECL_MAPDEF, title, false ) );
+		if ( def ) title = common->GetLanguageDict()->GetString( def->dict.GetString( "name", title ) );
+		const idStr text = va( "\"%s\"\n\"%s\"\n\"guis/assets/autosave/%s\"\n", name, title.c_str(), shot.c_str() );
+		fileSystem->WriteFile( base + ".txt", text.c_str(), text.Length(), "fs_savepath" );
+	}
+	return true;
 }
 
 void idGameLocal::SaveCoopTransition( const char *map ) {
@@ -2812,6 +2868,8 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	mpGame.Reset();
 
 	mpGame.Precache();
+
+	if ( restoringCoop ) FinishCoopRestore();
 
 	// free up any unused animations
 	animationLib.FlushUnusedAnims();

@@ -79,6 +79,7 @@ idAsyncServer::idAsyncServer( void ) {
 	gameFrame = 0;
 	gameTime = 0;
 	gameTimeResidual = 0;
+	holdForClients = false;
 	memset( challenges, 0, sizeof( challenges ) );
 	memset( userCmds, 0, sizeof( userCmds ) );
 	for ( i = 0; i < MAX_ASYNC_CLIENTS; i++ ) {
@@ -316,6 +317,13 @@ void idAsyncServer::ExecuteMapChange( void ) {
 	gameTime = 0;
 	gameTimeResidual = 0;
 	memset( userCmds, 0, sizeof( userCmds ) );
+	// A restored world keeps its own clock; clients receive it with the game init.
+	const bool restoreWanted = sessLocal.coopRestorePending;
+	holdForClients = sessLocal.BeginCoopRestore( gameTime, gameFrame );
+	if ( restoreWanted && !holdForClients ) {
+		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "disconnect\n" );
+		return;
+	}
 
 	if ( idAsyncNetwork::serverDedicated.GetInteger() == 0 ) {
 		InitLocalClient( 0 );
@@ -2446,6 +2454,13 @@ void idAsyncServer::RunFrame( void ) {
 			SendUserInfoBroadcast( localClientNum, newInfo );
 		}
 		cvarSystem->ClearModifiedFlags( CVAR_USERINFO );
+	}
+
+	if ( holdForClients ) {
+		for ( i = 0; i < MAX_ASYNC_CLIENTS; i++ ) {
+			if ( clients[i].clientState == SCS_INGAME ) holdForClients = false;
+		}
+		gameTimeResidual = 0;
 	}
 
 	// advance the server game

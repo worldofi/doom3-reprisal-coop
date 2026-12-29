@@ -1761,7 +1761,9 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 	}
 
 	// load and spawn all other entities ( from a savegame possibly )
-	if ( loadingSaveGame && savegameFile ) {
+	if ( coopRestoreFile && idAsyncNetwork::server.IsActive() ) {
+		RestoreCoopWorld( fullMapName + ".map" );
+	} else if ( loadingSaveGame && savegameFile ) {
 		if ( game->InitFromSaveGame( fullMapName + ".map", rw, sw, savegameFile ) == false ) {
 			// If the loadgame failed, restart the map with the player persistent data
 			loadingSaveGame = false;
@@ -2030,6 +2032,7 @@ bool idSessionLocal::IronmanBlocksSaveLoad() const {
 	return false;
 }
 
+#include "CoopWorld.inl"
 #include "Recovery.inl"
 void idSessionLocal::WriteSaveGameState( idFile *file, const char *gameName ) {
 	file->WriteString( gameName );
@@ -2129,6 +2132,7 @@ bool idSessionLocal::SaveGame( const char *saveName, bool autosave, const char* 
 	}
 
 	if ( IsMultiplayer() ) {
+		if ( idAsyncNetwork::client.IsActive() ) return CoopRequest( "coop_save", saveName );
 		common->Printf( "Can't save during net play.\n" );
 		return false;
 	}
@@ -2275,6 +2279,11 @@ bool idSessionLocal::LoadGame( const char *saveName ) {
 	}
 
 	if ( IsMultiplayer() ) {
+		if ( idAsyncNetwork::client.IsActive() ) {
+			if ( !CoopRequest( "coop_load", saveName ) ) return false;
+			if ( guiActive ) ExitMenu();
+			return true;
+		}
 		common->Printf( "Can't load during net play.\n" );
 		return false;
 	}
@@ -2413,6 +2422,24 @@ int64_t idSessionLocal::SaveGameTimestamp( idFile *file ) {
 
 bool idSessionLocal::QuickSave()
 {
+	if ( idAsyncNetwork::client.IsActive() ) {
+		// Reuse the first free quicksave, then the oldest one.
+		idStrList names;
+		idList<int64_t> times;
+		if ( CoopHost() ) ListCoopSaves( names, times );
+		idStr oldest = "QuickSave";
+		for ( int i = 0; i < names.Num(); ++i ) {
+			if ( !names[i].Icmpn( "QuickSave", 9 ) ) oldest = names[i];
+		}
+		for ( int i = 1; i <= com_numQuicksaves.GetInteger(); ++i ) {
+			const idStr slot = i > 1 ? va( "QuickSave%d", i ) : "QuickSave";
+			if ( names.FindIndex( slot ) < 0 ) {
+				oldest = slot;
+				break;
+			}
+		}
+		return CoopRequest( "coop_save", oldest );
+	}
 	if ( IronmanBlocksSaveLoad() ) {
 		return false;
 	}
@@ -2469,6 +2496,16 @@ bool idSessionLocal::QuickSave()
 
 bool idSessionLocal::QuickLoad()
 {
+	if ( idAsyncNetwork::client.IsActive() ) {
+		idStrList names;
+		idList<int64_t> times;
+		if ( CoopHost() ) ListCoopSaves( names, times );
+		for ( int i = 0; i < names.Num(); ++i ) {
+			if ( !names[i].Icmpn( "QuickSave", 9 ) ) return LoadGame( names[i] );
+		}
+		common->Printf( CoopHost() ? "No cooperative quicksave yet.\n" : "Only the host can save or load a cooperative game.\n" );
+		return false;
+	}
 	if ( IronmanBlocksSaveLoad() ) {
 		return false;
 	}
@@ -2912,6 +2949,7 @@ extern int g_screenshotFormat;
 void idSessionLocal::Frame() {
 
 	D3P_ScopedCPUSample(Session_Frame);
+	PollCoopSaveList();
 
 	if ( com_asyncSound.GetInteger() == 0 ) {
 		soundSystem->AsyncUpdateWrite( Sys_Milliseconds() );
@@ -3295,14 +3333,16 @@ void idSessionLocal::Init() {
 	cmdSystem->AddCommand( "testGUI", Session_TestGUI_f, CMD_FL_SYSTEM, "tests a gui" );
 
 #ifndef	ID_DEDICATED
-	cmdSystem->AddCommand( "saveGame", SaveGame_f, CMD_FL_SYSTEM|CMD_FL_CHEAT, "saves a game" );
-	cmdSystem->AddCommand( "loadGame", LoadGame_f, CMD_FL_SYSTEM|CMD_FL_CHEAT, "loads a game", idCmdSystem::ArgCompletion_SaveGame );
+	// Not cheats: a cooperative host forwards both to the server, everything else refuses net play.
+	cmdSystem->AddCommand( "saveGame", SaveGame_f, CMD_FL_SYSTEM, "saves a game" );
+	cmdSystem->AddCommand( "loadGame", LoadGame_f, CMD_FL_SYSTEM, "loads a game", idCmdSystem::ArgCompletion_SaveGame );
 #endif
 
 	cmdSystem->AddCommand( "takeViewNotes", TakeViewNotes_f, CMD_FL_SYSTEM, "take notes about the current map from the current view" );
 	cmdSystem->AddCommand( "takeViewNotes2", TakeViewNotes2_f, CMD_FL_SYSTEM, "extended take view notes" );
 
 	cmdSystem->AddCommand( "rescanSI", Session_RescanSI_f, CMD_FL_SYSTEM, "internal - rescan serverinfo cvars and tell game" );
+	cmdSystem->AddCommand( "coop_load", CoopLoad_f, CMD_FL_SYSTEM, "restores a cooperative world save on the server" );
 
 	cmdSystem->AddCommand( "promptKey", Session_PromptKey_f, CMD_FL_SYSTEM, "prompt and sets the CD Key" );
 

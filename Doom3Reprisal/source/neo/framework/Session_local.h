@@ -173,6 +173,25 @@ public:
 	// DG: added saveFileName so we can set a sensible filename for autosaves (see comment in MoveToNewMap())
 	bool				SaveGame(const char *saveName, bool autosave = false, const char* saveFileName = NULL);
 
+	idStr				CoopSavePath( const char *name ) const;
+	bool				CoopHost() const;
+	idStr				CoopHostFile( const char *relative ) const;
+	bool				CoopRequest( const char *command, const char *name );
+	void				ListCoopSaves( idStrList &names, idList<int64_t> &times ) const;
+	void				ReadCoopDescription( const char *name, idStr &title, idStr &map, idStr &shot ) const;
+	idFile *			OpenCoopArchive( const char *name, idStr &map, int &time, int &frame ) const;
+	bool				BeginCoopRestore( int &time, int &frame );
+	void				RestoreCoopWorld( const char *mapName );
+	bool				LoadCoopWorld( const char *name );
+	void				PollCoopSaveList();
+
+	bool				coopRestorePending = false;
+	idStr				coopRestoreName;
+	idFile *			coopRestoreFile = NULL;
+	int					coopMenuDeadline = 0;	// refresh the host's save list until then
+	int					coopMenuNextPoll = 0;
+	int64_t				coopMenuNewest = 0;
+
 	bool				SuspendIronman();
 	bool				QuickSave();
 	bool				QuickLoad();

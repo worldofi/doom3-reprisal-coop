@@ -438,6 +438,7 @@ public:
 	bool					UserInfoChanged( bool canModify );
 	idDict *				GetUserInfo( void );
 	idStr CoopProfileKey();
+	bool TakeCoopWorldSpot( idVec3 &origin, idAngles &angles );
 	bool coopProfileChecked = false;
 	bool					BalanceTDM( void );
 

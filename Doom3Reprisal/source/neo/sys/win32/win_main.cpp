@@ -234,6 +234,9 @@ void Sys_Printf( const char *fmt, ... ) {
 	msg[sizeof(msg)-1] = '\0';
 
 	printf("%s", msg);
+#ifdef ID_DEDICATED
+	fflush( stdout );	// keep the server log complete if the process is closed
+#endif
 
 	if ( win32.win_outputDebugString.GetBool() ) {
 		OutputDebugString( msg );

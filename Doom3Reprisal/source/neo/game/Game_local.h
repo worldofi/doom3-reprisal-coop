@@ -563,7 +563,8 @@ public:
 	void RememberCoopProfile( idPlayer *player );
 	bool RestoreCoopProfile( idPlayer *player );
 	void SaveCoopTransition( const char *map );
-	bool ArchiveCoopWorld();
+	bool ArchiveCoopWorld( const char *name = "" );
+	void FinishCoopRestore();
 	void WriteCoopWorldState( idSaveGame &save ) const;
 	void ReadCoopWorldState( idRestoreGame &save );
 	idList<idDict> coopProfiles;

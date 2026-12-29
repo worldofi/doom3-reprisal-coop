@@ -851,7 +851,7 @@ void idInventory::RestoreInventory( idPlayer *owner, const idDict &dict ) {
 
 	Give( owner, dict, "weapon", dict.GetString( "weapon" ), NULL, false, true );
 
-	if (gameLocal.mpGame.IsGametypeCoopBased()) {
+	if (gameLocal.mpGame.IsGametypeCoopBased() && !dict.GetBool( "coop_world_loadout" )) {
 		GiveSpawnItemsToPlayer(owner, dict);
 	}
 	if (!gameLocal.mpGame.IsGametypeCoopBased()) {
@@ -3273,6 +3273,27 @@ bool idPlayer::FindCoopDeathSpawn( idVec3 &origin, idAngles &angles ) {
 	return false;
 }
 
+// One-use position from a restored world. It never applies on another map.
+bool idPlayer::TakeCoopWorldSpot( idVec3 &origin, idAngles &angles ) {
+	if ( !gameLocal.isServer || gameLocal.gameType != GAME_COOP || spectating ) return false;
+	idDict &info = gameLocal.persistentPlayerInfo[entityNumber];
+	if ( !info.FindKey( "coop_world_origin" ) ) return false;
+	const bool here = !idStr::IcmpPath( info.GetString( "coop_world_map" ), gameLocal.GetMapName() );
+	info.GetVector( "coop_world_origin", "0 0 0", origin );
+	info.GetAngles( "coop_world_angles", "0 0 0", angles );
+	angles.roll = 0.0f;
+	const char *const keys[] = { "coop_world_map", "coop_world_origin", "coop_world_angles" };
+	const idStr identity = CoopProfileKey();
+	for ( const char *key : keys ) {
+		info.Delete( key );
+		for ( int i = 0; i < gameLocal.coopProfiles.Num(); ++i ) {
+			if ( !idStr::Cmp( gameLocal.coopProfiles[i].GetString( "_coop_profile" ), identity ) ) gameLocal.coopProfiles[i].Delete( key );
+		}
+	}
+	if ( here ) gameLocal.Printf( "COOP world spot p=%d (%s) health=%d\n", entityNumber, origin.ToString( 1 ), info.GetInt( "health" ) );
+	return here;
+}
+
 void idPlayer::SpawnFromSpawnSpot( void ) {
 	idVec3		spawn_origin;
 	idAngles	spawn_angles;
@@ -3280,11 +3301,28 @@ void idPlayer::SpawnFromSpawnSpot( void ) {
 	if ( gameLocal.isServer && gameLocal.gameType == GAME_COOP && firstTimeSpawnedInMap && !spectating ) {
 		coopProfileChecked = gameLocal.RestoreCoopProfile( this );
 	}
-	if ( !FindCoopDeathSpawn( spawn_origin, spawn_angles ) ) {
+	const bool resumed = TakeCoopWorldSpot( spawn_origin, spawn_angles );
+	if ( resumed ) {
+		// The saved spot was valid; only move when somebody else stands there now.
+		for ( int i = 0; i < gameLocal.numClients; ++i ) {
+			idPlayer *other = gameLocal.entities[i] ? gameLocal.GetClientByNum( i ) : NULL;
+			if ( other && other != this && !other->spectating && other->health > 0 &&
+				( other->GetPhysics()->GetOrigin() - spawn_origin ).LengthFast() < pm_bboxwidth.GetFloat() * 1.5f ) {
+				FindCoopSpawn( spawn_origin );
+				break;
+			}
+		}
+		// The restored inventory is complete, so the map's spawn loadout must not be added again.
+		gameLocal.persistentPlayerInfo[entityNumber].SetBool( "coop_world_loadout", true );
+	} else if ( !FindCoopDeathSpawn( spawn_origin, spawn_angles ) ) {
 		SelectInitialSpawnPoint( spawn_origin, spawn_angles );
 		FindCoopSpawn( spawn_origin );
 	}
 	SpawnToPoint( spawn_origin, spawn_angles );
+	if ( resumed ) {
+		gameLocal.persistentPlayerInfo[entityNumber].Delete( "coop_world_loadout" );
+		spawnArgs.Delete( "coop_world_loadout" );
+	}
 
 	if (gameLocal.isServer && gameLocal.mpGame.IsGametypeCoopBased() && firstTimeSpawnedInMap && !spectating && entityNumber != gameLocal.localClientNum) { //Give all pdas, keys and security stuff that the server already stores
 		gameLocal.LoadGlobalInventory(entityNumber);
@@ -3901,6 +3939,16 @@ void idPlayer::SavePersistantInfo( void ) {
 			playerInfo.SetInt( va( "coop_clip_%d", slot ), loaded );
 		}
 		playerInfo.SetInt("reprisal_dual_owned",dualOwned);
+		if ( DualWielding() ) playerInfo.SetInt( "reprisal_dual_slot", dualSlot );
+		for ( int slot = 0; slot < MAX_WEAPONS; ++slot ) {
+			const int rounds = ( dualOwned & inventory.weapons & ( 1 << slot ) ) ? MagazineRounds( slot, true ) : -1;
+			if ( rounds >= 0 ) playerInfo.SetInt( va( "reprisal_left_clip_%d", slot ), rounds );
+		}
+		playerInfo.SetInt( "reprisal_epd_ms", spawnArgs.GetInt( "reprisal_epd_ms" ) );
+		playerInfo.SetInt( "reprisal_gauss_shots", GaussShots() );
+		playerInfo.SetInt( "reprisal_gauss_progress", spawnArgs.GetInt( "reprisal_gauss_progress" ) );
+		const char *const coopLamps[] = { "reprisal_pistol_lamp_on", "reprisal_smg_lamp_on", "reprisal_reaper_lamp_on" };
+		for ( const char *key : coopLamps ) playerInfo.SetBool( key, spawnArgs.GetBool( key ) );
 		playerInfo.SetInt(MED_LEVEL,MedLevel(*this));
 		playerInfo.SetInt(MED_STEROID_FLAGS,spawnArgs.GetInt(MED_STEROID_FLAGS));
 		playerInfo.SetInt(MED_KILLS,spawnArgs.GetInt(MED_KILLS));

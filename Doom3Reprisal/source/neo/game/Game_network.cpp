@@ -317,6 +317,13 @@ idGameLocal::ServerClientConnect
 ================
 */
 void idGameLocal::ServerClientConnect( int clientNum, const char *guid ) {
+	if ( gamestate == GAMESTATE_STARTUP && mpGame.IsGametypeCoopBased() ) {
+		// The loading pacifier accepts connections while a saved world is being rebuilt.
+		// Its players still need their slot and user info; FinishCoopRestore clears both.
+		mpGame.ServerClientConnect( clientNum );
+		Printf( "client %d connected while loading.\n", clientNum );
+		return;
+	}
 	// make sure no parasite entity is left
 	if (mpGame.IsGametypeCoopBased()) {
 		if ( coopentities[ clientNum ] ) {

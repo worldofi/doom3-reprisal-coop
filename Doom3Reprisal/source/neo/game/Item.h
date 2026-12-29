@@ -58,6 +58,7 @@ public:
 	virtual bool			GiveToPlayer( idPlayer *player );
 	virtual bool			Pickup( idPlayer *player );
 	void RememberCoopClaim( idPlayer *player );
+	int CoopClaimCount() const { return coopPickupOwners.Num(); }
 	virtual void			Think( void );
 	virtual void			Present();
 	//SPECIFIC COOP STUFF

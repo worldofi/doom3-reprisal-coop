@@ -196,6 +196,7 @@ private:
 	int					gameFrame;					// local game frame
 	int					gameTime;					// local game time
 	int					gameTimeResidual;			// left over time from previous frame
+	bool				holdForClients;				// a restored world waits for its first player
 
 	netadr_t			rconAddress;
 

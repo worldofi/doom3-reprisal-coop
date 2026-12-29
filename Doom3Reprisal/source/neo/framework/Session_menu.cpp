@@ -216,6 +216,23 @@ void idSessionLocal::SetSaveGameGuiVars( void ) {
 	fileList.Clear();
 	fileTimes.Clear();
 
+	if ( idAsyncNetwork::client.IsActive() ) {
+		idList<int64_t> times;
+		if ( CoopHost() ) ListCoopSaves( loadGameList, times );
+		for ( i = 0; i < loadGameList.Num(); i++ ) {
+			idStr map, shot;
+			ReadCoopDescription( loadGameList[i], name, map, shot );
+			name += "\t";
+			name += Sys_TimeStampToStr( static_cast<ID_TIME_T>( times[i] / 1000000000LL ) );
+			guiActive->SetStateString( va( "loadgame_item_%i", i ), name );
+		}
+		coopMenuNewest = times.Num() ? times[0] : 0;
+		guiActive->DeleteStateVar( va( "loadgame_item_%i", loadGameList.Num() ) );
+		guiActive->SetStateString( "loadgame_sel_0", "-1" );
+		guiActive->SetStateString( "loadgame_shot", "guis/assets/blankLevelShot" );
+		return;
+	}
+
 	GetSaveGameList( fileList, fileTimes );
 
 	loadGameList.SetNum( fileList.Num() );
@@ -350,7 +367,8 @@ void idSessionLocal::SetMainMenuGuiVars( void ) {
 	guiMainMenu->SetStateBool( "ngp_selected", false );
 	// flag for in-game menu
 	if ( mapSpawned ) {
-		guiMainMenu->SetStateString( "inGame", IsMultiplayer() ? "2" : "1" );
+		// The cooperative host gets the campaign menu with its save and load pages.
+		guiMainMenu->SetStateString( "inGame", IsMultiplayer() && !CoopHost() ? "2" : "1" );
 	} else {
 		guiMainMenu->SetStateString( "inGame", "0" );
 	}
@@ -371,6 +389,26 @@ void idSessionLocal::SetMainMenuGuiVars( void ) {
 	SetPbMenuGuiVars();
 }
 
+// The server writes the file a moment after the request; show it once it is there.
+void idSessionLocal::PollCoopSaveList() {
+	const int now = Sys_Milliseconds();
+	if ( !coopMenuDeadline || now < coopMenuNextPoll ) return;
+	coopMenuNextPoll = now + 250;
+	if ( guiActive != guiMainMenu || !CoopHost() || now > coopMenuDeadline ) {
+		coopMenuDeadline = 0;
+		return;
+	}
+	idStrList names;
+	idList<int64_t> times;
+	ListCoopSaves( names, times );
+	if ( times.Num() && times[0] != coopMenuNewest ) {
+		coopMenuDeadline = 0;
+		SetSaveGameGuiVars();
+		guiActive->SetStateInt( "loadgame_sel_0", 0 );
+		guiActive->StateChanged( com_frameTime );
+	}
+}
+
 /*
 ==============
 idSessionLocal::HandleSaveGameMenuCommands
@@ -379,6 +417,57 @@ idSessionLocal::HandleSaveGameMenuCommands
 bool idSessionLocal::HandleSaveGameMenuCommand( idCmdArgs &args, int &icmd ) {
 
 	const char *cmd = args.Argv(icmd-1);
+
+	if ( idAsyncNetwork::client.IsActive() ) {
+		const int choice = guiActive->State().GetInt( "loadgame_sel_0" );
+		const bool selected = choice >= 0 && choice < loadGameList.Num();
+		if ( !idStr::Icmp( cmd, "loadGame" ) ) {
+			if ( selected ) LoadGame( idStr( loadGameList[choice] ) );
+			return true;
+		}
+		if ( !idStr::Icmp( cmd, "saveGame" ) ) {
+			idStr title = guiActive->State().GetString( "saveGameName" );
+			const bool overwrite = icmd < args.Argc() && atoi( args.Argv( icmd++ ) ) != 0;
+			ScrubSaveGameFileName( title );
+			if ( !title.Length() ) return true;
+			if ( !overwrite && loadGameList.FindIndex( title ) >= 0 ) {
+				guiActive->HandleNamedEvent( "saveGameOverwrite" );
+				return true;
+			}
+			if ( SaveGame( title ) ) {
+				coopMenuDeadline = Sys_Milliseconds() + 8000;
+				coopMenuNextPoll = 0;
+			}
+			return true;
+		}
+		if ( !idStr::Icmp( cmd, "deleteGame" ) ) {
+			if ( selected && CoopHost() ) {
+				const char *const extensions[] = { "save", "txt", "save.previous" };
+				for ( const char *extension : extensions ) {
+					remove( CoopHostFile( va( "coop/saves/%s.%s", loadGameList[choice].c_str(), extension ) ) );
+				}
+				SetSaveGameGuiVars();
+				guiActive->StateChanged( com_frameTime );
+			}
+			return true;
+		}
+		if ( !idStr::Icmp( cmd, "updateSaveGameInfo" ) ) {
+			if ( selected ) {
+				idStr title, map, shot;
+				ReadCoopDescription( loadGameList[choice], title, map, shot );
+				guiActive->SetStateString( "loadgame_shot", shot );
+				guiActive->SetStateString( "saveGameName", title );
+				guiActive->SetStateString( "saveGameDescription", map );
+				const int64_t stamp = Sys_FileModificationTimeNS( CoopHostFile( va( "coop/saves/%s.save", loadGameList[choice].c_str() ) ), 0 );
+				const idStr date = Sys_TimeStampToStr( static_cast<ID_TIME_T>( stamp / 1000000000LL ) );
+				const int tab = date.Find( '\t' );
+				guiActive->SetStateString( "saveGameDate", date.Left( tab ) );
+				guiActive->SetStateString( "saveGameTime", date.Right( date.Length() - tab - 1 ) );
+			}
+			return true;
+		}
+		return false;
+	}
 
 	if ( !idStr::Icmp( cmd, "loadGame" ) ) {
 		int choice = guiActive->State().GetInt("loadgame_sel_0");
