@@ -812,7 +812,7 @@ void idInventory::RestoreInventory( idPlayer *owner, const idDict &dict ) {
 	pdaOpened = dict.GetBool( "pdaOpened" );
 	turkeyScore = dict.GetBool( "turkeyScore" );
 
-	if (!gameLocal.mpGame.IsGametypeCoopBased()) {
+	if (!gameLocal.mpGame.IsGametypeCoopBased() || ( gameLocal.isServer && gameLocal.gameType == GAME_COOP )) {
 		// pdas
 		num = dict.GetInt( "pdas" );
 		pdas.SetNum( num );
@@ -1249,7 +1249,7 @@ bool idInventory::Give( idPlayer *owner, const idDict &spawnArgs, const char *st
 
 			idStr weaponName( pos, 0, len );
 			// Both flashlight modes share the campaign equipment pickup.
-			if ( !gameLocal.isMultiplayer && weaponName == "weapon_flashlight" ) {
+			if ( ( !gameLocal.isMultiplayer || ( gameLocal.gameType == GAME_COOP && gameLocal.isServer ) ) && weaponName == "weapon_flashlight" ) {
 				if ( !startingEquipment ) owner->GiveArmorFlashlight();
 				tookWeapon = true;
 				continue;
@@ -3134,6 +3134,13 @@ void idPlayer::SelectInitialSpawnPoint( idVec3 &origin, idAngles &angles ) {
 	idEntity *infoPlayerStartSpot;
 	idStr skin;
 
+	if ( gameLocal.isServer && gameLocal.gameType == GAME_COOP && firstTimeSpawnedInMap && !spectating &&
+		gameLocal.world->spawnArgs.GetBool( "coop_security_committed" ) &&
+		gameLocal.world->spawnArgs.GetVector( "coop_security_rally", "0 0 0", origin ) ) {
+		angles.Zero();
+		return;
+	}
+
 	infoPlayerStartSpot = gameLocal.FindEntityUsingDef( NULL, "info_player_start" );
 
 	if (forceSPSpawnPoint && !spectating) { //added to ensure that info_player_start it is used atleast once
@@ -3257,13 +3264,16 @@ void idPlayer::SpawnFromSpawnSpot( void ) {
 	idVec3		spawn_origin;
 	idAngles	spawn_angles;
 
+	if ( gameLocal.isServer && gameLocal.gameType == GAME_COOP && firstTimeSpawnedInMap && !spectating ) {
+		coopProfileChecked = gameLocal.RestoreCoopProfile( this );
+	}
 	if ( !FindCoopDeathSpawn( spawn_origin, spawn_angles ) ) {
 		SelectInitialSpawnPoint( spawn_origin, spawn_angles );
 		FindCoopSpawn( spawn_origin );
 	}
 	SpawnToPoint( spawn_origin, spawn_angles );
 
-	if (gameLocal.isServer && gameLocal.mpGame.IsGametypeCoopBased() && firstTimeSpawnedInMap && entityNumber != gameLocal.localClientNum) { //Give all pdas, keys and security stuff that the server already stores
+	if (gameLocal.isServer && gameLocal.mpGame.IsGametypeCoopBased() && firstTimeSpawnedInMap && !spectating && entityNumber != gameLocal.localClientNum) { //Give all pdas, keys and security stuff that the server already stores
 		gameLocal.LoadGlobalInventory(entityNumber);
 		firstTimeSpawnedInMap = false;
 	}
@@ -3870,7 +3880,13 @@ void idPlayer::SavePersistantInfo( void ) {
 	if (gameLocal.isServer && gameLocal.gameType==GAME_COOP) {
 		for (const char *key:coopModules) playerInfo.SetBool(key,spawnArgs.GetBool(key));
 		playerInfo.SetBool("has_zsec_shield",ownsSecurityShield);
+		playerInfo.SetBool( "remake_armor_flashlight_owned", ownsArmorFlashlight );
+		playerInfo.SetBool( "remake_armor_light", armorLightOn );
 		playerInfo.SetBool("shield_stowed",shieldStowed);
+		for ( int slot = 0; slot < MAX_WEAPONS; ++slot ) {
+			const int loaded = slot == currentWeapon && weapon.GetEntity() ? weapon.GetEntity()->AmmoInClip() : inventory.clip[slot];
+			playerInfo.SetInt( va( "coop_clip_%d", slot ), loaded );
+		}
 		playerInfo.SetInt("reprisal_dual_owned",dualOwned);
 		playerInfo.SetInt(MED_LEVEL,MedLevel(*this));
 		playerInfo.SetInt(MED_STEROID_FLAGS,spawnArgs.GetInt(MED_STEROID_FLAGS));
@@ -3988,6 +4004,12 @@ void idPlayer::RestorePersistantInfo( void ) {
 
 	inventory.RestoreInventory( this, spawnArgs );
 	if(gameLocal.gameType==GAME_COOP && gameLocal.isServer){
+		for ( int slot = 0; slot < MAX_WEAPONS; ++slot ) {
+			inventory.clip[slot] = spawnArgs.GetInt( va( "coop_clip_%d", slot ), "-1" );
+		}
+		for ( const idKeyValue *entry = spawnArgs.MatchPrefix( "coop_security_" ); entry; entry = spawnArgs.MatchPrefix( "coop_security_", entry ) ) {
+			inventory.pdaSecurity.AddUnique( entry->GetValue() );
+		}
 		idStr map=gameLocal.GetMapName();map.StripPath();map.StripFileExtension();
 		if(!map.Icmp("mars_city1") || (!map.Icmp("mc_underground") && !gameLocal.world->spawnArgs.GetBool("coop_pistol_issued"))){
 			const int pistol=SlotForWeapon("weapon_pistol");
@@ -4830,6 +4852,16 @@ idPlayer::GiveItem
 Returns false if the item shouldn't be picked up
 ===============
 */
+idStr idPlayer::CoopProfileKey() {
+	const idDict *info = GetUserInfo();
+	const char *token = info->GetString( "ui_coopProfile" );
+	bool valid = strlen( token ) == 32;
+	for ( const char *c = token; valid && *c; ++c ) {
+		valid = ( *c >= '0' && *c <= '9' ) || ( *c >= 'a' && *c <= 'f' );
+	}
+	return valid ? idStr( token ) : idStr( va( "name:%s", info->GetString( "ui_name", "Player" ) ) );
+}
+
 bool idPlayer::GiveItem( idItem *item ) {
 	const bool barrel = item->spawnArgs.GetBool( "remake_pistol_impact" );
 	const bool magazine = item->spawnArgs.GetBool( "reprisal_smg_magazine" );
@@ -9985,6 +10017,7 @@ void idPlayer::TogglePDA( void ) {
 		objectiveSystem->Activate( false, gameLocal.time );
 	}
 	objectiveSystemOpen ^= 1;
+	if ( gameLocal.gameType == GAME_COOP && getenv( "COOP_CHECK" ) ) gameLocal.Printf( "COOP PDA open=%d p=%d\n", objectiveSystemOpen, entityNumber );
 	if ( objectiveSystemOpen && !gameLocal.isMultiplayer && !gameLocal.inCinematic && !g_skipFX.GetBool() &&
 	     gameLocal.time>=spawnArgs.GetInt("reprisal_static_next") ) {
 		const idVec3 here=GetPhysics()->GetOrigin();
@@ -10169,7 +10202,8 @@ void idPlayer::PerformImpulse( int impulse ) {
 	}
 
 	if ( impulse >= IMPULSE_0 && impulse <= IMPULSE_12 ) {
-		if ( !gameLocal.isMultiplayer && impulse == flashlightSlot ) {
+		if ( ( !gameLocal.isMultiplayer || gameLocal.gameType == GAME_COOP ) && impulse == flashlightSlot ) {
+			if ( gameLocal.isClient && gameLocal.gameType == GAME_COOP ) return;
 			if ( health > 0 && !spectating && !gameLocal.inCinematic && !privateCameraView ) {
 				if ( mountedFlashlight ) {
 					SetArmorFlashlight( !armorLightOn );
@@ -10236,7 +10270,7 @@ void idPlayer::PerformImpulse( int impulse ) {
 		}
 		case IMPULSE_19: {
 			if (gameLocal.gameType==GAME_COOP) {
-				if (gameLocal.isClient && entityNumber==gameLocal.localClientNum && !spectating && health>0) TogglePDA();
+				if ( entityNumber == gameLocal.localClientNum && !spectating && health > 0 ) TogglePDA();
 				break;
 			}
 			// when we're not in single player, IMPULSE_19 is used for showScores
@@ -10358,7 +10392,7 @@ void idPlayer::EvaluateControls( void ) {
 	if ( spawnArgs.FindKey("reprisal_stomp_target") ) UpdateGloryStomp();
 	if ( kickHoldStart >= 0 ) UpdateKickInput( false );
 
-	scoreBoardOpen = ( ( usercmd.buttons & BUTTON_SCORES ) != 0 || forceScoreBoard );
+	scoreBoardOpen = gameLocal.gameType != GAME_COOP && ( ( usercmd.buttons & BUTTON_SCORES ) != 0 || forceScoreBoard );
 
 	oldFlags = usercmd.flags;
 
@@ -10899,6 +10933,16 @@ Called every tic for each player
 ==============
 */
 void idPlayer::Think( void ) {
+	if ( gameLocal.isServer && gameLocal.gameType == GAME_COOP && !coopProfileChecked && !spectating && !firstTimeSpawnedInMap ) {
+		const idStr identity = CoopProfileKey();
+		if ( identity != "name:" && identity != "name:Player" ) {
+			coopProfileChecked = true;
+			if ( gameLocal.RestoreCoopProfile( this ) ) {
+				SpawnFromSpawnSpot();
+				gameLocal.LoadGlobalInventory( entityNumber );
+			}
+		}
+	}
 	// Mirror only GUI flags. Access checks and item consumption remain server-side.
 	if(gameLocal.isServer && gameLocal.gameType==GAME_COOP && !spectating && gameLocal.time>=panelCheckTime){
 		panelCheckTime=gameLocal.time+100;
@@ -10909,13 +10953,22 @@ void idPlayer::Think( void ) {
 		}
 		for(int j=0;j<inventory.pdaSecurity.Num();++j)
 			if(inventory.pdaSecurity[j].Length())keys.Set(inventory.pdaSecurity[j],"1");
-		const int sum=keys.Checksum();
+		idDict records;
+		for ( int client = 0; client < gameLocal.numClients; ++client ) {
+			idPlayer *other = gameLocal.GetClientByNum( client );
+			if ( !other ) continue;
+			for ( int j = 0; j < other->inventory.pdas.Num(); ++j ) records.Set( va( "pda:%s", other->inventory.pdas[j].c_str() ), "1" );
+			for ( int j = 0; j < other->inventory.emails.Num(); ++j ) records.Set( va( "email:%s", other->inventory.emails[j].c_str() ), "1" );
+			for ( int j = 0; j < other->inventory.videos.Num(); ++j ) records.Set( va( "video:%s", other->inventory.videos[j].c_str() ), "1" );
+		}
+		const int sum=keys.Checksum() ^ records.Checksum();
 		if(!panelSent || panelChecksum!=sum){
 			byte buf[MAX_GAME_MESSAGE_SIZE];
 			idBitMsg out;
 			out.Init(buf,sizeof(buf)); out.BeginWriting();
 			out.WriteByte(GAME_RELIABLE_MESSAGE_PANEL_KEYS);
 			out.WriteDeltaDict(keys,NULL);
+			out.WriteDeltaDict(records,NULL);
 			networkSystem->ServerSendReliableMessage(entityNumber,out);
 			panelSent=true; panelChecksum=sum;
 		}
@@ -13102,7 +13155,7 @@ void idPlayer::ClientPredictionThink( void ) {
 		}
 	}
 
-	scoreBoardOpen = ( ( usercmd.buttons & BUTTON_SCORES ) != 0 || forceScoreBoard );
+	scoreBoardOpen = gameLocal.gameType != GAME_COOP && ( ( usercmd.buttons & BUTTON_SCORES ) != 0 || forceScoreBoard );
 
 	if (IsPhysicsFrameClientside()) {
 		AdjustSpeed();
@@ -13177,6 +13230,7 @@ void idPlayer::ClientPredictionThink( void ) {
 		UpdateWeapon();
 	}
 
+	if ( gameLocal.gameType == GAME_COOP && gameLocal.isNewFrame ) UpdateArmorFlashlight();
 	if (gameLocal.mpGame.IsGametypeCoopBased() && gameLocal.isNewFrame) {
 
 		if (g_clientsideDamage.GetBool() && playerDamageReceived > 0 && gameLocal.localClientNum == this->entityNumber  ) {
@@ -13590,6 +13644,9 @@ void idPlayer::WriteToSnapshot( idBitMsgDelta &msg ) const {
 		msg.WriteShort(dualSlot);
 		msg.WriteBits(dualStowing,1);
 		msg.WriteInt(dualWeapon.GetCoopId());
+		msg.WriteBits(ownsArmorFlashlight,1);
+		msg.WriteBits(mountedFlashlight,1);
+		msg.WriteBits(armorLightOn,1);
 		msg.WriteBits(ownsSecurityShield,1);
 		msg.WriteBits(shieldStowed,1);
 		msg.WriteBits(shieldGuard,1);
@@ -13718,6 +13775,9 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 				}
 			}
 		else dualWeapon=NULL;
+		ownsArmorFlashlight=msg.ReadBits(1)!=0;
+		mountedFlashlight=msg.ReadBits(1)!=0;
+		SetArmorFlashlight( msg.ReadBits(1)!=0, entityNumber == gameLocal.localClientNum );
 		ownsSecurityShield=msg.ReadBits(1)!=0;
 		shieldStowed=msg.ReadBits(1)!=0;
 		shieldGuard=msg.ReadBits(1)!=0;
@@ -13985,7 +14045,8 @@ bool idPlayer::ServerReceiveEvent( int event, int time, const idBitMsg &msg ) {
 	// client->server events
 	switch( event ) {
 		case EVENT_IMPULSE: {
-			PerformImpulse( msg.ReadBits( 6 ) );
+			const int impulse = msg.ReadBits( 6 );
+			PerformImpulse( impulse );
 			return true;
 		}
 		default: {
@@ -14121,7 +14182,7 @@ idPlayer::ShowTip
 ===============
 */
 void idPlayer::ShowTip( const char *title, const char *tip, bool autoHide ) {
-	if (!hud) return;
+	if ( !hud || ( ( !title || !*title ) && ( !tip || !*tip ) ) ) return;
 	if ( tipUp ) {
 		return;
 	}
@@ -15939,6 +16000,9 @@ void idPlayer::SetArmorFlashlight( bool enabled, bool audible ) {
 	armorLightOn = ownsArmorFlashlight && mountedFlashlight && enabled;
 	spawnArgs.SetBool( "remake_armor_light", armorLightOn );
 	if ( previous != armorLightOn ) playerView.InvalidateTemporalHistory();
+	if ( previous != armorLightOn && gameLocal.gameType == GAME_COOP && getenv( "COOP_CHECK" ) ) {
+		gameLocal.Printf( "COOP lamp p=%d on=%d\n", entityNumber, armorLightOn );
+	}
 	if ( audible && previous != armorLightOn ) {
 		StartSoundShader( declManager->FindSound( armorLightOn ? "remake_lamp_on" : "remake_lamp_off" ), SND_CHANNEL_ITEM, 0, false, NULL );
 	}
@@ -15953,11 +16017,11 @@ void idPlayer::InterruptArmorFlashlight() {
 }
 
 void idPlayer::RestoreArmorFlashlight( bool olderSave ) {
-	if ( gameLocal.isMultiplayer || flashlightSlot < 0 ) return;
+	if ( ( gameLocal.isMultiplayer && gameLocal.gameType != GAME_COOP ) || flashlightSlot < 0 ) return;
 	armorLampEmpUntil = spawnArgs.GetInt( "reprisal_lamp_emp_until" );
 	const bool legacyOn = spawnArgs.GetBool( "flashlight_pistol" ) ||
 		currentWeapon == flashlightSlot || idealWeapon == flashlightSlot;
-	const bool legacyOwner = olderSave || legacyOn || spawnArgs.FindKey( "remake_armor_light" ) ||
+	const bool legacyOwner = ( !gameLocal.isMultiplayer && ( olderSave || spawnArgs.FindKey( "remake_armor_light" ) ) ) || legacyOn ||
 		( inventory.weapons & ( 1 << flashlightSlot ) );
 	ownsArmorFlashlight = spawnArgs.GetBool( "remake_armor_flashlight_owned", legacyOwner ? "1" : "0" );
 	spawnArgs.SetBool( "remake_armor_flashlight_owned", ownsArmorFlashlight );

@@ -109,6 +109,8 @@ idCVar g_forcePlayerCount(		"g_forcePlayerCount",			"0",			CVAR_GAME | CVAR_INTE
 //stradex end
 
 // user info
+idCVar g_coopResumeSlot( "g_coopResumeSlot", "-1", CVAR_GAME | CVAR_INTEGER | CVAR_NOCHEAT, "server cooperative transition save slot" );
+idCVar ui_coopProfile( "ui_coopProfile", "", CVAR_GAME | CVAR_USERINFO | CVAR_ARCHIVE, "local cooperative profile identifier" );
 idCVar ui_name(						"ui_name",					"Player",		CVAR_GAME | CVAR_USERINFO | CVAR_ARCHIVE, "player name" );
 idCVar ui_skin(						"ui_skin",				ui_skinArgs[ 0 ],	CVAR_GAME | CVAR_USERINFO | CVAR_ARCHIVE, "player skin", ui_skinArgs, idCmdSystem::ArgCompletion_String<ui_skinArgs> );
 idCVar ui_team(						"ui_team",				ui_teamArgs[ 0 ],	CVAR_GAME | CVAR_USERINFO | CVAR_ARCHIVE, "player team", ui_teamArgs, idCmdSystem::ArgCompletion_String<ui_teamArgs> );

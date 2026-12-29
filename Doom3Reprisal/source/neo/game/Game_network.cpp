@@ -389,6 +389,14 @@ idGameLocal::ServerClientDisconnect
 ================
 */
 void idGameLocal::ServerClientDisconnect( int clientNum ) {
+	if ( isServer && gameType == GAME_COOP && entities[clientNum] && entities[clientNum]->IsType( idPlayer::Type ) ) {
+		idPlayer *player = static_cast<idPlayer *>( entities[clientNum] );
+		RememberCoopProfile( player );
+		for ( idEntity *ent = spawnedEntities.Next(); ent; ent = ent->spawnNode.Next() ) {
+			if ( ent->IsType( idItem::Type ) ) static_cast<idItem *>( ent )->RememberCoopClaim( player );
+		}
+		persistentPlayerInfo[clientNum].Clear();
+	}
 	int			i;
 	idBitMsg	outMsg;
 	byte		msgBuf[MAX_GAME_MESSAGE_SIZE];
@@ -1568,6 +1576,17 @@ void idGameLocal::ClientProcessReliableMessage( int clientNum, const idBitMsg &m
 		case GAME_RELIABLE_MESSAGE_PANEL_KEYS: {
 			idDict next;
 			msg.ReadDeltaDict(next,NULL);
+			idDict records;
+			msg.ReadDeltaDict( records, NULL );
+			idPlayer *local = GetLocalPlayer();
+			if ( local ) {
+				for ( int i = 0; i < records.GetNumKeyVals(); ++i ) {
+					const char *entry = records.GetKeyVal( i )->GetKey();
+					if ( !idStr::Icmpn( entry, "pda:", 4 ) ) local->inventory.pdas.AddUnique( entry + 4 );
+					else if ( !idStr::Icmpn( entry, "email:", 6 ) ) local->inventory.emails.AddUnique( entry + 6 );
+					else if ( !idStr::Icmpn( entry, "video:", 6 ) ) local->inventory.videos.AddUnique( entry + 6 );
+				}
+			}
 			for(int i=0;i<panelKeys.GetNumKeyVals();++i){
 				const char *key=panelKeys.GetKeyVal(i)->GetKey();
 				if(!next.FindKey(key))next.Set(key,"0");

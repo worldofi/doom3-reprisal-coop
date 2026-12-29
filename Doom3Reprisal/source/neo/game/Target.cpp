@@ -223,6 +223,11 @@ void idTarget_EndLevel::Event_Activate( idEntity *activator ) {
 	}
 
 	if ( gameLocal.mpGame.IsGametypeCoopBased() ) {
+		if ( gameLocal.gameType == GAME_COOP ) {
+			if ( gameLocal.world->spawnArgs.GetBool( "coop_transition_pending" ) ) return;
+			gameLocal.world->spawnArgs.SetBool( "coop_transition_pending", true );
+			gameLocal.SaveCoopTransition( nextMap );
+		}
 		gameLocal.mpGame.SavePersistentPlayersInfo();
 		si_map.SetString(nextMap);
 		gameLocal.MapRestart();
@@ -1547,9 +1552,42 @@ void idTarget_LockDoor::Event_Activate( idEntity *activator ) {
 	int lock;
 
 	lock = spawnArgs.GetInt( "locked", "1" );
+	if ( gameLocal.isServer && gameLocal.gameType == GAME_COOP && name == "target_lock_1" &&
+		 !idStr::IcmpPath( gameLocal.GetMapName(), "maps/game/mc_underground.map" ) &&
+		 gameLocal.world->spawnArgs.GetBool( "coop_security_committed" ) ) return;
 	for( i = 0; i < targets.Num(); i++ ) {
 		ent = targets[ i ].GetEntity();
 		if ( ent && ent->IsType( idDoor::Type ) ) {
+			if ( gameLocal.isServer && gameLocal.gameType == GAME_COOP && name == "target_lock_1" &&
+				!idStr::IcmpPath( gameLocal.GetMapName(), "maps/game/mc_underground.map" ) &&
+				!static_cast<idDoor *>( ent )->IsLocked() ) {
+				// The stock one-shot trigger closes this gate behind the first marine.
+				bool waiting = false;
+				for ( int client = 0; client < gameLocal.numClients; ++client ) {
+					idPlayer *p = gameLocal.GetClientByNum( client );
+					if ( !p || p->spectating ) continue;
+					if ( p->health <= 0 ) { waiting = true; continue; }
+					const idStr key = va( "coop_security_passed_%d", client );
+					const int identity = gameLocal.GetSpawnId( p );
+					const idVec3 &position = p->GetPhysics()->GetOrigin();
+					if ( p == activator || ( position.x > 2940.0f && position.x < 3300.0f &&
+						position.y > -1472.0f && position.y < -1150.0f && position.z > 240.0f ) ) {
+						spawnArgs.SetInt( key, identity );
+						gameLocal.world->spawnArgs.SetVector( "coop_security_rally", position );
+					} else if ( position.x > 3332.0f && position.y > -1472.0f && position.y < -1150.0f ) {
+						spawnArgs.Delete( key );
+					}
+					waiting |= spawnArgs.GetInt( key, "-1" ) != identity;
+				}
+				if ( waiting ) {
+					if ( activator && getenv( "COOP_CHECK" ) ) gameLocal.Printf( "COOP checkpoint waiting\n" );
+					CancelEvents( &EV_Activate );
+					PostEventMS( &EV_Activate, 250, NULL );
+					return;
+				}
+				gameLocal.world->spawnArgs.SetBool( "coop_security_committed", true );
+				if ( getenv( "COOP_CHECK" ) ) gameLocal.Printf( "COOP checkpoint secured\n" );
+			}
 			if ( static_cast<idDoor *>( ent )->IsLocked() ) {
 				static_cast<idDoor *>( ent )->Lock( 0 );
 			} else {

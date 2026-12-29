@@ -747,6 +747,8 @@ protected:
 	int motionCount = 0;
 	double motionArrival = 0.0, motionWallTime = 0.0, motionRenderTime = 0.0;
 	idJointMat *motionJoints = NULL;
+	idJointMat *motionHeadJoints = NULL;
+	int motionHeadJointCount = 0;
 	int motionJointCount = 0;
 	void RecordCoopSnapshot();
 	struct combatCue_t { unsigned short serial = 0; int decl = -1; int time = 0; };

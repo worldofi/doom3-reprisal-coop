@@ -3585,6 +3585,14 @@ bool idWeapon::InterpolateCoopViewModel( renderEntity_t &pose, const renderView_
 }
 
 void idWeapon::PresentWeapon( bool showViewModel ) {
+	if ( gameLocal.gameType == GAME_COOP && gameLocal.isClient && weaponDef && owner ) {
+		idEntity *model = worldModel.GetEntity();
+		if ( model && !model->GetBindMaster() && *weaponDef->dict.GetString( "model_world" ) &&
+			( IsLeftGun() || *weaponDef->dict.GetString( "joint_attach" ) ) ) {
+			InitWorldModel( weaponDef );
+			if ( owner->weaponGone || IsHidden() ) model->Hide();
+		}
+	}
 	playerViewOrigin = owner->firstPersonViewOrigin;
 	playerViewAxis = owner->firstPersonViewAxis;
 

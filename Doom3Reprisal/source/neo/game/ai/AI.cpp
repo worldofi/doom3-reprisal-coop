@@ -457,6 +457,7 @@ idAI::~idAI
 */
 idAI::~idAI() {
 	Mem_Free16( motionJoints );
+	Mem_Free16( motionHeadJoints );
 	if ( spawnArgs.FindKey("reprisal_knight_slam") ) StopKnightSlam();
 	if ( cannonSights[0] >= 0 || spawnArgs.FindKey( "reprisal_cannon_start" ) ) CancelCyberCannon();
 	if ( spawnArgs.FindKey( "reprisal_stomp_start" ) ) CancelCyberStomp( false );
@@ -8359,6 +8360,14 @@ void idAI::PresentCoopSnapshot( double now ) {
 		const idMat3 delta = fromAxis.Transpose() * toAxis;
 		attached.origin = after + ( attached.origin - before ) * delta;
 		attached.axis *= delta;
+		if ( part == head.GetEntity() && attached.numJoints > 0 ) {
+			if ( motionHeadJointCount != attached.numJoints ) {
+				Mem_Free16( motionHeadJoints );
+				motionHeadJoints = static_cast<idJointMat *>( Mem_Alloc16( attached.numJoints * sizeof( idJointMat ) ) );
+				motionHeadJointCount = attached.numJoints;
+			}
+			if ( head.GetEntity()->GetAnimator()->SamplePresentationJoints( int( motionRenderTime ), motionHeadJoints ) ) attached.joints = motionHeadJoints;
+		}
 		gameRenderWorld->UpdateEntityDef( part->GetModelDefHandle(), &attached );
 	};
 	presentAttachment( head.GetEntity() );

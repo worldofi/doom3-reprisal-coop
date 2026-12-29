@@ -435,6 +435,8 @@ public:
 
 	bool					UserInfoChanged( bool canModify );
 	idDict *				GetUserInfo( void );
+	idStr CoopProfileKey();
+	bool coopProfileChecked = false;
 	bool					BalanceTDM( void );
 
 	void					CacheWeapons( void );

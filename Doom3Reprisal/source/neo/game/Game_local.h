@@ -560,6 +560,11 @@ public:
 	bool					isNPC(idEntity *ent ) const; //added for COOP hack
 	const idDict &			CS_SavePersistentPlayerInfo( void );
 	void					SaveGlobalInventory( idDict* item );
+	void RememberCoopProfile( idPlayer *player );
+	bool RestoreCoopProfile( idPlayer *player );
+	void SaveCoopTransition( const char *map );
+	idList<idDict> coopProfiles;
+	bool coopResumeChecked = false;
 	void					LoadGlobalInventory( int clientNum );
 
 	bool					firstClientToSpawn; //used in coop for dedicated server not starting scripts until a player joins

@@ -86,9 +86,7 @@ idItem::idItem() {
 	fl.coopNetworkSync = false; //don't sync items in coop
 
 	//coop
-	for (int i=0; i < MAX_CLIENTS; i++) {
-		coopPickupOwner[i] = -1;
-	}
+	for ( int &spawn : coopPickupSpawns ) spawn = -1;
 	firstTimePicked = true;
 }
 
@@ -708,11 +706,18 @@ idItem::Pickup
 bool idItem::IsPersonalCoopPickup() const {
 	if ( gameLocal.gameType != GAME_COOP || spawnArgs.GetBool( "inv_carry" ) ||
 		spawnArgs.GetBool( "inv_objective" ) || spawnArgs.GetBool( "dropped" ) ||
-		spawnArgs.GetBool( "no_touch" ) ) {
+		( spawnArgs.GetBool( "no_touch" ) && name == "weapon_pistol_1" &&
+		  !idStr::IcmpPath( gameLocal.GetMapName(), "maps/game/mc_underground.map" ) ) ) {
 		return false;
 	}
 	return *spawnArgs.GetString( "inv_weapon" ) || spawnArgs.MatchPrefix( "inv_ammo_" ) ||
 		spawnArgs.FindKey( "inv_health" ) || spawnArgs.FindKey( "inv_armor" );
+}
+
+void idItem::RememberCoopClaim( idPlayer *player ) {
+	if ( coopPickupSpawns[player->entityNumber] != gameLocal.GetSpawnId( player ) ) return;
+	const idStr profile = player->CoopProfileKey();
+	if ( profile != "name:Player" ) coopPickupOwners.AddUnique( profile );
 }
 
 bool idItem::Pickup( idPlayer *player ) {
@@ -721,11 +726,14 @@ bool idItem::Pickup( idPlayer *player ) {
 			return false;
 		}
 		const int slot = player->entityNumber;
-		const int owner = gameLocal.GetSpawnId( player );
-		if ( coopPickupOwner[slot] == owner || !GiveToPlayer( player ) ) {
+		const idStr owner = player->CoopProfileKey();
+		const int spawn = gameLocal.GetSpawnId( player );
+		if ( coopPickupSpawns[slot] == spawn || ( owner != "name:Player" && coopPickupOwners.FindIndex( owner ) >= 0 ) || !GiveToPlayer( player ) ) {
 			return false;
 		}
-		coopPickupOwner[slot] = owner;
+		coopPickupSpawns[slot] = spawn;
+		RememberCoopClaim( player );
+		if ( getenv( "COOP_CHECK" ) ) gameLocal.Printf( "COOP pickup %s p=%d\n", name.c_str(), slot );
 		const char *cue = spawnArgs.GetString( "snd_acquire" );
 		const idSoundShader *sound = *cue ? declManager->FindSound( cue, false ) : NULL;
 		if ( slot == gameLocal.localClientNum ) {
@@ -874,8 +882,10 @@ void idItem::WriteToSnapshot( idBitMsgDelta &msg ) const {
 		if ( personal ) {
 			unsigned int claims = 0;
 			for ( int i = 0; i < MAX_CLIENTS; ++i ) {
-				const idEntity *player = gameLocal.entities[i];
-				if ( player && coopPickupOwner[i] == gameLocal.GetSpawnId( player ) ) {
+				idEntity *player = gameLocal.entities[i];
+				if ( player && player->IsType( idPlayer::Type ) &&
+					( coopPickupSpawns[i] == gameLocal.GetSpawnId( player ) ||
+					  coopPickupOwners.FindIndex( static_cast<idPlayer *>( player )->CoopProfileKey() ) >= 0 ) ) {
 					claims |= 1U << i;
 				}
 			}
@@ -894,14 +904,14 @@ void idItem::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	if ( gameLocal.gameType == GAME_COOP && msg.ReadBits( 1 ) ) {
 		const unsigned int claims = msg.ReadInt();
 		const bool picked = gameLocal.localClientNum >= 0 && ( claims & ( 1U << gameLocal.localClientNum ) ) != 0;
-		const bool wasPicked = coopPickupOwner[0] == 1;
+		const bool wasPicked = coopPickupHidden;
 		if ( picked && !wasPicked ) {
 			if ( itemShellHandle != -1 ) {
 				gameRenderWorld->FreeEntityDef( itemShellHandle );
 				itemShellHandle = -1;
 			}
 		}
-		coopPickupOwner[0] = picked ? 1 : 0;
+		coopPickupHidden = picked;
 		hidden |= picked;
 	}
 	if ( hidden ) {
@@ -1044,6 +1054,16 @@ void idItem::Event_Trigger( idEntity *activator ) {
 		return;
 	}
 
+	if ( gameLocal.isServer && IsPersonalCoopPickup() && spawnArgs.GetBool( "no_touch" ) ) {
+		// Script-issued equipment keeps its original gate. Each player gets a claim.
+		canPickUp = true;
+		GetPhysics()->SetContents( CONTENTS_TRIGGER );
+		for ( int i = 0; i < gameLocal.numClients; ++i ) {
+			idPlayer *p = gameLocal.GetClientByNum( i );
+			if ( p ) Pickup( p );
+		}
+		return;
+	}
 	if ( activator && activator->IsType( idPlayer::Type ) ) {
 		Pickup( static_cast<idPlayer *>( activator ) );
 	}

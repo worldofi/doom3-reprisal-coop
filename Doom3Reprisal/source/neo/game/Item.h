@@ -57,6 +57,7 @@ public:
 	bool					RelocateMapPickup( const idVec3 &previous, const idVec3 &site );
 	virtual bool			GiveToPlayer( idPlayer *player );
 	virtual bool			Pickup( idPlayer *player );
+	void RememberCoopClaim( idPlayer *player );
 	virtual void			Think( void );
 	virtual void			Present();
 	//SPECIFIC COOP STUFF
@@ -87,7 +88,9 @@ private:
 	bool					pulse;
 	bool					canPickUp;
 	//specific coop stuff
-	int coopPickupOwner[MAX_CLIENTS];
+	idStrList coopPickupOwners;
+	int coopPickupSpawns[MAX_CLIENTS];
+	bool coopPickupHidden = false;
 	bool					firstTimePicked; //to avoid activate targets multiple times
 
 	// for item pulse effect

@@ -196,6 +196,8 @@ idGameLocal::Clear
 ============
 */
 void idGameLocal::Clear( void ) {
+	coopProfiles.Clear();
+	coopResumeChecked = false;
 	panelKeys.Clear(); panelRevision=0;
 	idPlayer::EndBenchmark(true);
 	int i;
@@ -877,6 +879,142 @@ void idGameLocal::SetPersistentPlayerInfo( int clientNum, const idDict &playerIn
 idGameLocal::SaveGlobalInventory
 ============
 */
+
+namespace {
+const int coopSaveMagic = 0x43525031;
+
+idStr CoopSavePath( int slot ) {
+	return va( "coop/transition%d.dat", slot );
+}
+
+bool CoopSaveHeader( idFile &file, int &generation, idStr &map, int &skill, int &friendlyFire, int &respawnHP ) {
+	if ( file.Length() < 36 || file.Length() > 1024 * 1024 ) return false;
+	int footer = 0;
+	file.Seek( -4, FS_SEEK_END );
+	file.ReadInt( footer );
+	if ( footer != coopSaveMagic ) return false;
+	file.Seek( 0, FS_SEEK_SET );
+	int magic = 0, length = 0;
+	file.ReadInt( magic );
+	file.ReadInt( generation );
+	file.ReadInt( length );
+	if ( magic != coopSaveMagic || generation < 1 || length < 6 || length > 96 ) return false;
+	file.Seek( -4, FS_SEEK_CUR );
+	file.ReadString( map );
+	file.ReadInt( skill );
+	file.ReadInt( friendlyFire );
+	file.ReadInt( respawnHP );
+	return !idStr::Icmpn( map, "game/", 5 ) && map.Find( ".." ) < 0;
+}
+
+void MergeCoopProfile( idList<idDict> &profiles, const idDict &data ) {
+	const char *identity = data.GetString( "_coop_profile" );
+	for ( int i = 0; i < profiles.Num(); ++i ) {
+		if ( !idStr::Cmp( profiles[i].GetString( "_coop_profile" ), identity ) ) {
+			profiles[i] = data;
+			return;
+		}
+	}
+	if ( profiles.Num() < MAX_CLIENTS ) profiles.Append( data );
+}
+}
+
+void idGameLocal::RememberCoopProfile( idPlayer *player ) {
+	if ( !isServer || gameType != GAME_COOP || !player || player->spectating ) return;
+	idDict data = GetPersistentPlayerInfo( player->entityNumber );
+	data.Set( "_coop_profile", player->CoopProfileKey() );
+	for ( int i = 0; i < player->inventory.pdaSecurity.Num(); ++i ) {
+		data.Set( va( "coop_security_%d", i ), player->inventory.pdaSecurity[i] );
+	}
+	data.SetBool( "remake_armor_flashlight_owned", player->spawnArgs.GetBool( "remake_armor_flashlight_owned" ) );
+	data.SetBool( "remake_armor_light", player->spawnArgs.GetBool( "remake_armor_light" ) );
+	MergeCoopProfile( coopProfiles, data );
+}
+
+bool idGameLocal::RestoreCoopProfile( idPlayer *player ) {
+	if ( !isServer || gameType != GAME_COOP ) return false;
+	if ( !coopResumeChecked ) {
+		coopResumeChecked = true;
+		const int slot = cvarSystem->GetCVarInteger( "g_coopResumeSlot" );
+		if ( getenv( "COOP_CHECK" ) ) Printf( "COOP resume slot=%d\n", slot );
+		if ( slot == 0 || slot == 1 ) {
+			idFile *file = fileSystem->OpenFileRead( CoopSavePath( slot ), false );
+			int generation = 0, skill = 0, fire = 0, hp = 0;
+			idStr map;
+			idStr current = GetMapName();
+			current.StripFileExtension();
+			if ( file && CoopSaveHeader( *file, generation, map, skill, fire, hp ) &&
+				( !idStr::IcmpPath( current, map ) || !idStr::IcmpPath( current, va( "maps/%s", map.c_str() ) ) ) ) {
+				int count = 0;
+				file->ReadInt( count );
+				if ( count >= 0 && count <= MAX_CLIENTS ) {
+					for ( int i = 0; i < count; ++i ) {
+						idDict data;
+						data.ReadFromFileHandle( file );
+						MergeCoopProfile( coopProfiles, data );
+					}
+					int shared = 0;
+					file->ReadInt( shared );
+					if ( shared >= 0 && shared <= 256 ) {
+						for ( int i = 0; i < shared; ++i ) {
+							idDict item;
+							item.ReadFromFileHandle( file );
+							SaveGlobalInventory( &item );
+						}
+					}
+				}
+			}
+			if ( file ) fileSystem->CloseFile( file );
+			if ( getenv( "COOP_CHECK" ) ) Printf( "COOP resume records=%d map=%s current=%s\n", coopProfiles.Num(), map.c_str(), current.c_str() );
+		}
+	}
+	const idStr identity = player->CoopProfileKey();
+	for ( int i = 0; i < coopProfiles.Num(); ++i ) {
+		if ( !idStr::Cmp( coopProfiles[i].GetString( "_coop_profile" ), identity ) ) {
+			persistentPlayerInfo[player->entityNumber] = coopProfiles[i];
+			if ( getenv( "COOP_CHECK" ) ) Printf( "COOP restored profile p=%d health=%d weapons=%d\n", player->entityNumber, coopProfiles[i].GetInt( "health" ), coopProfiles[i].GetInt( "weapon_bits" ) );
+			return true;
+		}
+	}
+	return false;
+}
+
+void idGameLocal::SaveCoopTransition( const char *map ) {
+	if ( !isServer || gameType != GAME_COOP || !map || idStr::Icmpn( map, "game/", 5 ) ) return;
+	for ( int i = 0; i < numClients; ++i ) RememberCoopProfile( GetClientByNum( i ) );
+	int latest = 0, nextSlot = 0;
+	for ( int slot = 0; slot < 2; ++slot ) {
+		idFile *old = fileSystem->OpenFileRead( CoopSavePath( slot ), false );
+		if ( !old ) continue;
+		int generation = 0, skill = 0, fire = 0, hp = 0;
+		idStr oldMap;
+		if ( CoopSaveHeader( *old, generation, oldMap, skill, fire, hp ) && generation > latest && generation < 0x7ffffffe ) {
+			latest = generation;
+			nextSlot = 1 - slot;
+		}
+		fileSystem->CloseFile( old );
+	}
+	idFile *file = fileSystem->OpenFileWrite( CoopSavePath( nextSlot ) );
+	if ( !file ) {
+		Warning( "Cannot write the cooperative transition save" );
+		return;
+	}
+	file->WriteInt( coopSaveMagic );
+	file->WriteInt( latest + 1 );
+	file->WriteString( map );
+	file->WriteInt( g_skill.GetInteger() );
+	file->WriteInt( serverInfo.GetBool( "si_coopFriendlyFire" ) );
+	file->WriteInt( serverInfo.GetInt( "si_coopRespawnHealth", "100" ) );
+	file->WriteInt( coopProfiles.Num() );
+	for ( int i = 0; i < coopProfiles.Num(); ++i ) coopProfiles[i].WriteToFileHandle( file );
+	const int shared = Min( serverLevelInventory.Num(), 256 );
+	file->WriteInt( shared );
+	for ( int i = 0; i < shared; ++i ) serverLevelInventory[i]->WriteToFileHandle( file );
+	file->WriteInt( coopSaveMagic );
+	file->ForceFlush();
+	fileSystem->CloseFile( file );
+	Printf( "Coop transition saved for %s\n", map );
+}
 
 void idGameLocal::SaveGlobalInventory( idDict* item ) {
 	int itemsCount = serverLevelInventory.Num();
@@ -3762,7 +3900,7 @@ escReply_t idGameLocal::HandleESC( idUserInterface **gui ) {
 	if ( isMultiplayer ) {
 		idPlayer *player = GetLocalPlayer();
 		if (gameLocal.mpGame.IsGametypeCoopBased() && player && player->objectiveSystem && player->objectiveSystemOpen) {
-			player->PerformImpulse(IMPULSE_21);
+			player->HandleESC();
 			return ESC_IGNORE;
 		}
 		if ( gameType == GAME_COOP && !idKeyInput::IsDown(K_CTRL) && !idKeyInput::IsDown(K_TAB) ) return ESC_MAIN;
