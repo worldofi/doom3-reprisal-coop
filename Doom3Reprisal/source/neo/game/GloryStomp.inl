@@ -191,7 +191,7 @@ void idPlayer::ClearReelRequest() {
 }
 
 void idPlayer::StartGloryStomp() {
-	if (!cvarSystem->GetCVarBool("g_allowFinishers")) return;
+	if (!(cvarSystem->GetCVarBool("g_allowFinishers") && cvarSystem->GetCVarInteger("g_campaignStyle")!=2)) return;
 	if ( !CanMelee() || quickStart >= 0 || gameLocal.time < meleeEndTime || kickHoldStart >= 0 ||
 	     noclip || !physicsObj.HasGroundContacts() || physicsObj.IsCrouching() || physicsObj.OnLadder() ||
 	     physicsObj.GetGravityNormal().z > -.99f || ActiveGui() || GetBindMaster() ||
@@ -358,6 +358,8 @@ void idPlayer::StartGloryStomp() {
 	spawnArgs.Delete( "remake_kick_contact" );
 	spawnArgs.Delete( "reprisal_kick_contact_time" );
 	spawnArgs.Delete( "reprisal_stomp_done" );
+	spawnArgs.Delete("rp_axe_seated");
+	spawnArgs.Delete("rp_axe_chest");
 	spawnArgs.Delete(gloryMove);
 	spawnArgs.Delete("reprisal_boot_arc"); // Retired side kick from earlier development saves.
 	spawnArgs.Delete("reprisal_pin_dry");
@@ -568,7 +570,8 @@ void idPlayer::StartGloryStomp() {
 			if ( style==idAI::GLORY_REVENANT ) StartSoundShader(declManager->FindSound("remake_launcher_hit"),SND_CHANNEL_BODY3,0,false,NULL);
 			if ( style==idAI::GLORY_BACKFIRE ) best->StartSound("snd_createmissile",SND_CHANNEL_BODY3,0,false,NULL);
 			if ( caught ) StartSoundShader(declManager->FindSound("reprisal_hook_dock"),SND_CHANNEL_BODY3,0,false,NULL);
-		} else best->BraceForGlory((boot ? BootBeat(spawnArgs) : GloryImpact(style,guard))+240);
+		} else best->BraceForGlory((boot ? BootBeat(spawnArgs) : GloryImpact(style,guard))+
+			(variation==CLOSE_AXE && approach==GLORY_FRONT?478:240));
 		if ( g_debugDamage.GetBool() ) gameLocal.Printf("Glory start %s kind %d shield %d head %s feet %s\n",
 			best->GetName(),style,guard,point.ToString(1),feet.ToString(1));
 		return;
@@ -585,6 +588,7 @@ void idPlayer::UpdateGloryStomp() {
 	const int beat = BootBeat(spawnArgs);
 	const bool dual=DualStrike(spawnArgs);
 	const int impact = dual ? DUAL_IMPACT : beat ? beat : kind ? GloryImpact(kind,guard,spawnArgs.GetInt("reprisal_pull_motion")) : STOMP_IMPACT;
+	const bool extract=spawnArgs.GetInt("rp_close_move")==CLOSE_AXE && spawnArgs.GetInt(gloryApproach)==GLORY_FRONT;
 	const bool changed = kind && (currentWeapon != idealWeapon || currentWeapon != spawnArgs.GetInt("reprisal_glory_slot") ||
 		!weapon.GetEntity() || weapon.GetEntity()->IsReloading() || (guard && !CanDisplayShield()) ||
 		(dual && (!DualWielding() || dualSlot!=currentWeapon || !dualWeapon.GetEntity() ||
@@ -615,6 +619,7 @@ void idPlayer::UpdateGloryStomp() {
 			currentWeapon==spawnArgs.GetInt("reprisal_glory_slot") && weapon.GetEntity()->AmmoInClip()==0 &&
 			weapon.GetEntity()->AmmoAvailable()>0;
 		spawnArgs.Delete("rp_end_style"); spawnArgs.Delete("rp_close_move");
+		spawnArgs.Delete("rp_axe_seated"); spawnArgs.Delete("rp_axe_chest");
 		if ( !abort && !follow ) {
 			handling.finish = gameLocal.time;
 			handling.finishSide = ((kind + handling.sequence++) & 1) ? 1 : -1;
@@ -703,11 +708,12 @@ void idPlayer::UpdateGloryStomp() {
 	}
 	// The supporting foot is planted until the rebound. No player transform,
 	// god mode or lingering change to movement speed is required.
-	if ( age < Max(640,impact+(beat?264:136)) ) usercmd.forwardmove = usercmd.rightmove = usercmd.upmove = 0;
+	if ( age < Max(640,impact+(extract?355:beat?264:136)) ) usercmd.forwardmove = usercmd.rightmove = usercmd.upmove = 0;
 	usercmd.buttons &= ~( BUTTON_ATTACK | BUTTON_6 );
-	if ( spawnArgs.GetBool("remake_kick_contact") && spawnArgs.GetInt("rp_close_move")==CLOSE_AXE ) {
+	if ( (spawnArgs.GetBool("remake_kick_contact") || spawnArgs.GetBool("rp_axe_seated")) && spawnArgs.GetInt("rp_close_move")==CLOSE_AXE ) {
 		const int prev=age-(gameLocal.time-gameLocal.previousTime);
-		if ( prev<impact+90 && age>=impact+90 )
+		const int plant=impact+(extract?132:90);
+		if ( prev<plant && age>=plant )
 			StartSoundShader(declManager->FindSound("fist_impact_flesh"),SND_CHANNEL_BODY3,0,false,NULL);
 		if ( prev<impact+235 && age>=impact+235 )
 			StartSoundShader(declManager->FindSound("reprisal_axe_arc"),SND_CHANNEL_BODY3,0,false,NULL);
@@ -827,7 +833,40 @@ void idPlayer::UpdateGloryStomp() {
 			spawnArgs.SetVector("reprisal_finish_orb",ball);
 		}
 	}
+	// Guide the final part of the swing using the same joint as the hold.
+	if (extract && valid && age>=impact-130 && !spawnArgs.GetBool("rp_axe_seated")) {
+		idVec3 chest=p-idVec3(0,0,13);
+		idMat3 jointAxis;
+		const jointHandle_t spine=victim->GetAnimator()->GetJointHandle("Chest");
+		idVec3 center;
+		if(spine>=0 && victim->GetJointWorldTransform(spine,gameLocal.time,center,jointAxis) &&
+			(center-chest).LengthSqr()<Square(20.f)) chest=center+idVec3(0,0,3);
+		idVec3 normal=GetEyePosition()-chest;
+		normal.z=0; normal.Normalize();
+		spawnArgs.SetVector("rp_axe_chest",chest+normal*5);
+	}
 	if ( age < impact ) return;
+	// Contact, foot brace and release are separate beats. Hold the live pose
+	// until the release. Saving mid-stroke preserves the target and both gates.
+	if (extract && !spawnArgs.GetBool("rp_axe_seated")) {
+		if (!valid || !GloryReach(*this,*victim,p,kind,true)) {
+			spawnArgs.SetBool("reprisal_stomp_done",true);
+			return;
+		}
+		const idVec3 chest=spawnArgs.GetVector("rp_axe_chest");
+		idVec3 normal=GetEyePosition()-chest;
+		normal.z=0; normal.Normalize();
+		trace_t check;
+		if(gameLocal.clip.TracePoint(check,GetEyePosition(),chest,MASK_SOLID,this) && check.c.entityNum!=victim->entityNumber) {
+			spawnArgs.SetBool("reprisal_stomp_done",true);
+			return;
+		}
+		spawnArgs.SetBool("rp_axe_seated",true);
+		StartSoundShader(declManager->FindSound("reprisal_axe_chop"),SND_CHANNEL_BODY2,0,false,NULL);
+		if (gameLocal.world && g_bloodEffects.GetBool()) gameLocal.world->SprayBlood(victim,chest,normal,idWorldspawn::CHEST_SPRAY);
+		if(g_debugDamage.GetBool()) gameLocal.Printf("Axe seated %s age %d point %s\n",victim->GetName(),age,chest.ToString(1));
+	}
+	if(extract && age<impact+232) return;
 	// Mark the tick before damage so loading or re-entrant death events cannot hit twice.
 	spawnArgs.SetBool( "reprisal_stomp_done", true );
 	float floorZ = 0;
@@ -953,6 +992,10 @@ void idPlayer::UpdateGloryStomp() {
 	     (kind==idAI::GLORY_ZOMBIE || kind==idAI::GLORY_ZSEC || kind==idAI::GLORY_IMP) )
 		corpseGore::ToothImpact(victim,p,forward,guard,true);
 	const int hp = victim->health;
+	if (extract) {
+		p=spawnArgs.GetVector("rp_axe_chest");
+		down=forward*.98f+idVec3(0,0,.18f);
+	}
 	if ( StockStrike(spawnArgs) && spawnArgs.GetInt("rp_signature")==2 )
 		down=forward*.68f+idVec3(0,0,.73f);
 	victim->Damage( this, this, down, "damage_reprisal_stomp", float(hp+1), INVALID_JOINT );
@@ -967,13 +1010,25 @@ void idPlayer::UpdateGloryStomp() {
 	}
 	if ( !beat || LowStrike(spawnArgs) ) {
 		const char *gear = LowFist(spawnArgs) ? "weapon_fists" : spawnArgs.GetString(va("def_weapon%d",currentWeapon));
-		corpseGore::StainGear(*this,gear,down*viewAngles.ToMat3()[1]);
+		const float side=idMath::ClampFloat(-1.f,1.f,(p-GetEyePosition())*viewAngles.ToMat3()[1]/18.f +
+			(guard?.48f:LowFist(spawnArgs)?-.28f:-.53f));
+		if(guard && gameLocal.world) {
+			spawnArgs.SetFloat("rp_visor_side",side);
+			gameLocal.world->StainGuard(*this);
+		}
+		corpseGore::StainGear(*this,guard?"weapon_fists":gear,side);
 	}
 	if ( kind==idAI::GLORY_CHAIN ) {
 		if ( g_bloodEffects.GetBool() ) corpseGore::SplitSawWaist(*victim,idVec3(-forward.y,forward.x,0));
 		StartSoundShader(declManager->FindSound("player_chainsaw_stopAttack"),SND_CHANNEL_BODY2,0,false,NULL);
 	} else {
-		if ( finisher==END_OVERLOAD ) {
+		if (extract) {
+			if (g_bloodEffects.GetBool()) {
+				corpseGore::OpenExtractionWound(*victim,p,forward);
+				if(gameLocal.world) gameLocal.world->SprayBlood(victim,p,-forward,idWorldspawn::CHEST_SPRAY);
+			}
+			if (victim->IsActiveAF()) victim->GetPhysics()->ApplyImpulse(0,p,down*Min(4200.f,victim->GetPhysics()->GetMass()*48.f));
+		} else if ( finisher==END_OVERLOAD ) {
 			if ( g_bloodEffects.GetBool() ) corpseGore::SetBurnGrade(*victim,3);
 			if ( !g_skipFX.GetBool() && GorePressure()<2 ) {
 				corpseGore::EmitDrops("reprisal_phase_sparks",p,-forward,gameLocal.time);
@@ -1016,7 +1071,7 @@ void idPlayer::UpdateGloryStomp() {
 		StartSoundShader(declManager->FindSound(LowFist(spawnArgs) ? "fist_impact_flesh" : "reprisal_bash_enemy"),SND_CHANNEL_BODY2,0,false,NULL);
 		if ( set==idAI::BACK_WALL || set==idAI::BACK_CORNER ) StartSound("snd_land_hard",SND_CHANNEL_BODY,0,false,NULL);
 	} else if ( execution ) {
-		if ( execution<3 ) StartSoundShader(declManager->FindSound("reprisal_axe_chop"),SND_CHANNEL_BODY2,0,false,NULL);
+		if ( execution<3 && !extract ) StartSoundShader(declManager->FindSound("reprisal_axe_chop"),SND_CHANNEL_BODY2,0,false,NULL);
 		else if ( execution==4 ) StartSoundShader(declManager->FindSound("reprisal_bash_enemy"),SND_CHANNEL_BODY2,0,false,NULL);
 	} else if ( spawnArgs.GetInt(gloryMove)==FINISH_PIN ) {
 		if ( spawnArgs.GetBool("reprisal_pin_dry") )
@@ -1157,7 +1212,13 @@ void GloryCamera( renderView_t &view, const idDict &args, float age, bool hook )
 		const float dir=execution==2 || k.approach==GLORY_LEFT ? -1.f : k.Rear()?.15f:1.f;
 		const float yank=execution==2?KickCameraPulse(k.phase,136,263,388):args.GetBool("remake_kick_contact")?1.6f*KickCameraPulse(k.phase,578,711,923):0;
 		const float cut=KickCameraPulse(k.phase,312,495,813);
-		const float plant=args.GetInt("rp_close_move")==CLOSE_AXE?KickCameraPulse(k.phase,345,549,844):0.f;
+		const bool extraction=args.GetInt("rp_close_move")==CLOSE_AXE && k.approach==GLORY_FRONT;
+		const float plant=extraction?KickCameraPulse(k.phase,426,623,884):args.GetInt("rp_close_move")==CLOSE_AXE?KickCameraPulse(k.phase,345,549,844):0.f;
+		if(extraction) {
+			const float seat=KickCameraPulse(k.phase,390,454,541);
+			const float rip=KickCameraPulse(k.phase,650,731,873);
+			view.vieworg+=idVec3(1.7f*seat-3.1f*rip,-.55f*seat+.8f*rip,-.7f*seat+.6f*rip)*room*scale*yaw;
+		}
 		view.vieworg+=idVec3(-1.5f*plant,1.3f*plant,-4.6f*plant)*room*scale*yaw;
 		view.vieworg+=idVec3(3.2f*cut-1.6f*yank-1.2f*hit,dir*(cut-k.load),.74f*k.load-.9f*cut-1.3f*yank)*room*scale*yaw;
 		idAngles lock=((target-view.vieworg)*view.viewaxis.Transpose()).ToAngles().Normalize180();

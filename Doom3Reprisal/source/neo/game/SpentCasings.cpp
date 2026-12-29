@@ -7,6 +7,9 @@
 #include "SpentCasings.h"
 #include "CorpseGore.h"
 
+static idCVar g_casingLimit("g_casingLimit","512",CVAR_GAME|CVAR_ARCHIVE|CVAR_INTEGER|CVAR_NOCHEAT,
+	"Maximum player shell cases in flight and on the ground, 0 disables ejection",0,8192);
+
 namespace {
 // Savegames store these indices. Keep the two original shell models first.
 const char *const settledModels[] = {
@@ -175,7 +178,8 @@ struct Batch {
 	}
 };
 
-idList<Batch *> batches, dirty, onMovers, fleshBatches;
+idList<Batch *> batches, dirty, onMovers, fleshBatches, caseBatches;
+idList<idDebris *> flyingCases;
 // Registered on launch/restore and removed by the entity destructor. Avoid scanning
 // the level's entities (or all the brass batches) for each travelling pellet.
 idList<idDebris *> flyingFlesh;
@@ -207,6 +211,7 @@ void Keep( idEntity *floor, int kind, const idPhysics &physics, float scale ) {
 		batch->center = point;
 		batches.Append( batch );
 		if ( kind >= firstFleshModel ) fleshBatches.Append( batch );
+		else caseBatches.Append( batch );
 		if ( !world ) onMovers.Append( batch );
 	}
 	ShellPose &pose = batch->poses.Alloc();
@@ -573,6 +578,27 @@ idRenderModel *SpentCasings::CreateScaledModel( const idRenderModel &source, flo
 	return model;
 }
 
+int SpentCasings::CaseCount() { return counts[0]+flyingCases.Num(); }
+
+bool SpentCasings::CanEjectCase() {
+	if ( gameLocal.isMultiplayer ) return true;
+	// Bound live rigid bodies independently of the batched display limit.
+	static const int live[] = { 96, 64, 36, 20 };
+	return flyingCases.Num() < Min( g_casingLimit.GetInteger(), live[idMath::ClampInt(0,3,GorePressure())] );
+}
+
+void SpentCasings::TrackCase( idDebris &debris ) {
+	debris.spawnArgs.SetBool( "rp_spent_case", true );
+	flyingCases.AddUnique( &debris );
+}
+
+void SpentCasings::ForgetCase( idDebris &debris ) {
+	if ( debris.spawnArgs.GetBool("rp_spent_case") ) {
+		flyingCases.Remove( &debris );
+		debris.spawnArgs.Delete("rp_spent_case");
+	}
+}
+
 bool SpentCasings::FinishFlight( idDebris &debris ) {
 	if ( gameLocal.isMultiplayer || !gameLocal.world || debris.IsHidden() ) return true;
 	const idRenderModel *model = debris.GetRenderEntity()->hModel;
@@ -581,6 +607,7 @@ bool SpentCasings::FinishFlight( idDebris &debris ) {
 	while ( kind < numModels && idStr::IcmpPath( model->Name(), settledModels[kind] ) ) ++kind;
 	if ( kind == numModels ) return true;
 	const bool flesh = kind >= firstFleshModel;
+	if ( !flesh && !g_casingLimit.GetInteger() ) return true;
 	// Rejoin the normal compact charred batch after the last flame.
 	if ( flesh && debris.spawnArgs.FindKey("reprisal_dragon_loose") &&
 	     gameLocal.time - debris.spawnArgs.GetInt("reprisal_dragon_loose") < corpseGore::DRAGON_REMAINS_END_MS + 350 ) return false;
@@ -599,6 +626,7 @@ bool SpentCasings::FinishFlight( idDebris &debris ) {
 				                            physics.GetBounds().GetRadius(), debris.entityNumber, 0.0f, charred );
 			}
 			if ( charred ) gameLocal.world->TransferCharredRemains( debris, *floor, true );
+			if ( !flesh ) ForgetCase(debris);
 			Keep( floor, charred ? (kind | charredFlag) : kind, physics, flesh ? debris.spawnArgs.GetFloat( "reprisal_fragment_scale", "1" ) : 1.0f );
 			return true;
 		}
@@ -617,6 +645,15 @@ void SpentCasings::Present() {
 	const int bodies=g_corpseLimit.GetInteger();
 	const int cap=Min(Max(0,g_chunkLimit.GetInteger()-flyingFlesh.Num()),bodies<0?limits[1]:12*bodies);
 	if ( !gameLocal.isMultiplayer && !gameLocal.inCinematic ) {
+		for ( int i=0; i<4 && CaseCount()>g_casingLimit.GetInteger() && caseBatches.Num(); ++i ) {
+			Batch *old=caseBatches[0];
+			counts[0]-=old->poses.Num();
+			caseBatches.RemoveIndex(0);
+			dirty.Remove(old);
+			onMovers.Remove(old);
+			batches.Remove(old);
+			delete old;
+		}
 		for ( int i=0;i<3 && counts[1]>cap && fleshBatches.Num();++i ) {
 			Batch *old=fleshBatches[0];
 			counts[1]-=old->poses.Num();
@@ -649,6 +686,7 @@ void SpentCasings::Present() {
 			counts[b->kind >= firstFleshModel] -= b->poses.Num();
 			batches.Remove( b );
 			if ( b->kind >= firstFleshModel ) fleshBatches.Remove( b );
+			else caseBatches.Remove( b );
 			onMovers.RemoveIndex( i );
 			delete b;
 		}
@@ -656,6 +694,8 @@ void SpentCasings::Present() {
 }
 
 void SpentCasings::Clear() {
+	caseBatches.Clear();
+	flyingCases.Clear();
 	dirty.Clear();
 	onMovers.Clear();
 	fleshBatches.Clear();
@@ -716,6 +756,7 @@ void SpentCasings::Restore( idRestoreGame *file ) {
 		}
 		counts[flesh] += size;
 		if ( flesh ) fleshBatches.Append( b );
+		else caseBatches.Append( b );
 		if ( b->support.GetEntityNum() != ENTITYNUM_WORLD ) onMovers.Append( b );
 		Dirty( b );
 	}

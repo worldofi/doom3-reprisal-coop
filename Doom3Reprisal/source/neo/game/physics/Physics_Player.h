@@ -118,6 +118,7 @@ public:
 	float					GetStepUp( void ) const;
 	bool					IsCrouching( void ) const;
 	bool					OnLadder( void ) const;
+	const idVec3 &			LadderNormal() const { return ladderNormal; }
 	const idVec3 &			PlayerGetOrigin( void ) const;	// != GetOrigin
 	const idVec3 &			GetClientOrigin( void ) const;
 

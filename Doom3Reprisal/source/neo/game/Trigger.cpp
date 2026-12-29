@@ -31,6 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "script/Script_Thread.h"
 #include "Player.h"
 #include "Trigger.h"
+#include "ai/EscortHazards.h"
 
 /*
 ===============================================================================
@@ -1021,6 +1022,11 @@ void idTrigger_Hurt::Event_Touch( idEntity *other, trace_t *trace ) {
 		return;
 	}
 	if ( on && other && gameLocal.time >= nextTime ) {
+		// A crouching guard can still graze the box around a flame. Don't
+		// consume the trap's cooldown or protect the player in that case.
+		if ( !gameLocal.isMultiplayer && other->spawnArgs.GetBool("reprisal_ally") &&
+		     other->spawnArgs.GetInt("rp_escort") && !other->spawnArgs.GetInt("reprisal_test_desk") &&
+		     Escort::FireJet(*this) ) return;
 		damage = spawnArgs.GetString( "def_damage", "damage_painTrigger" );
 		other->Damage( NULL, NULL, vec3_origin, damage, 1.0f, INVALID_JOINT );
 

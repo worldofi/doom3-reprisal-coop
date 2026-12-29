@@ -152,12 +152,43 @@ idMD5Mesh::~idMD5Mesh() {
 	}
 }
 
+// Holmes keeps the embedded SMG, the guard's joint numbers and all the
+// saved animation slots. Substitute just the uniform at model load, using
+// the player's local Marine mesh. No per-frame attachment or duplicate AI.
+static const char *escortMarine = "models/reprisal/escort/holmes.md5mesh";
+static const char *escortRig = "models/md5/monsters/zombies/zsec_machinegun/zsecmachinegun.md5mesh";
+
+static bool ReadMarineUniform( idLexer &body, const idRenderModel &model, idList<int> &links, int &surfaces ) {
+	if ( !body.LoadFile( "models/md5/chars/marine.md5mesh" ) || !body.SkipUntilString("numJoints") ) return false;
+	const int count = body.ParseInt();
+	if ( count < 1 || count > 256 || !body.CheckTokenString("numMeshes") ) return false;
+	surfaces = body.ParseInt();
+	if ( surfaces < 1 || surfaces > 128 || !body.SkipUntilString("joints") || !body.CheckTokenString("{") ) return false;
+	links.SetNum( count );
+	idToken key;
+	for ( int j=0; j<count; ++j ) {
+		if ( !body.ReadToken(&key) ) return false;
+		// The guard collapses the pelvis and left palm helpers.
+		const char *joint = key.c_str();
+		if ( !key.Icmp("Body") ) joint = "Body2";
+		else if ( !key.Icmp("Lhand1") || !key.Icmp("LHANDCONNECTOR") ) joint = "Lhand";
+		else if ( !key.Icmp("RHANDCONNECTOR") ) joint = "Rhand1";
+		else if ( !key.Icmp("chair") || !key.Icmp("eyecontrol") ) joint = "origin";
+		links[j] = model.GetJointHandle( joint );
+		// If another add-on changes the skeleton, retain the intact guard
+		// rig rather than passing an invalid joint to the skinning code.
+		if ( links[j] == INVALID_JOINT ) return false;
+		body.SkipRestOfLine();
+	}
+	return body.CheckTokenString("}") != 0;
+}
+
 /*
 ====================
 idMD5Mesh::ParseMesh
 ====================
 */
-void idMD5Mesh::ParseMesh( idLexer &parser, int numJoints, const idJointMat *joints, bool mirrorY, const idRenderModel &model ) {
+bool idMD5Mesh::ParseMesh( idLexer &parser, int numJoints, const idJointMat *joints, bool mirrorY, const idRenderModel &model, const idList<int> *jointMap, bool weaponOnly ) {
 	idToken		token;
 	idToken		name;
 	int			num;
@@ -200,6 +231,10 @@ void idMD5Mesh::ParseMesh( idLexer &parser, int numJoints, const idJointMat *joi
 	parser.ReadToken( &token );
 	shaderName = token;
 
+	if ( weaponOnly && shaderName.Icmpn("models/weapons/",15) ) {
+		parser.SkipBracedSection( false );
+		return false;
+	}
 	shader = declManager->FindMaterial( shaderName );
 
 	//
@@ -278,6 +313,10 @@ void idMD5Mesh::ParseMesh( idLexer &parser, int numJoints, const idJointMat *joi
 		parser.ParseInt();
 
 		jointnum = parser.ParseInt();
+		if ( jointMap ) {
+			if ( jointnum < 0 || jointnum >= jointMap->Num() ) parser.Error( "Invalid Marine weight joint %d", jointnum );
+			jointnum = (*jointMap)[jointnum];
+		}
 		if ( ( jointnum < 0 ) || ( jointnum >= numJoints ) ) {
 			parser.Error( "Joint Index out of range(%d): %d", numJoints, jointnum );
 		}
@@ -374,6 +413,7 @@ void idMD5Mesh::ParseMesh( idLexer &parser, int numJoints, const idJointMat *joi
 	}
 	deformInfo = R_BuildDeformInfo( texCoords.Num(), verts, tris.Num(), tris.Ptr(), shader->UseUnsmoothedTangents() );
 	Mem_FreeA( verts, onStack );
+	return true;
 }
 
 /*
@@ -717,7 +757,8 @@ void idRenderModelMD5::LoadModel() {
 	purged = false;
 	capSurfaceBase = 0;
 
-	if ( !parser.LoadFile( name ) ) {
+	const char *sourcePath = !name.Icmp( escortMarine ) ? escortRig : name.c_str();
+	if ( !parser.LoadFile( sourcePath ) ) {
 		MakeDefaultModel();
 		return;
 	}
@@ -752,7 +793,6 @@ void idRenderModelMD5::LoadModel() {
 		parser.Error( "Invalid size: %d", num );
 	}
 	meshes.SetGranularity( 1 );
-	meshes.SetNum( num );
 	if ( parser.CheckTokenString( "goreCapLayout" ) ) {
 		const int revision = parser.ParseInt();
 		if ( revision < 1 || revision > 32767 || num > 65536 ) parser.Error( "Invalid corpse cap layout" );
@@ -786,10 +826,25 @@ void idRenderModelMD5::LoadModel() {
 		jointNames.Add( idStr::IHash( joints[i].name.c_str() ), i );
 	}
 
-	for( i = 0; i < meshes.Num(); i++ ) {
+	// Read all uniform surfaces, including arms and shadows split out by
+	// HD packs. Retain the gun and flashes from the original animated rig.
+	idLexer uniform( LEXFL_ALLOWPATHNAMES | LEXFL_NOSTRINGESCAPECHARS );
+	idList<int> links;
+	int extra = 0;
+	const bool marine = !name.Icmp( escortMarine ) && ReadMarineUniform( uniform, *this, links, extra );
+	if ( !marine ) extra = 0;
+	if ( extra && num > 65536 ) parser.Error( "Invalid escort mesh count" );
+	meshes.SetNum( num + extra );
+	int used = 0;
+	for( i = 0; i < num; i++ ) {
 		parser.ExpectTokenString( "mesh" );
-		meshes[ i ].ParseMesh( parser, defaultPose.Num(), poseMat3, mirrorY, *this );
+		if ( meshes[used].ParseMesh( parser, defaultPose.Num(), poseMat3, mirrorY, *this, NULL, marine ) ) ++used;
 	}
+	for ( i = 0; i < extra; ++i ) {
+		uniform.ExpectTokenString( "mesh" );
+		meshes[used++].ParseMesh( uniform, defaultPose.Num(), poseMat3, mirrorY, *this, &links, false );
+	}
+	meshes.SetNum( used, false );
 
 	//
 	// calculate the bounds of the model
@@ -799,7 +854,7 @@ void idRenderModelMD5::LoadModel() {
 	CalculateBounds( poseMat3 );
 
 	// set the timestamp for reloadmodels
-	fileSystem->ReadFile( name, NULL, &timeStamp );
+	fileSystem->ReadFile( sourcePath, NULL, &timeStamp );
 }
 
 /*

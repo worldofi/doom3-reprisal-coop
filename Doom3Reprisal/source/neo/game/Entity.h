@@ -495,6 +495,7 @@ private:
 	void					Event_CoolWound();
 	void					ClearWoundHeat();
 	void					Event_WoundAsh();
+	void                    Event_StationPulse( int mode, const idVec3 &point, const idVec3 &axis );
 	void					Event_ActivateTargets( idEntity *activator );
 	void					Event_NumTargets( void );
 	void					Event_GetTarget( float index );

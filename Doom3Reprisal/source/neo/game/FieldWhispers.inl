@@ -17,7 +17,7 @@ bool EchoDemon(idPlayer &p,const idVec3 &source,int owner,bool occluded) {
 	const bool mars=distant && idStr::FindText(gameLocal.GetMapName(),"hell",false)<0 &&
 		idStr::FindText(gameLocal.GetMapName(),"mars_city1",false)<0;
 	const bool salvo=mars && (accent%5==3 || (accent%5==0 && !story.GetBool("rp_radio_intro")));
-	const bool radio=salvo && !story.GetBool("rp_radio_skip");
+	const bool radio=salvo && CampaignHordes::MarineRadioAllowed() && !story.GetBool("rp_radio_skip");
 	const bool roar=distant && accent%5==1;
 	const idSoundShader *s=declManager->FindSound(salvo?"rp_hall_round":roar?"rp_hall_roar":sounds[index%3],false);
 	if ( !s ) return false;

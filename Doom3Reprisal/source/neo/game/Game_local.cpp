@@ -63,6 +63,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "Game_local.h"
 #include "framework/KeyInput.h"
+#include "StationLife.h"
 #include "Target.h"
 
 #ifndef GAME_DLL
@@ -1919,8 +1920,24 @@ static void PlaceHallPatrol( const idDict &sites ) {
 	marine->spawnArgs.SetBool( "reprisal_hall_extended", true );
 }
 
-// Both posts and the display are noncollectible. Keep the two original
-// guards when upgrading existing Mars City saves, including their attachments.
+// Keep the persistent post names for 2.0 saves. Move the actual guard,
+// including his head and Reaper attachment, instead of creating a second NPC.
+static const idBounds guardSeatBounds(idVec3(-10,-13,0),idVec3(14,13,46));
+static void FitBenchGuard(idEntity &guard, const idVec3 &org) {
+    // Match the guard's clip box to his seated height, above the cushion.
+    // Avoid the hand rail behind the backrest and the free seat beside him.
+    idPhysics *physics=guard.GetPhysics();
+    const int contents=physics->GetContents();
+    physics->SetClipModel(new idClipModel(idTraceModel(guardSeatBounds)),1.f);
+    physics->SetContents(contents);
+    // The map's pathfinding barrier covers the whole bench. Only this
+    // stationary guard can sit inside it. Bodies and solids still collide.
+    physics->SetClipMask(physics->GetClipMask() & ~CONTENTS_MONSTERCLIP);
+    guard.SetOrigin(org);
+    guard.spawnArgs.SetBool("rp_bench",true);
+    guard.UpdateVisuals();
+}
+
 static void PlaceReaperDetail( const idDict &sites ) {
 	if ( !gameLocal.FindEntityDef( "weapon_reaper", false ) ) return;
 	struct post_t { const char *name; const char *type; };
@@ -1933,8 +1950,7 @@ static void PlaceReaperDetail( const idDict &sites ) {
 		idEntity *existing = gameLocal.FindEntity( post.name );
 		const bool exhibit = !idStr::Icmp( post.type, "func_static" );
 		const bool monorail = !idStr::Icmp( post.name, "reprisal_monorail_guard" );
-		const bool relocate = monorail && ( !existing ||
-			( existing->GetPhysics()->GetOrigin() - idVec3( -1868, -1415, 169 ) ).LengthSqr() < 100.f );
+		const bool relocate = monorail && ( !existing || !existing->spawnArgs.GetBool("rp_bench") );
 		if ( relocate && !existing ) existing = gameLocal.FindEntity( "reprisal_bioscan_north" );
 		if ( !existing && gameLocal.world->spawnArgs.GetBool( post.name ) ) continue;
 		idVec3 org;
@@ -1968,27 +1984,35 @@ static void PlaceReaperDetail( const idDict &sites ) {
 				continue;
 			}
 			trace_t clear;
-			const idBounds box( idVec3(-16,-16,0), idVec3(16,16,74) );
-			gameLocal.clip.TraceBounds( clear, org, org, box, MASK_MONSTERSOLID, existing );
+			const int mask=monorail?(MASK_MONSTERSOLID & ~CONTENTS_MONSTERCLIP):MASK_MONSTERSOLID;
+            const idBounds box=monorail?guardSeatBounds:idBounds( idVec3(-16,-16,0), idVec3(16,16,74) );
+			gameLocal.clip.TraceBounds( clear, org, org, box, mask, existing );
 			if ( clear.fraction < 1.f ) {
-				// A save can have the player standing at the elevator column.
-				// Try the other edge of the same column, never the doorway.
-				if ( !relocate ) continue;
-				org.y -= 20.f;
-				gameLocal.clip.TraceBounds( clear, org, org, box, MASK_MONSTERSOLID, existing );
+				// Both seats are in front of Marine Command. A saved player
+                // may be standing on one of them.
+                if ( !relocate ) continue;
+                if(g_debugDamage.GetBool())gameLocal.Printf("Voss first seat blocked %d at %s\n",clear.c.entityNum,org.ToString());
+                org.y -= 32.f;
+				gameLocal.clip.TraceBounds( clear, org, org, box, mask, existing );
 				if ( clear.fraction < 1.f ) continue;
 			}
 			if ( existing ) {
-				if ( existing->name.Icmp( post.name ) ) existing->SetName( post.name );
+				if(monorail)FitBenchGuard(*existing,org);
+                if ( existing->name.Icmp( post.name ) ) existing->SetName( post.name );
 				existing->spawnArgs.Set( "name", post.name );
 				static_cast<idAI *>( existing )->RestoreMarinePost( *profile, &org, yaw );
 				gameLocal.world->spawnArgs.SetBool( post.name, true );
 				continue;
 			}
 			args.SetFloat( "angle", yaw );
+            if(monorail)args.SetBool("rp_bench",true);
 		}
 		args.SetVector( "origin", org );
-		if ( gameLocal.SpawnEntityDef( args ) ) gameLocal.world->spawnArgs.SetBool( post.name, true );
+		idEntity *created=NULL;
+        if ( gameLocal.SpawnEntityDef( args,&created ) && created ) {
+            if(monorail)FitBenchGuard(*created,org);
+            gameLocal.world->spawnArgs.SetBool( post.name, true );
+        }
 	}
 }
 
@@ -2243,6 +2267,7 @@ void idGameLocal::MapPopulate( void ) {
 	PlaceArmoryShield();
 	PlaceFireAxe();
 	PlaceCampaignReaper();
+	Station::Install();
 	CampaignHordes::ConfigureAdministrationBreach();
 	CampaignHordes::ConfigureUndergroundVent();
 	CampaignHordes::PlaceSupplies();
@@ -2595,6 +2620,7 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	PlaceArmoryShield();
 	PlaceFireAxe();
 	PlaceCampaignReaper();
+	Station::Install();
 	CampaignHordes::ConfigureAdministrationBreach();
 	CampaignHordes::ConfigureUndergroundVent();
 	CampaignHordes::PlaceSupplies();
@@ -5360,8 +5386,11 @@ bool idGameLocal::RequirementMet( idEntity *activator, const idStr &requires, in
 idGameLocal::AlertAI
 ============
 */
+#include "ai/SquadNoise.h"
 void idGameLocal::AlertAI( idEntity *ent ) {
 	if ( ent && ent->IsType( idActor::Type ) ) {
+		if(!ent->spawnArgs.GetBool("reprisal_ally") && ent->GetPhysics())
+			SquadNoise::Emit(SquadNoise::Alert,ent->GetPhysics()->GetOrigin());
 		// alert them for the next frame
 		lastAIAlertTime = time + msec;
 		lastAIAlertEntity = static_cast<idActor *>( ent );
@@ -5406,6 +5435,7 @@ void idGameLocal::RadiusDamage( const idVec3 &origin, idEntity *inflictor, idEnt
 	damageDef->GetInt( "push", va( "%d", damage * 100 ), push );
 	damageDef->GetFloat( "attackerDamageScale", "0.5", attackerDamageScale );
 	damageDef->GetFloat( "attackerPushScale", "0", attackerPushScale );
+	if(dmgPower>0 && radius>=72 && damage>=25)SquadNoise::Emit(SquadNoise::Explosion,origin);
 	if ( world && dmgPower>0 && radius>=96 && damage>=40 &&
 	     (idStr::FindText(damageDefName,"rocket",false)>=0 || idStr::FindText(damageDefName,"grenade",false)>=0 ||
 	      idStr::FindText(damageDefName,"barrel",false)>=0 || idStr::FindText(damageDefName,"bfg",false)>=0) )
@@ -5834,6 +5864,8 @@ void idGameLocal::SetCamera( idCamera *cam ) {
 	camera = cam;
 	if ( camera ) {
 		inCinematic = true;
+		if ( !isMultiplayer && client->spawnArgs.GetInt("rp_squad") )
+			idAI::ClearEscortStage();
 
 		// The finale can disconnect directly if the player skips its credits.
 		if ( camera->spawnArgs.GetBool( "disconnect" ) ) {

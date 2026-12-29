@@ -85,6 +85,7 @@ void DisableMissingBodies( idAFEntity_Base *body, const idDict &profile, int mas
 
 void corpseGore::EmitDrops( const char *particle, const idVec3 &point, idVec3 out, int seed ) {
 	if ( !g_bloodEffects.GetBool() || gameLocal.isMultiplayer ) return;
+	if ( gameLocal.world ) gameLocal.world->CountCosmeticBurst();
 	// Cull before finding a particle declaration or advancing a smoke stage.
 	// Keep direct hit cues, attack telegraphs and primary gore at every tier.
 	const int pressure=g_goreQuality.GetInteger()<0?3:GorePressure();
@@ -4583,6 +4584,19 @@ bool ChestContact( idAI *body, const idProjectile &projectile, idVec3 shotDirect
 	}
 
 	return FitTorsoHit( *body, *profile, render.chestWound, skin, shotDirection, chest, left, right, false, ballistic, wound );
+}
+
+void OpenExtractionWound(idAI &actor,const idVec3 &point,const idVec3 &forward) {
+	if(!Corpse(&actor) || actor.IsHidden() || !g_bloodEffects.GetBool()) return;
+	const idDict *profile=Profile(&actor);
+	jointHandle_t chest,left,right;
+	if(!profile || !TorsoLandmarks(actor.GetAnimator(),chest,left,right)) return;
+	chestWound_t w={};
+	modelTrace_t hit;
+	if(actor.GetModelDefHandle()>=0 && gameRenderWorld->ModelTrace(hit,actor.GetModelDefHandle(),point-forward*12,point+forward*20,0) &&
+		FitTorsoHit(actor,*profile,actor.GetRenderEntity()->chestWound,hit,forward,chest,left,right,false,true,w))
+		OpenChestWound(&actor,w,"damage_reprisal_stomp");
+	if(!g_skipFX.GetBool() && GorePressure()<2) EmitDrops("reprisal_blood_ribbon",point,-forward,gameLocal.time);
 }
 
 bool OpenChestWound( idAFEntity_Base *body, chestWound_t wound, const char *damageName ) {

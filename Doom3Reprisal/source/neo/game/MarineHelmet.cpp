@@ -230,11 +230,6 @@ void MarineHelmet::InitPlayer( idPlayer &player, bool fromSave ) {
 void MarineHelmet::BattleDamage( idPlayer &player, const char *damageName, bool hot, int damage, int absorbed ) {
 	if ( !g_decals.GetBool() || (damage<=0 && absorbed<=0) || gameLocal.inCinematic ||
 	     gameLocal.time<player.spawnArgs.GetInt("reprisal_next_suit_hit") ) return;
-	if ( player.spawnArgs.GetBool(owned) && !gameLocal.isMultiplayer && damage+absorbed>=7 ) {
-		const int before=player.spawnArgs.GetInt("rp_glass_fatigue");
-		player.spawnArgs.SetInt("rp_glass_fatigue",Min(100,before+damage+absorbed/2));
-		player.spawnArgs.SetInt("rp_glass_hit",gameLocal.time);
-	}
 	const bool scorched=hot || idStr::FindText(damageName,"plasma",false)>=0 ||
 		idStr::FindText(damageName,"fire",false)>=0 || idStr::FindText(damageName,"bfg",false)>=0 ||
 		idStr::FindText(damageName,"rocket",false)>=0 || idStr::FindText(damageName,"explosion",false)>=0;

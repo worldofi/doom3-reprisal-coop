@@ -153,12 +153,176 @@ size_t idMD5Anim::Allocated( void ) const {
 	return size;
 }
 
+#include "EscortClimb.inl"
+
+// The two survivors have different skeletons and integral weapons. Bake the
+// local marine clips once in the normal anim cache. This keeps interpolation,
+// movement, frame commands, save slots and corpse poses on their native rigs.
+bool idMD5Anim::LoadEscort( const char *filename, const char *clip, bool pistol ) {
+	if ( strchr(clip,'/') || strchr(clip,'\\') || strstr(clip,"..") ) return false;
+	const bool descending=!idStr::Icmp(clip,"ladder_down.md5anim");
+	const bool ladder=descending || !idStr::Icmp(clip,"ladder_up.md5anim");
+	const bool duct=!idStr::Icmp(clip,"crouch_walk.md5anim") || !idStr::Icmp(clip,"crouch.md5anim");
+	const char *idle=pistol?"pistol_idle.md5anim":"machinegun_idle.md5anim";
+	const bool lowReady=!idStr::Icmp(clip,pistol?"pistol_idle_down.md5anim":"machinegun_idle_down.md5anim");
+	const idStr sourceName = idStr("models/md5/characters/npcs/playermoves/") + (ladder || lowReady?idle:clip);
+	const idMD5Anim *src = animationLib.GetAnim(sourceName);
+	const idMD5Anim *guard = animationLib.GetAnim(pistol ?
+		"models/md5/monsters/zombies/zsec_pistol/aim.md5anim" :
+		"models/md5/monsters/zombies/zsec_machinegun/machinegun_stand_aim.md5anim");
+	if ( !src || !guard || !src->numFrames || src->numFrames>512 ||
+	     src->numJoints!=75 || guard->numJoints!=(pistol?64:60) ) return false;
+
+	const auto joint = [](const idMD5Anim &anim, const char *key) {
+		for(int j=0;j<anim.numJoints;j++)
+			if(!idStr::Icmp(animationLib.JointName(anim.jointInfo[j].nameIndex),key))return j;
+		return -1;
+	};
+	const int gun=joint(*guard,pistol ? "pistol" : "machinegun");
+	const int attach=joint(*src,pistol ? "PISTOL_ATTACHER" : "MGATTACHER");
+	if(gun<0 || attach<0 || joint(*guard,"barrel")<0)return false;
+
+	// Map names and parent chains, not indices. Holmes has no separate
+	// Body or Lhand1. Fold those parent transforms into the surviving bones.
+	struct link_t { int srcJoint,stopAt; };
+	link_t map[64];
+	for(int j=0;j<guard->numJoints;j++) {
+		const char *key=animationLib.JointName(guard->jointInfo[j].nameIndex);
+		if(!pistol && !idStr::Icmp(key,"Lhand"))key="Lhand1";
+		const int k=j==gun?attach:joint(*src,key);
+		const int parent=guard->jointInfo[j].parentNum;
+		map[j].srcJoint=k;
+		map[j].stopAt=parent<0?-1:map[parent].srcJoint;
+		// Barrel, flash, ejector, pads and the hidden shield keep their
+		// authored offsets on the security rig.
+		if(k<0) {
+			if(j<gun && idStr::Icmp(key,"shield") && idStr::Icmp(key,"shieldflap"))return false;
+			continue;
+		}
+		int up=src->jointInfo[k].parentNum;
+		while(up>=0 && up!=map[j].stopAt)up=src->jointInfo[up].parentNum;
+		if(up!=map[j].stopAt)return false;
+	}
+	// The player sockets sit at the palm, the integral Z-Sec meshes are
+	// authored around the receiver. Transform each from its trigger datum.
+	// Keep the original barrel and muzzle flash children on that socket.
+	const idVec3 grip=pistol?idVec3(6.57f,-4.29f,-.46f):idVec3(5.03f,-3.61f,-2.49f);
+	const idMat3 mount=pistol?idAngles(-2.13f,.41f,.24f).ToMat3():idAngles(90,0,0).ToMat3();
+	Free();
+	name=filename;
+	numFrames=src->numFrames;
+	frameRate=src->frameRate;
+	animLength=src->animLength;
+	totaldelta=src->totaldelta;
+	numJoints=guard->numJoints;
+	jointInfo=guard->jointInfo;
+	baseFrame=guard->baseFrame;
+	bounds=src->bounds;
+	if(ladder) {
+		numFrames=41; frameRate=40; animLength=1000; totaldelta.Zero();
+		bounds.SetNum(numFrames);
+		for(int j=0;j<numFrames;j++)bounds[j]=idBounds(idVec3(-38,-31,-6),idVec3(27,31,86));
+	}
+	// Source motion bounds do not include the attached gun or the helmet.
+	for(int f=0;f<numFrames;f++)bounds[f].ExpandSelf(9.f);
+	int all[75];
+	for(int j=0;j<75;j++)all[j]=j;
+	idJointQuat pose[75],upper[75];
+	if(duct || lowReady) {
+		const char *base=lowReady?(pistol?"pistol_aim.md5anim":"machinegun_aim.md5anim"):idle;
+		const idMD5Anim *ready=animationLib.GetAnim(idStr("models/md5/characters/npcs/playermoves/")+base);
+		if(!ready || ready->numJoints!=75 || !ready->numFrames)return false;
+		ready->GetSingleFrame(0,upper,all,75);
+	}
+	if((duct || lowReady) && (joint(*src,"Shoulders")!=22 || joint(*src,"Lshldr")!=23 ||
+		joint(*src,"Rshldr")!=39 || joint(*src,"loneckcontrol")!=65))return false;
+	if(ladder && (joint(*src,"Rhand")!=43 || joint(*src,"Rankle_r")!=12 || joint(*src,"Waist")!=17))return false;
+	idList<idJointQuat> frames;
+	frames.SetNum(numFrames*numJoints);
+	for(int f=0;f<numFrames;f++) {
+		src->GetSingleFrame(ladder?0:f,pose,all,75);
+		if(ladder)EscortRungs(pose,src->jointInfo.Ptr(),descending?40-f:f,attach);
+		// Lower the weapon at the shoulders, keeping the head upright.
+		// On the rifle rotate both hands together; the pistol's free arm
+		// stays at the side. The other ready poses keep their normal idle.
+		if(lowReady) {
+			for(int k=22;k<65;k++)pose[k]=upper[k];
+			idMat3 parent=mat3_identity;
+			for(int k=22;k>=0;k=src->jointInfo[k].parentNum)parent*=pose[k].q.ToMat3();
+			const idMat3 drop=parent*idAngles(pistol?72.f:64.f,0,0).ToMat3()*parent.Transpose();
+			if(!pistol)pose[23].q=(pose[23].q.ToMat3()*drop).ToQuat();
+			pose[39].q=(pose[39].q.ToMat3()*drop).ToQuat();
+		}
+		if(duct) {
+			// Keep the two individual grips, fold the shoulders over the
+			// leading knee and tuck the helmet into the low opening.
+			for(int k=22;k<75;k++)pose[k]=upper[k];
+			idMat3 parent=mat3_identity;
+			for(int k=src->jointInfo[17].parentNum;k>=0;k=src->jointInfo[k].parentNum)
+				parent*=pose[k].q.ToMat3();
+			pose[17].q=(pose[17].q.ToMat3()*parent*idAngles(33,0,0).ToMat3()*parent.Transpose()).ToQuat();
+			// Counter-rotate the shoulders around their common pivot. This
+			// keeps the two hands on the receiver, above the rising knee.
+			parent=mat3_identity;
+			for(int k=22;k>=0;k=src->jointInfo[k].parentNum)
+				parent*=pose[k].q.ToMat3();
+			const idMat3 ready=parent*idAngles(pistol?-46.f:-43.f,0,0).ToMat3()*parent.Transpose();
+			pose[23].q=(pose[23].q.ToMat3()*ready).ToQuat();
+			pose[39].q=(pose[39].q.ToMat3()*ready).ToQuat();
+			pose[65].q=(pose[65].q.ToMat3()*parent*idAngles(-27,0,0).ToMat3()*parent.Transpose()).ToQuat();
+		}
+		for(int j=0;j<numJoints;j++) {
+			idJointQuat &out=frames[f*numJoints+j];
+			const int k=map[j].srcJoint;
+			if(k<0) {out=guard->baseFrame[j];continue;}
+			out=pose[k];
+			for(int up=src->jointInfo[k].parentNum;up!=map[j].stopAt;up=src->jointInfo[up].parentNum) {
+				const idMat3 parent=pose[up].q.ToMat3();
+				out.t=pose[up].t+out.t*parent;
+				out.q=(out.q.ToMat3()*parent).ToQuat();
+			}
+			if(j==gun && !ladder) {
+				const idMat3 axis=out.q.ToMat3();
+				out.t+=grip*axis;
+				out.q=(mount*axis).ToQuat();
+			}
+			if(out.q.w<0.f)out.q=-out.q;
+		}
+	}
+	// Only store changing components, just like a regular MD5 clip.
+	const auto value=[](const idJointQuat &p,int k){return k<3?p.t[k]:p.q[k-3];};
+	numAnimatedComponents=0;
+	for(int j=0;j<numJoints;j++) {
+		baseFrame[j]=frames[j];
+		jointAnimInfo_t &info=jointInfo[j];
+		info.firstComponent=numAnimatedComponents;
+		info.animBits=0;
+		for(int k=0;k<6;k++)for(int f=1;f<numFrames;f++) {
+			if(value(frames[f*numJoints+j],k)!=value(frames[j],k)) {
+				info.animBits|=1<<k;
+				numAnimatedComponents++;
+				break;
+			}
+		}
+		if(!info.animBits)info.firstComponent=0;
+	}
+	componentFrames.SetNum(numFrames*numAnimatedComponents);
+	int index=0;
+	for(int f=0;f<numFrames;f++)for(int j=0;j<numJoints;j++)for(int k=0;k<6;k++)
+		if(jointInfo[j].animBits & (1<<k))componentFrames[index++]=value(frames[f*numJoints+j],k);
+	return true;
+}
+
 /*
 ====================
 idMD5Anim::LoadAnim
 ====================
 */
 bool idMD5Anim::LoadAnim( const char *filename ) {
+	const char ryan[]="models/reprisal/escort/ryan/";
+	const char holmes[]="models/reprisal/escort/holmes/";
+	if(!idStr::Icmpn(filename,ryan,sizeof(ryan)-1))return LoadEscort(filename,filename+sizeof(ryan)-1,true);
+	if(!idStr::Icmpn(filename,holmes,sizeof(holmes)-1))return LoadEscort(filename,filename+sizeof(holmes)-1,false);
 	int		version;
 	idLexer	parser( LEXFL_ALLOWPATHNAMES | LEXFL_NOSTRINGESCAPECHARS | LEXFL_NOSTRINGCONCAT );
 	idToken	token;

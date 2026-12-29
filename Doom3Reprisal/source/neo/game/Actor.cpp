@@ -40,6 +40,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "CorpseGore.h"
 #include "PinkyLegs.h"
 #include "CampaignBosses.h"
+#include "framework/CampaignSkill.h"
 
 
 /***********************************************************************
@@ -694,6 +695,12 @@ void idActor::SetupHead( void ) {
 		return;
 	}
 
+	// The staged Mars City marine must match the survivor who takes his place.
+	if ( !gameLocal.isMultiplayer && name == "marscity2_hallway_marine_1" &&
+	     !idStr::Icmp( GetEntityDefName(), "marscity2_hallway_marine" ) &&
+	     !idStr::Icmp( spawnArgs.GetString("def_head"), "head_bloodybald" ) ) {
+		spawnArgs.Set("def_head","head_marine_helmet");
+	}
 	headModel = spawnArgs.GetString( "def_head", "" );
 	if ( headModel[ 0 ] ) {
 		jointName = spawnArgs.GetString( "head_joint" );
@@ -1547,6 +1554,7 @@ bool idActor::CheckFOV( const idVec3 &pos ) const {
 idActor::CanSee
 =====================
 */
+extern bool RP_Concealed(const idActor &,const idVec3 &,const idVec3 &);
 bool idActor::CanSee( idEntity *ent, bool useFov ) const {
 	trace_t		tr;
 	idVec3		eye;
@@ -1562,6 +1570,7 @@ bool idActor::CanSee( idEntity *ent, bool useFov ) const {
 		toPos = ent->GetPhysics()->GetOrigin();
 	}
 
+	if(ent==gameLocal.GetLocalPlayer() && RP_Concealed(*this,GetEyePosition(),toPos)) return false;
 	if ( useFov && !CheckFOV( toPos ) ) {
 		return false;
 	}
@@ -2284,6 +2293,42 @@ void idActor::Gib( const idVec3 &dir, const char *damageDefName ) {
 }
 
 
+// Scale before rounding, then account for hostile AI's fractional bonus.
+int idActor::ScaleCampaignHit( int base, float scale, const idDict &def ) {
+	const float incoming = base * scale;
+	int damage = static_cast<int>( incoming );
+	if ( !gameLocal.isMultiplayer && base > 0 && scale > 0.0f ) {
+		const char *type = def.GetString( "classname" );
+		// Authored terminal falls and map kill volumes must still do their fixed damage.
+		const bool fixed = def.GetBool( "telefrag" ) ||
+			( def.GetBool( "noGod" ) && def.GetBool( "noArmor" ) ) ||
+			!idStr::Icmp( type, "damage_fatalfall" ) || !idStr::Icmp( type, "damage_triggerhurt_1000" );
+		if ( !fixed ) {
+			static const float factors[] = { 0.5f, 1.0f, 1.5f, 2.0f, 2.5f, 3.0f };
+			// Both one-life modes use the same incoming force even when a save restores g_skill later.
+			const int skill = CampaignSkill::Tier( gameLocal.IsReaper() || gameLocal.IsUltraNightmare() ?
+				CampaignSkill::UltraNightmare : g_skill.GetInteger() );
+			const int rate=cvarSystem->GetCVarInteger("g_campaignStyle")==1 && !gameLocal.IsReaper() && !gameLocal.IsUltraNightmare() ?
+				cvarSystem->GetCVarInteger("g_campaignHits"):0;
+			damage = static_cast<int>( incoming * (rate?rate*.01f:factors[skill]) );
+			if ( damage == 0 && incoming >= 1.0f ) damage = 1;
+		}
+	}
+	return damage;
+}
+
+// Return the amount spent from this victim's own armor pool.
+int idActor::ApplyBodyArmor( int &damage, int available, const idDict &def ) {
+	if ( damage <= 0 || available <= 0 || def.GetBool( "noArmor" ) ) return 0;
+	const float ratio = gameLocal.isMultiplayer ? g_armorProtectionMP.GetFloat() : g_armorProtection.GetFloat();
+	// Round three fifths up exactly even when the result is a whole number.
+	const int saved = !gameLocal.isMultiplayer && ratio == 0.6f ?
+		static_cast<int>( ( 3LL * damage + 4 ) / 5 ) : static_cast<int>( ceil( damage * ratio ) );
+	const int absorbed = idMath::ClampInt( 0, Min( available, damage - 1 ), saved );
+	damage -= absorbed;
+	return absorbed;
+}
+
 int idActor::CampaignAttackDamage( idEntity *attacker, int damage, bool applyHit ) {
 	if ( damage <= 0 || gameLocal.isMultiplayer || attacker == this || !attacker->IsType( idAI::Type ) ) {
 		return damage;
@@ -2322,6 +2367,7 @@ calls Damage()
 ============
 */
 namespace corpseGore { void CoopWound(idAI &,const idProjectile &,int,int,const idVec3 &,const char *); }
+#include "ai/FieldHit.inl"
 void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir,
 					  const char *damageDefName, const float damageScale, const int location, const bool canBeClientDamage ) {
 
@@ -2366,12 +2412,25 @@ void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir
 		gameLocal.Error( "Unknown damageDef '%s'", damageDefName );
 	}
 
-	int	damage = damageDef->GetInt( "damage" ) * damageScale;
-	damage = GetDamageForLocation( damage, location );
+	// Only the two rescue roles have the finite armor pool. Ordinary monsters,
+	// range spectators and corpses keep their original damage and rounding.
+	const bool escort = health > 0 && !gameLocal.isMultiplayer && spawnArgs.FindKey( "rp_escort_armor" ) &&
+		spawnArgs.GetBool( "reprisal_ally" ) && spawnArgs.GetInt( "rp_escort" ) != 0;
+	const int base = damageDef->GetInt( "damage" );
+	int damage = escort ? ScaleCampaignHit( GetDamageForLocation( base, location ), damageScale, *damageDef ) :
+		GetDamageForLocation( static_cast<int>( base * damageScale ), location );
 
 	// inform the attacker that they hit someone
 	attacker->DamageFeedback( this, inflictor, damage );
 	damage = CampaignAttackDamage( attacker, damage, true );
+	if ( escort && damage > 0 ) {
+		const int armor = spawnArgs.GetInt( "rp_escort_armor" );
+		const int spent = ApplyBodyArmor( damage, armor, *damageDef );
+		if ( spent ) spawnArgs.SetInt( "rp_escort_armor", armor - spent );
+		if ( g_debugDamage.GetBool() ) gameLocal.Printf( "Escort hit %s %s hp=%d->%d armor=%d->%d\n",
+			GetName(), damageDefName, health, health - damage, armor, armor - spent );
+		if(FieldHit::Resolve(*this,*attacker,damageDefName,*damageDef,dir,location,damage))return;
+	}
 	if ( cyberPhase && damage > 0 ) {
 		if ( !soulHit ) {
 			CampaignBosses::DrainCyberPhase( *this, damage );

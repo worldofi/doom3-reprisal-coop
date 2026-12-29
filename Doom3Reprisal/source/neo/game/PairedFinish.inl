@@ -409,14 +409,22 @@ static idVec3 PairWrist( bool twins, bool right, float ms, float &roll, float &c
 }
 }
 
-bool idPlayer::PresentFinishHands( const renderView_t &view, float age ) {
-	if ( !meleeAnimator.ModelHandle() || !meleeAnimator.ModelDef() ||
-	     idStr::Icmp(meleeAnimator.ModelDef()->GetName(),"viewmodel_fists") ) return false;
+bool idPlayer::PresentFinishHands( const renderView_t &view, float age, bool press ) {
+    const float clock=age;
+    const int action=press?abs(fixtureKind):0;
+    const int refresh=action==Station::Can ? spawnArgs.GetInt("rp_refresh") : 0;
+    const bool candy=refresh==Station::Chocolate || action==Station::Snack;
+    const bool snackHand=candy && clock<1390;
+    const bool openHand=action==Station::DryPalms || action==Station::Salute || action==Station::Stretch || action==Station::Lean;
+    if(press)age=Washroom::Phase(action,clock);
+	if(!meleeAnimator.ModelHandle() || !meleeAnimator.ModelDef())return false;
+    const bool articulated=press && !idStr::Icmp(meleeAnimator.ModelDef()->GetName(),"viewmodel_grenade");
+    if(!articulated && idStr::Icmp(meleeAnimator.ModelDef()->GetName(),"viewmodel_fists"))return false;
 	const int kind=spawnArgs.GetInt(gloryStyle);
 	const bool heavy=kind==idAI::GLORY_EYE || kind==idAI::GLORY_REVENANT || kind==idAI::GLORY_PINKY || kind==idAI::GLORY_KNEE;
 	const bool twins=kind==idAI::GLORY_MAGGOT;
-	const bool push=spawnArgs.GetInt(gloryMove)==FINISH_SHOVE;
-	const bool fist=LowFist(spawnArgs);
+	const bool push=!press && spawnArgs.GetInt(gloryMove)==FINISH_SHOVE;
+	const bool fist=!press && LowFist(spawnArgs);
 	renderEntity_t hand={};
 	hand.hModel=meleeAnimator.ModelHandle();
 	meleeAnimator.CreateFrame(130,true);
@@ -438,6 +446,8 @@ bool idPlayer::PresentFinishHands( const renderView_t &view, float age ) {
 		follow=KickRamp(phase,272,447)*(1.f-KickRamp(phase,466,724));
 	}
 	const float track=fist ? follow : KickRamp(age,31,264)*(1-KickRamp(age,beat,Grapple(kind)?beat+190:764));
+    idVec3 seal=vec3_origin;
+    idMat3 foilAxis=mat3_identity;
 	for ( int i=0; i<2; ++i ) {
 		const bool right=i!=0;
 		const float side=right?-1.f:1.f;
@@ -503,11 +513,205 @@ bool idPlayer::PresentFinishHands( const renderView_t &view, float age ) {
 			roll=right?0.f:-17.f*open;
 			curl=right?0.f:open;
 		}
+        const bool taking=!right && (action==Station::Can || action==Station::Snack || action==Station::Coffee);
+        const float freeGrip=refresh==Station::Giving ? KickRamp(clock,1298,1470) :
+            (action==Station::Can && refresh==Station::Soda?KickRamp(clock,2690,2810):0);
+        const idVec3 offsetTin=articulated?idVec3(1.50f,-2.67f,.06f):idVec3(2.31f,-2.31f,.42f);
+        idMat3 tinAxis=mat3_identity;
+		if(press) {
+			// Shoulder leads, wrist follows, then the hand returns to the grip.
+			const idVec3 spot=(fixturePoint-view.vieworg)*view.viewaxis.Transpose();
+			const float lift=KickRamp(age,75,252)*(1.f-KickRamp(age,416,603));
+			const float out=KickRamp(age,116,Washroom::Contact)*(1.f-KickRamp(age,361,569));
+			const float tap=KickCameraPulse(age,264,Washroom::Contact,380);
+			const float aim=out*18.f/Max(16.f,spot.x);
+			goal.Set(5.f+4.f*lift+10.2f*out+.63f*tap,
+				9.f-3.1f*lift-4.9f*out+aim*idMath::ClampFloat(-4.f,4.f,spot.y),
+				-21.f+16.f*lift+4.25f*out+aim*idMath::ClampFloat(-4.f,4.f,spot.z));
+			roll= -9.f*lift-5.f*out;
+			curl=KickRamp(age,98,261)*(1.f-KickRamp(age,372,544));
+			if(action==Station::DryPalms) {
+                // Reach under the vent in sequence, cup the palms and
+                // alternate the leading hand so the wrists don't intersect.
+                const float t=clock-(right?52.f:0.f);
+                const float place=KickRamp(t,68,470)*(1-KickRamp(t,2310,2750));
+                const float fan=KickRamp(t,480,750)*(1-KickRamp(t,2110,2350));
+                const float pass=idMath::Sin((clock-516)*.0069f)*fan;
+                const float cup=KickCameraPulse(t,684,1052,1468)+.93f*KickCameraPulse(t,1546,1834,2201);
+                const float depth=Max(14.f,spot.x);
+                const float x=idMath::ClampFloat(9.f,11.74f,depth-6.2f);
+                const float aimY=idMath::ClampFloat(-4.3f,4.3f,spot.y*Min(1.f,(x+5.f)/depth));
+                const float aimZ=idMath::ClampFloat(-7.4f,1.9f,spot.z*Min(1.f,(x+5.f)/depth));
+                idVec3 stream(x+side*pass*1.12f,aimY+side*(3.83f-.16f*cup),
+                              aimZ-2.46f+.32f*side*pass-.10f*cup);
+                goal.Lerp(idVec3(3.2f,side*8.46f,-20.4f),stream,place);
+                curl=place*(.995f-.045f*cup-.025f*side*pass);
+                // The forearm leads into supination. Rotate back toward a
+                // neutral grip before lowering the hands out of the frame.
+                const float open=KickRamp(t,152,556)*(1-KickRamp(t,2240,2650));
+                roll=side*(3.f+3.4f*cup+2.6f*pass-46.f*(1-open));
+            } else if(taking) {
+                // Reach from below, draw the can in, rock the ring toward the
+                // thumb, then raise the rim. Separate beats for the two sips.
+                const float rest=KickRamp(clock,450,Washroom::CanRest)*(1-KickRamp(clock,Washroom::CanRest,1133));
+                const float breath=idMath::Sin(gameLocal.time*.0022f);
+                const float grab=KickRamp(clock,65,410);
+                const float draw=KickRamp(clock,421,825);
+                const float pop=KickCameraPulse(clock,759,903,1083);
+                const float raise=KickRamp(clock,1058,1518);
+                const float sip=KickCameraPulse(clock,1432,1591,1764)+.86f*KickCameraPulse(clock,1759,1927,2104);
+                const float down=KickRamp(clock,2068,2458);
+                const float away=KickRamp(clock,2394,2783);
+                const float mouth=raise*(1-down);
+                const float twist=KickCameraPulse(clock,556,912,1242);
+                tinAxis=idAngles(-9.f*draw-17.f*pop-92.f*mouth-8.f*sip+20.f*down+(7.f+.75f*breath)*rest,
+                    14.f-18.f*draw-9.f*twist-9.f*mouth+26.f*down,
+                    -7.f*draw+7.f*mouth+12.f*down).ToMat3();
+                idVec3 centerTin(18.9f-3.1f*draw-.42f*pop-6.15f*mouth-1.6f*down,
+                    1.75f+2.28f*draw-.34f*twist-3.25f*mouth+.45f*down,
+                    -.54f-1.49f*draw+.31f*pop-3.25f*mouth+.40f*sip-1.95f*down);
+                centerTin+=idVec3(.64f,2.38f+.09f*breath,-1.85f+.14f*breath)*rest;
+                centerTin.z+=.88f*KickCameraPulse(clock,1070,1263,1568);
+                if(refresh==Station::Giving) {
+                    const float offer=KickRamp(clock,788,1310), released=KickRamp(clock,1301,1480);
+                    const float retract=KickRamp(clock,1514,2228);
+                    tinAxis=idAngles(-1.f-6.f*offer,-4+12.f*offer,-7+8*offer).ToMat3();
+                    centerTin.Set(16.7f+6.6f*offer-11.4f*retract,
+                        6.46f-5.06f*offer+3.6f*released+5.9f*retract,
+                        -3.64f+3.22f*offer+1.12f*KickCameraPulse(clock,798,1061,1347)-16.8f*retract);
+                    // Match the projected handoff to the receiver's left
+                    // palm even when the player approaches at an angle.
+                    if(offer>0 && released<1) {
+                        auto *npc=Station::Ref(spawnArgs,"rp_offer");
+                        if(npc && npc->IsType(idAI::Type) && npc->GetAnimator()) {
+                            const auto joint=npc->GetAnimator()->GetJointHandle("Lhand");
+                            idVec3 org;idMat3 xyz;
+                            if(joint!=INVALID_JOINT && static_cast<idAI*>(npc)->GetJointWorldTransform(joint,gameLocal.time,org,xyz)) {
+                                org+=idVec3(1.71f,-3.18f,.31f)*npc->GetRenderEntity()->axis;
+                                const idVec3 target=(org-view.vieworg)*view.viewaxis.Transpose();
+                                if(target.x>5.f){
+                                    const float align=offer*(1-released);
+                                    centerTin.y+=align*idMath::ClampFloat(-6,6,target.y*centerTin.x/target.x-centerTin.y);
+                                    centerTin.z+=align*idMath::ClampFloat(-5,5,target.z*centerTin.x/target.x-centerTin.z);
+                                }
+                            }
+                        }
+                    }
+                } else if(refresh==Station::Soda && clock>2072) {
+                    const float squeeze=KickCameraPulse(clock,2208,2406,2574);
+                    const float load=KickCameraPulse(clock,2334,2552,2742);
+                    const float send=KickRamp(clock,2550,2750);
+                    const float finish=KickRamp(clock,2750,3074);
+                    centerTin+=idVec3(-3.7f*load+7.6f*send-13.f*finish,2.23f*load-2.f*send+6.4f*finish,
+                        1.65f*squeeze-2.0f*load+5.48f*send-20.f*finish);
+                    tinAxis=idAngles(-4.f*squeeze+28.f*load-39.f*send,21.f*load-47.f*send,13.f*squeeze).ToMat3()*tinAxis;
+                } else if(refresh==Station::Java) {
+                    const float ready=KickRamp(clock,338,Washroom::CanRest);
+                    const float lift=KickRamp(clock,800,1415)*(1-KickRamp(clock,1644,2210));
+                    const float gulp=KickCameraPulse(clock,1308,1500,1784);
+                    const float tip=KickCameraPulse(clock,1210,1565,1945);
+                    const float settle=KickCameraPulse(clock,1840,2120,2243);
+                    const float restCup=ready*(1-lift);
+                    tinAxis=idAngles(-5.f-82.f*lift-8.f*tip,8.f-9.f*lift,-5.f+5.f*lift).ToMat3();
+                    centerTin.Set(17.8f-1.42f*ready-8.34f*lift-5.f*away,
+                        3.2f+3.06f*ready-5.82f*lift+6.f*away+.08f*breath*restCup,
+                        -2.35f-1.67f*ready-.94f*lift+.52f*gulp-.19f*settle-17.f*away+.14f*breath*restCup);
+                } else if(refresh==Station::Chocolate){
+                    const float strip=KickCameraPulse(clock,538,836,1157);
+                    const float mouth=KickRamp(clock,1112,1501)*(1-KickRamp(clock,2027,2397));
+                    const float away=KickRamp(clock,2325,2840);
+                    tinAxis=idAngles(-5.f-51.f*mouth-6.f*sip,8.f+3.f*strip-7.f*mouth,
+                        -5+6.f*strip+4.f*mouth).ToMat3();
+                    centerTin.Set(17.8f-2.4f*strip-8.5f*mouth-5.f*away,3.f+.8f*strip-2.55f*mouth+6*away,
+                        -2.35f+1.6f*strip-2.65f*mouth+.45f*sip-17.f*away);
+                    const float held=KickRamp(clock,270,Washroom::SnackRest)*(1-KickRamp(clock,Washroom::SnackRest,827));
+                    centerTin+=idVec3(-1.3f,3.55f+.08f*breath,-2.37f+.13f*breath)*held;
+                }
+                idVec3 carry=centerTin-offsetTin*tinAxis;
+                goal.Lerp(idVec3(4,8,-20),carry,grab);
+                goal.y+=1.38f*KickCameraPulse(clock,65,261,405);
+                if(refresh!=Station::Soda)goal+=idVec3(-1.f,1.f,-3.f)*away;
+                roll=0;
+                curl=Max(freeGrip,(.94f-.66f*KickRamp(clock,313,468))*(1-away));
+            } else if(action==Station::Wipe) {
+                const float sweep=idMath::Sin((clock-318)*.016f);
+                goal.y-=6.9f*sweep*out;goal.z+=1.75f*out*idMath::Sin((clock-275)*.024f);
+                roll-=sweep*19.f;
+            } else if(action==Station::Salute) {
+                const float wind=KickRamp(clock,297,658)*(1-KickRamp(clock,955,1298));
+                goal.Lerp(idVec3(4,side*8,-23),idVec3(6.34f,side*6.86f,3.55f),wind);
+                goal.x+=3.8f*KickCameraPulse(clock,39,281,493);
+                goal.z+=6.7f*KickCameraPulse(clock,82,321,455);
+                roll=side*(78.f*wind);
+                curl=.96f;
+            } else if(action==Station::Punch) {
+                const float wind=KickCameraPulse(clock,33,168,315);
+                const float jab=KickCameraPulse(clock,163,315,497);
+                const float follow=KickCameraPulse(clock,305,424,753);
+                goal.Set(6.f+3.f*wind+12.6f*jab+4.4f*follow,side*(8.9f+wind-8.6f*jab-3.1f*follow),
+                    -18.f+12.f*wind+17.6f*jab+8.8f*follow);
+                roll=side*(29.f*jab-7.f*wind);curl=0;
+            } else if(action==Station::Stretch) {
+                const float t=clock-(right?190.f:0);
+                const float lift=KickRamp(t,10,587)*(1-KickRamp(t,1974,2575));
+                const float flip=KickRamp(t,316,876)*(1-KickRamp(t,1587,2192));
+                const float flex=KickCameraPulse(t,829,1111,1424)+.74f*KickCameraPulse(t,1402,1626,1865);
+                goal.Set(5+7.82f*lift+1.23f*flex,side*(9.f-4.f*lift+.78f*flip),-21+16.45f*lift+.7f*flip+.65f*flex);
+                roll=side*(-65+76*flip+7*flex);
+                curl=.39f+.6f*flip-.69f*flex;
+            } else if(action==Station::Lean){
+                const float t=clock-(right?77.f:0.f);
+                const float drop=KickRamp(t,36,554)*(1-KickRamp(t,1290,1810));
+                const float plant=KickRamp(t,326,537)*(1-KickRamp(t,1325,1457));
+                // Use the physical rail frame for both wrists. Pitching the
+                // camera must not rotate the hands around the bar.
+                const auto rail=idAngles(0,spawnArgs.GetFloat("rp_lean_yaw"),0).ToMat3();
+                const idVec3 seat=fixturePoint+idVec3(-2.87f,side*8.f,1.34f)*rail;
+                idVec3 local=(seat-view.vieworg)*view.viewaxis.Transpose();
+                local.x=idMath::ClampFloat(4.5f,21.5f,local.x);
+                goal.Lerp(idVec3(4,side*8.6f,-23),local,drop);
+                goal.z+=3.7f*KickCameraPulse(t,113,317,548);
+                roll=side*(-119.f-54.f*plant);
+                curl=.88f-.57f*plant;
+            } else if(action==Station::Extinguisher || action==Station::Hatch || action==Station::Oven){
+                const float pull=KickRamp(clock,304,689)*(1-KickRamp(clock,737,961));
+                goal.x-=(action==Station::Hatch?7.f:2.35f)*pull;
+                goal.y+=3.5f*pull;
+                goal.z+=1.13f*pull;
+                curl*=1-.8f*pull;
+                roll-=23.f*pull;
+            } else if(action==Station::Window || action==Station::Tank) {
+                // The elbow follows through later than the knuckles on each
+                // impact. Keep the two contacts on the same spot on the glass.
+                const float wind=KickRamp(clock,58,237)*(1-KickRamp(clock,737,1153));
+                const float once=KickCameraPulse(clock,201,308,427);
+                const float twice=KickCameraPulse(clock,416,537,692);
+                const float recoil=KickCameraPulse(clock,312,395,509)+KickCameraPulse(clock,546,668,835);
+                const float knock=once+.96f*twice;
+                const float drift=KickRamp(clock,338,497);
+                goal.Set(4.2f+7.86f*wind+4.14f*knock-.62f*recoil,
+                    8.6f-4.65f*wind-1.49f*knock+.2f*drift+.4f*recoil,
+                    -19.2f+17.15f*wind-.47f*knock+.38f*recoil-.18f*drift);
+                roll=-49.f*wind+8.f*knock-4.f*recoil;
+                curl=.23f*KickCameraPulse(clock,54,151,257)+.38f*KickCameraPulse(clock,666,835,1066);
+            } else if(action==Station::Drawers) {
+                goal.x-=5.f*KickRamp(clock,297,511)*lift;
+                curl*=1.f-.8f*KickRamp(clock,248,350);
+            }
+            if(right && snackHand) {
+                const float grab=KickRamp(clock,Washroom::SnackRest,754)*(1-KickRamp(clock,1046,1250));
+                const float tug=KickCameraPulse(clock,703,879,1200);
+                goal.Lerp(idVec3(6,-11,-20.4f),seal+idVec3(-2.01f,-3.25f,-1.98f),grab);
+                curl=.98f-.72f*tug;roll=-87.f*grab;
+            } else if((right && !openHand && action!=Station::Punch) || (!right && (action==Station::Salute || action==Station::Punch))) {
+                goal.Set(-1,side*12,-29); curl=roll=0.f;
+            }
+		}
 		const float depth=Max(12.f,center.x);
-		goal.y+=track*idMath::ClampFloat(-3.2f,3.2f,center.y*goal.x/depth);
-		goal.z+=track*idMath::ClampFloat(-3.5f,3.5f,center.z*goal.x/depth);
-		const float extend=fist ? follow : push ? KickCameraPulse(age,90,SHOVE_AT,438) : KickRamp(age,150,505)*(1.f-KickRamp(age,Grapple(kind)?beat:627.f,Grapple(kind)?beat+198:864.f));
-		const idVec3 start=separate ? idVec3(-5.4f+1.4f*extend,side*7.9f,-10.1f+1.4f*extend)
+		goal.y+=(press?0.f:track)*idMath::ClampFloat(-3.2f,3.2f,center.y*goal.x/depth);
+		goal.z+=(press?0.f:track)*idMath::ClampFloat(-3.5f,3.5f,center.z*goal.x/depth);
+		const float extend=press ? KickRamp(age,117,302)*(1-KickRamp(age,370,575)) : fist ? follow : push ? KickCameraPulse(age,90,SHOVE_AT,438) : KickRamp(age,150,505)*(1.f-KickRamp(age,Grapple(kind)?beat:627.f,Grapple(kind)?beat+198:864.f));
+		const idVec3 start=press ? idVec3(-2.f+3.8f*extend,side*7.9f,-10.7f+1.4f*extend) : separate ? idVec3(-5.4f+1.4f*extend,side*7.9f,-10.1f+1.4f*extend)
 		                            : idVec3(-1.5f+3.4f*extend,side*6.2f,-8.2f+1.7f*extend);
 		idVec3 reach=goal-start, bend;
 		const float distance=reach.Normalize();
@@ -526,23 +730,97 @@ bool idPlayer::PresentFinishHands( const renderView_t &view, float age ) {
 		}
 		if ( fist && right ) fingers=axis*.75f+idVec3(.85f,1.12f*follow,.12f);
 		if ( push && !right ) fingers.Set(.24f,-.21f,1.f);
+		if ( press && !right ) fingers.Set(.98f,-.335f,.36f);
+        if(action==Station::DryPalms)fingers.Set(1.f,-side*.28f,.42f+.04f*side*idMath::Sin(clock*.0069f));
+        if(action==Station::Salute)fingers.Set(.56f,.76f,.31f);
+        if(action==Station::Punch)fingers.Set(1.f,.08f,.24f);
+        if(action==Station::Stretch)fingers.Set(.59f,-side*.22f,.77f);
+        if(action==Station::Lean)fingers=idAngles(13.f,spawnArgs.GetFloat("rp_lean_yaw")-side*7.f,0).ToForward()*view.viewaxis.Transpose();
+        if(right && snackHand)fingers.Set(.68f,.70f,.33f);
+        if(taking)fingers=(articulated?idVec3(.83f,-.558f,0):idVec3(.89f,-.456f,0))*tinAxis;
+        if(!right && (action==Station::Window || action==Station::Tank)){
+            const float beat=KickCameraPulse(clock,201,308,427)+KickCameraPulse(clock,416,537,692);
+            fingers.Set(.56f+.23f*beat,-.63f+.08f*beat,.81f-.24f*beat);
+        }
 		if ( close==CLOSE_PLUG && right==(spawnArgs.GetInt("rp_plug_port")==2) ) fingers.Set(.18f,-side*.1f,1);
 		if ( kind==idAI::GLORY_EYE && right ) fingers.Set(1,.12f,.09f);
 		fingers.Normalize();
-		const idMat3 wristTurn=OffhandBoneRotation(base,fingers)*idRotation(vec3_origin,fingers,roll).ToMat3();
+		idMat3 wristTurn=OffhandBoneRotation(base,fingers)*idRotation(vec3_origin,fingers,roll).ToMat3();
+        if(!articulated && action==Station::DryPalms && mid>=0) {
+            // Recover the inward bend of the resting fist. Unlike thumb
+            // placement this is a reliable palm normal on both hand rigs.
+            idVec3 x=base;x.Normalize();
+            idVec3 z=m[mid].ToVec3()-index;z-=x*(z*x);
+            idVec3 out(0,0,1);out-=fingers*(fingers*out);
+            if(z.Normalize()>.01f && out.Normalize()>.01f)
+                wristTurn=idMat3(x,z.Cross(x),z).Transpose()*idMat3(fingers,out.Cross(fingers),out)*idRotation(vec3_origin,fingers,roll).ToMat3();
+        }
+        if(taking) {
+            // Recover the palm frame from the actual rig. Both split and
+            // grouped fingers have a thumb anchor towards the top of the grip.
+            if(!articulated && thumb>=0) {
+                idVec3 x=base; x.Normalize();
+                idVec3 z=m[thumb].ToVec3()-c; z-=x*(z*x);
+                if(z.Normalize()>.01f) {
+                    const idVec3 top=tinAxis[2];
+                    wristTurn=idMat3(x,z.Cross(x),z).Transpose()*idMat3(fingers,top.Cross(fingers),top);
+                }
+            }
+            if(candy && snackHand) {
+                // Both hands track one crimped corner. The tab follows
+                // the right fingers once the seam gives way.
+                const float tear=KickRamp(clock,866,1033);
+                const float pull=KickRamp(clock,944,1270);
+                seal=goal+(offsetTin+idVec3(0,-.87f,3.11f))*tinAxis+
+                     idVec3(-.72f*tear-1.6f*pull,-2.61f*tear-7.4f*pull,1.1f*tear-19.71f*pull);
+                foilAxis=idAngles(36*pull,18*tear,-47*tear).ToMat3()*tinAxis;
+            }
+            if(fixtureKind==-Station::Can && clock<(refresh==Station::Giving?1318.f:refresh==Station::Soda?2742.f:2790.f)) {
+                renderEntity_t can={};
+                can.axis=tinAxis*view.viewaxis;
+                can.origin=view.vieworg+(goal+offsetTin*tinAxis)*view.viewaxis;
+                can.allowSurfaceInViewID=entityNumber+1;
+                can.weaponDepthHack=WEAPON_DEPTH_FOREGROUND;
+                can.noShadow=can.noSelfShadow=true;
+                for(int i=0;i<4;i++)can.shaderParms[i]=1;
+                const int left=refresh==Station::Java ? spawnArgs.GetInt("rp_coffee_left","3") : 3;
+                const char *cup=left==2?"mocha2":left==1?"mocha1":left==0?"mocha0":"mocha";
+                const int offer=refresh==Station::Giving?spawnArgs.GetInt("rp_gift"):0;
+                const char *prop=offer==Station::Chocolate?"idbar":offer==Station::Java?"mocha":refresh==Station::Java?cup:candy?(clock<892?"idbar":"bite"):
+                    refresh==Station::Soda && clock>=2410?"dent2":refresh==Station::Soda && clock>=2335?"dent1":"drink";
+                can.hModel=renderModelManager->FindModel(Station::Prop(prop));
+                can.bounds=can.hModel->Bounds(&can);
+                SubmitHeldModel(can,drinkModelHandle);
+                if(refresh==Station::Soda && clock<2335) {
+                can.origin+=can.axis[2]*2.144f;
+                can.axis=idAngles(-49.f*KickCameraPulse(clock,809,904,1056),0,0).ToMat3()*can.axis;
+                can.hModel=renderModelManager->FindModel("models/reprisal/station/pull.ase");
+                can.bounds=can.hModel->Bounds(&can);
+                SubmitHeldModel(can,drinkTabHandle);
+                } else if(candy && clock>=892 && clock<1236){
+                    can.origin=view.vieworg+(seal+foilAxis[1]*.83f)*view.viewaxis;
+                    can.axis=foilAxis*view.viewaxis;
+                    can.hModel=renderModelManager->FindModel(Station::Prop("tab"));
+                    can.bounds=can.hModel->Bounds(&can);
+                    SubmitHeldModel(can,drinkTabHandle);
+                } else if(drinkTabHandle>=0){
+                    gameRenderWorld->FreeEntityDef(drinkTabHandle);drinkTabHandle=-1;
+                }
+            } else if(clock>=1318)FreeDrinkModels();
+        }
 		// The knuckles open before the grip and close together through contact.
 		idMat3 uncurl=mat3_identity;
-		if ( mid>=0 && curl>.001f ) {
+		if ( !articulated && mid>=0 && curl>.001f ) {
 			const idVec3 distal=m[mid].ToVec3()-index;
 			idVec3 line=base; line.Normalize();
-			idVec3 to; to.Lerp(distal,line*distal.Length(),curl*.78f);
+			idVec3 to; to.Lerp(distal,line*distal.Length(),curl*(press?.93f:.78f));
 			uncurl=OffhandBoneRotation(distal,to);
 		}
 		// Extend each phalanx independently. The thumb opposes the curled
 		// fingers rather than being carried rigidly through the caught surface.
 		idMat3 tips=uncurl*wristTurn, thumbTurn=wristTurn;
 		idVec3 middle=vec3_origin, thumbBase=vec3_origin;
-		const bool spread=(push || Grapple(kind)) && mid>=0 && distalJoint>=0 && thumb>=0 && curl>.001f;
+		const bool spread=!articulated && (press || push || Grapple(kind)) && mid>=0 && distalJoint>=0 && thumb>=0 && curl>.001f;
 		if ( spread ) {
 			middle=m[mid].ToVec3();
 			thumbBase=m[thumb].ToVec3();
@@ -550,27 +828,214 @@ bool idPlayer::PresentFinishHands( const renderView_t &view, float age ) {
 			idVec3 straight=middle-index; straight.Normalize();
 			idVec3 line; line.Lerp(last,straight*last.Length(),Min(1.f,curl*1.18f));
 			tips=OffhandBoneRotation(last,line)*tips;
-			thumbTurn*=idRotation(vec3_origin,idVec3(0,0,1),side*curl*25).ToMat3();
+			thumbTurn*=idRotation(vec3_origin,idVec3(0,0,1),side*curl*(press?-9.f:25.f)).ToMat3();
+
 		}
-		// Cache before modifying any joint. On split rigs the index, ring
+		// Lock the proximal and middle phalanges around the cylinder.
+        // Preserve the rig's segment lengths, including on split finger rigs.
+        const int thumbMid=bone("thumb2"),thumbEnd=bone("thumb3");
+        const bool fitThumb=spread && (taking || action==Station::DryPalms) &&
+            thumbMid>=0 && thumbEnd>=0;
+        idVec3 thumbHinge=vec3_origin,thumbDest=vec3_origin;
+        idMat3 thumbTip=thumbTurn;
+        if(taking && spread) {
+            const float clamp=KickRamp(clock,295,467);
+            const idVec3 proximal=middle-index, distal=m[distalJoint].ToVec3()-middle;
+            const idVec3 axis1=idVec3(-.14f,-.986f,.065f)*tinAxis;
+            const idVec3 axis2=idVec3(-.84f,-.538f,.055f)*tinAxis;
+            idVec3 first,second;
+            first.Lerp(fingers,axis1,clamp);
+            second.Lerp(fingers,axis2,clamp);
+            uncurl=OffhandBoneRotation(proximal,first*wristTurn.Transpose());
+            tips=uncurl*wristTurn;
+            tips*=OffhandBoneRotation(distal*tips,second);
+        }
+        if(fitThumb) {
+            // The pad rests on the near wall. Lift it to the ring only for
+            // the pull and settle it back before the drinking motion.
+            thumbHinge=m[thumbMid].ToVec3();
+            const idVec3 first=thumbHinge-thumbBase,second=m[thumbEnd].ToVec3()-thumbHinge;
+            idVec3 lead,tip;
+            if(taking) {
+                const float pinch=KickRamp(clock,584,812)*(1-KickRamp(clock,978,1182));
+                const float hook=KickCameraPulse(clock,801,910,1030);
+                lead.Lerp(idVec3(-.09f,-1.7f,.44f),idVec3(.64f,-.86f,1.44f),pinch);
+                tip.Lerp(idVec3(.46f,-1.25f,.03f),idVec3(1.13f,-.8f,.10f+.39f*hook),pinch);
+                lead*=tinAxis;tip*=tinAxis;
+            } else {
+                const idVec3 lateral=(thumbBase-c)*wristTurn;
+                lead=fingers+.58f*lateral;
+                tip=fingers+.21f*lateral;
+            }
+            thumbTurn=wristTurn*OffhandBoneRotation(first*wristTurn,lead);
+            thumbTip=thumbTurn*OffhandBoneRotation(second*thumbTurn,tip);
+            thumbDest=goal+(thumbBase-c)*wristTurn+first*thumbTurn;
+        }
+        // Per-digit grips on the articulated rig. Compute against the rest
+        // palette before the shoulder and elbow solver updates any parents.
+        struct DigitPose { int joint; idVec3 point; idMat3 axis; };
+        DigitPose digit[15];
+        int digitCount=0;
+        if(articulated && (taking || openHand || (snackHand && right))) {
+            const int indexBase=bone("index1"), littleBase=bone("pinky1");
+            idVec3 thumbSide=m[indexBase].ToVec3()-m[littleBase].ToVec3();
+            idVec3 forward=base;forward.Normalize();
+            thumbSide-=forward*(thumbSide*forward);thumbSide.Normalize();
+            idVec3 out;
+            if(taking)out=tinAxis[2];
+            else if(right && snackHand) {
+                out.Set(0,0,1);out-=fingers*(out*fingers);out.Normalize();
+            } else {
+                out.Set(0,side,0);out-=fingers*(out*fingers);out.Normalize();
+                out*=idRotation(vec3_origin,fingers,roll).ToMat3();
+            }
+            wristTurn=idMat3(forward,thumbSide,forward.Cross(thumbSide)).Transpose()*
+                idMat3(fingers,out,fingers.Cross(out));
+            const idVec3 palmNormal=side*fingers.Cross(out);
+            const float grasp=KickRamp(clock,295,462)*(1-freeGrip);
+            const float pinch=refresh==Station::Soda && action==Station::Can?KickRamp(clock,642,826)*(1-KickRamp(clock,965,1187)):0;
+            const float hook=KickCameraPulse(clock,801,910,1030);
+            const float handTime=clock-(right?52.f:0.f);
+            const float gather=action==Station::Stretch || (snackHand && right) || action==Station::Lean?1.88f*(1-curl): action==Station::DryPalms ? KickCameraPulse(handTime,669,1054,1483)
+                +.86f*KickCameraPulse(handTime,1534,1870,2240) : 0.f;
+            const char *names[]={"index","middle","ring","pinky","thumb"};
+            for(int f=0;f<5;f++){
+                const int root=bone(va("%s1",names[f])),hinge=bone(va("%s2",names[f]));
+                int nail=bone(va("%s3",names[f]));
+                if(f==2 && nail<0)nail=bone("rring3"); // Name on the retail rig.
+                if(root<0 || hinge<0 || nail<0)continue;
+                const idVec3 first=m[hinge].ToVec3()-m[root].ToVec3();
+                const idVec3 second=m[nail].ToVec3()-m[hinge].ToVec3();
+                idVec3 local=(m[root].ToVec3()-c)*wristTurn;
+                idVec3 target,tip,end;
+                if(taking) {
+                    idVec3 pad=local*tinAxis.Transpose()-offsetTin;
+                    if(f<4) {
+                        // Set the knuckle against the shoulder of the can,
+                        // then curl each segment around its own tangent.
+                        const float radii[]={1.43f,1.44f,1.41f,1.36f};
+                        const float r=pad.ToVec2().Length();
+                        if(r>.1f && r<radii[f]){
+                            const float fit=1+grasp*(radii[f]/r-1);
+                            pad.x*=fit;pad.y*=fit;
+                            local=(pad+offsetTin)*tinAxis;
+                        }
+                        const float squeeze=refresh==Station::Soda?KickRamp(clock,2294,2434):0;
+                        idVec3 nearSide(candy?.956f:1.264f-.14f*squeeze,-.79f,pad.z+.07f);
+                        target.Lerp(fingers,(nearSide-pad)*tinAxis,grasp);
+                        tip.Lerp(fingers,idVec3(-.72f-.22f*squeeze,candy?-.44f:-.69f,.03f)*tinAxis,grasp);
+                        end.Lerp(fingers,idVec3(-.99f,.035f,-.02f)*tinAxis,grasp);
+                    } else {
+                        idVec3 firstTarget,secondTarget;
+                        firstTarget.Lerp(idVec3(-1.57f,.24f,.89f),idVec3(-.82f,.86f,2.13f),pinch);
+                        secondTarget.Lerp(idVec3(-1.09f,-1.06f,.99f),idVec3(.17f,.25f,2.22f+.44f*hook),pinch);
+                        if(candy){firstTarget.z+=.48f;secondTarget.z+=.49f;}
+                        target=(firstTarget-pad)*tinAxis;
+                        tip=(secondTarget-firstTarget)*tinAxis;
+                        end=idVec3(.89f,-.42f,-.07f-.53f*pinch)*tinAxis;
+                    }
+                } else {
+                    // Relaxed, gently cupped open hands. The outer digits
+                    // splay a little more and follow the palm with a delay.
+                    const float t=handTime-16.f*f;
+                    const float open=KickRamp(t,164,534)*(1-KickRamp(t,2196,2610));
+                    const float loose=1.f-open;
+                    const float drift=.026f*idMath::Sin(t*.007f+.54f*f+side);
+                    const float fan[]={.106f,.021f,-.055f,-.131f,0.f};
+                    const float bend=.061f+.032f*f+drift+.067f*gather;
+                    const float splay=fan[f]*(.52f+.48f*open-.19f*gather)*(action==Station::Salute?.16f:1.f);
+                    target=fingers+out*splay+palmNormal*(bend+.32f*loose);
+                    tip=fingers+out*splay*.84f+palmNormal*(bend+.074f+.69f*loose);
+                    end=fingers+out*splay*.61f+palmNormal*(bend+.17f+1.01f*loose);
+                    if(action==Station::Lean && f!=4) {
+                        // Wrap each finger just over the edge of the rail.
+                        tip+=palmNormal*.58f;
+                        end+=palmNormal*1.35f;
+                    }
+                    if(right && snackHand && f<4) {
+                        const float tug=KickCameraPulse(clock,614,806,1148);
+                        target+=palmNormal*tug*(f<2?.11f:.68f);
+                        tip+=palmNormal*tug*(f<2?.51f:1.75f);
+                        end+=palmNormal*tug*(f<2?1.f:3.52f);
+                    }
+                    // Only the two mobile metacarpals follow the cup. Keep
+                    // the radial side stable and oppose the thumb gently.
+                    if(f==2 || f==3)
+                        local+=(palmNormal+.28f*out)*((f-1)*(.034f+.04f*gather+.059f*loose));
+                    if(f==4){
+                        target=fingers*.84f+out*(.64f-.31f*loose)+palmNormal*(.125f+.24f*loose);
+                        tip=fingers+out*(.41f-.32f*loose)+palmNormal*(.19f+.095f*gather+.31f*loose);
+                        end=fingers+out*(.09f-.24f*loose)+palmNormal*(.30f+.32f*loose);
+                    }
+                    if(right && snackHand && (f==0 || f==4)) {
+                        const float touch=KickRamp(clock,561,748)*(1-KickRamp(clock,1110,1255));
+                        const idVec3 pad=seal+foilAxis[0]*(f==0?.23f:-.23f);
+                        idVec3 aim=pad-goal-local;
+                        if(aim.Normalize()>.01f) {
+                            const idVec3 oppose=foilAxis[0]*(f==0?1.f:-1.f);
+                            target.Lerp(target,aim+oppose*.48f,touch);
+                            tip.Lerp(tip,aim-oppose*.21f,touch);
+                            end.Lerp(end,aim-oppose*.81f,touch);
+                        }
+                    }
+                }
+                idMat3 one=wristTurn*OffhandBoneRotation(first*wristTurn,target);
+                idMat3 two=one*OffhandBoneRotation(second*one,tip);
+                idMat3 three=two*OffhandBoneRotation(tip,end);
+                const idVec3 q=goal+local,w=q+first*one;
+                digit[digitCount++]={root,q,m[root].ToMat3()*one};
+                digit[digitCount++]={hinge,w,m[hinge].ToMat3()*two};
+                digit[digitCount++]={nail,w+second*two,m[nail].ToMat3()*three};
+            }
+        }
+        // Transfer forearm roll through the sleeve. A fixed amount of twist
+        // pinched the wrist when turning a palm upwards or tipping the can.
+        idMat3 lowerTurn=elbowTurn,cuffTurn=elbowTurn;
+        if(taking || openHand || (snackHand && right)) {
+            idVec3 witness=axis.ToMat3()[1];
+            idVec3 to=witness*elbowTurn.Transpose()*wristTurn;
+            to-=axis*(axis*to);
+            if(to.Normalize()>.01f) {
+                const float phi=RAD2DEG(idMath::ATan(axis*(witness.Cross(to)),witness*to));
+                lowerTurn*=idRotation(vec3_origin,axis,-phi*.24f).ToMat3();
+                cuffTurn*=idRotation(vec3_origin,axis,-phi*.79f).ToMat3();
+            }
+        }
+        // Cache before modifying any joint. On split rigs the index, ring
 		// and little finger need their own pivots to stay attached to the palm.
 		const int extra[3]={bone("index1"),bone("ring1"),bone("pinky1")};
 		idVec3 pivotBase[3];
 		for ( int f=0; f<3; ++f ) if ( extra[f]>=0 ) pivotBase[f]=m[extra[f]].ToVec3();
+		// Read both pivots before altering the joint palette.
+		idMat3 indexTurn=uncurl*wristTurn;
+		if(!articulated && press && (!right || action==Station::DryPalms) && extra[0]>=0) {
+			const int next=bone("index2");
+			if(next>=0 && next<hand.numJoints) {
+				const idVec3 delta=m[next].ToVec3()-pivotBase[0];
+				idVec3 straight;
+				straight.Lerp(delta,base*(delta.Length()/Max(.001f,base.Length())),curl);
+				indexTurn=OffhandBoneRotation(delta,straight)*wristTurn;
+			}
+		}
 		for ( int j=0; j<hand.numJoints; ++j ) {
 			const idVec3 old=m[j].ToVec3();
 			for ( const idMD5Joint *parent=&rig[j];parent;parent=parent->parent ) {
 				bool moved=false;
-				if ( curl>.001f ) for ( int f=0; f<3; ++f ) {
+				if ( !articulated && curl>.001f ) for ( int f=0; f<3; ++f ) {
 					if ( extra[f]<0 || parent!=&rig[extra[f]] ) continue;
-					const idMat3 rotate=uncurl*wristTurn;
+					const idMat3 rotate=f==0?indexTurn:uncurl*wristTurn;
 					m[j].SetTranslation(goal+(pivotBase[f]-c)*wristTurn+(old-pivotBase[f])*rotate);
 					m[j].SetRotation(m[j].ToMat3()*rotate);
 					moved=true;
 					break;
 				}
 				if ( moved ) break;
-				if ( spread && (parent==&rig[mid] || parent==&rig[thumb]) ) {
+				if(fitThumb && parent==&rig[thumbMid]) {
+                    m[j].SetTranslation(thumbDest+(old-thumbHinge)*thumbTip);
+                    m[j].SetRotation(m[j].ToMat3()*thumbTip);
+                    break;
+                }
+                if ( spread && (parent==&rig[mid] || parent==&rig[thumb]) ) {
 					const bool tip=parent==&rig[mid];
 					const idMat3 &rot=tip?tips:thumbTurn;
 					const idVec3 pivot=tip?middle:thumbBase;
@@ -581,14 +1046,21 @@ bool idPlayer::PresentFinishHands( const renderView_t &view, float age ) {
 				}
 				const bool knuckle=parent==&rig[finger], grasp=parent==&rig[palm], elbow=parent==&rig[fore];
 				if ( !knuckle && !grasp && !elbow && parent!=&rig[arm] ) continue;
-				const idMat3 turn=knuckle ? uncurl*wristTurn : grasp ? wristTurn : elbow ? elbowTurn : shoulderTurn;
+				const bool custom=(taking || action==Station::DryPalms);
+                const idMat3 turn=knuckle ? uncurl*wristTurn : grasp ? wristTurn :
+                    elbow ? ((custom && j==twist)?cuffTurn:lowerTurn) : shoulderTurn;
 				const idVec3 pivot=knuckle ? index : grasp ? c : elbow ? b : a;
 				const idVec3 dest=knuckle ? goal+base*wristTurn : grasp ? goal : elbow ? bend : start;
 				m[j].SetTranslation(dest+(old-pivot)*turn);
-				m[j].SetRotation(m[j].ToMat3()*(j==twist ? turn*idRotation(vec3_origin,axis,roll*.45f).ToMat3() : turn));
+				m[j].SetRotation(m[j].ToMat3()*(j==twist && !custom ? turn*idRotation(vec3_origin,axis,roll*.45f).ToMat3() : turn));
 				break;
 			}
 		}
+        for(int d=0;d<digitCount;d++) {
+            idJointMat &p=m[digit[d].joint];
+            p.SetTranslation(digit[d].point);
+            p.SetRotation(digit[d].axis);
+        }
 	}
 	hand.origin=view.vieworg;
 	hand.axis=view.viewaxis;
@@ -598,12 +1070,48 @@ bool idPlayer::PresentFinishHands( const renderView_t &view, float age ) {
 	hand.handSkin=ArmourGloves();
 	hand.noShadow=hand.noSelfShadow=true;
 	for ( int i=0;i<4;i++ ) hand.shaderParms[i]=1;
-	if ( PowerUpActive(INVISIBILITY) ) hand.customSkin=declManager->FindSkin("skins/fists_invis");
+	if(articulated)hand.customSkin=declManager->FindSkin("skins/reprisal/station/palms");
+    else if ( PowerUpActive(INVISIBILITY) ) hand.customSkin=declManager->FindSkin("skins/fists_invis");
 	const bool blood=g_bloodEffects.GetBool() && g_decals.GetBool() && g_goreExtras.GetBool() &&
 		spawnArgs.GetInt("reprisal_hand_stains")>0;
 	hand.shaderParms[9]=blood?corpseGore::GearMoisture(*this,"reprisal_hand_stains"):-1;
 	SubmitHeldModel(hand,kickModelHandle);
-	if ( blood && kickModelHandle>=0 && !spawnArgs.GetBool("reprisal_grip_print") && age>224 ) {
+    if(press) {
+        // The narrow outlet shades the palms from the ceiling light. Give
+        // them a little diffuse bounce from the pale front of the dryer.
+        // Only one close-up can own the view light at a time.
+        // The cafeteria and bench lights only reach the backs of the
+        // fingers. Use the same short, view-only fill under the overhang.
+        const bool atSeat=action==Station::Can && Sitting::Active(*this) && Station::City();
+        const float bounce=action==Station::DryPalms ?
+            KickRamp(clock,270,500)*(1-KickRamp(clock,2230,2540)) :
+            atSeat ? 2.45f*Sitting::Stow(*this,gameLocal.time)*(1-KickRamp(clock,2400,2740)) : 0.f;
+        if(finishOrb>=0 || (finishLight>=0 && bounce==0.f))FreeFinishEffects();
+        if(bounce>0.f) {
+            // idVec3 has an empty default constructor. An undefined lightCenter
+            // can turn lighting away from both the hand and cup.
+            renderLight_t fill;
+            memset(&fill,0,sizeof(fill));
+            fill.allowLightInViewID=entityNumber+1;
+            fill.axis=view.viewaxis;
+            fill.pointLight=fill.noShadows=fill.noSpecular=true;
+            const idVec3 local=(fixturePoint-view.vieworg)*view.viewaxis.Transpose();
+            const float scale=Min(1.f,16.f/Max(14.f,local.x));
+            fill.origin=view.vieworg+idVec3(10.f,idMath::ClampFloat(-4,4,local.y*scale),
+                4.f+idMath::ClampFloat(-7,2,local.z*scale))*view.viewaxis;
+            if(atSeat) {
+                fill.origin=view.vieworg+idVec3(10.f,3.f,-1.f)*view.viewaxis;
+                fill.lightRadius.Set(18,18,18);
+            } else fill.lightRadius.Set(12,13,14);
+            fill.shaderParms[SHADERPARM_RED]=.165f*bounce;
+            fill.shaderParms[SHADERPARM_GREEN]=.156f*bounce;
+            fill.shaderParms[SHADERPARM_BLUE]=.144f*bounce;
+            fill.shaderParms[SHADERPARM_ALPHA]=1;
+            if(finishLight<0)finishLight=gameRenderWorld->AddLightDef(&fill);
+            else gameRenderWorld->UpdateLightDef(finishLight,&fill);
+        }
+    }
+	if ( !press && blood && kickModelHandle>=0 && !spawnArgs.GetBool("reprisal_grip_print") && age>224 ) {
 		// The close-up hand rig is independent of the regular fist weapon.
 		for ( int i=0;i<2;++i ) {
 			int bone=hand.hModel->GetJointHandle(i?"Lfings1":"Rfings1");
@@ -665,11 +1173,17 @@ void idPlayer::PresentFinishKnee( float age ) {
 		if ( brace ) {
 			// Foot plants below the impact. Bend the knee toward the outside
 			// of the axe handle and preserve the rig's segment lengths.
-			const float ready=KickRamp(age,297,459)*(1-KickRamp(age,711,933));
-			const float press=KickRamp(age,381,532)*(1-KickRamp(age,706,905));
+			const bool extract=spawnArgs.GetInt(gloryApproach)==GLORY_FRONT;
+			const float ready=KickRamp(age,extract?380:297,extract?518:459)*(1-KickRamp(age,711,933));
+			const float press=KickRamp(age,extract?466:381,extract?586:532)*(1-KickRamp(age,706,905));
 			const float tug=KickCameraPulse(age,590,714,863);
 			idVec3 contact(idMath::ClampFloat(15,29,target.x-5)+4*tug,6.6f,
 				idMath::ClampFloat(35,51,target.z-12)-3*tug);
+			if (extract && spawnArgs.GetBool("rp_axe_seated")) {
+				const idVec3 cut=(spawnArgs.GetVector("rp_axe_chest")-leg.origin)*leg.axis.Transpose();
+				contact.Set(idMath::ClampFloat(14,32,cut.x-5)+2*tug,cut.y-5.3f,
+					idMath::ClampFloat(25,41,cut.z-9)-1.4f*tug);
+			}
 			idVec3 first=hip+idVec3(10,-2,-18);
 			ankle.Lerp(idVec3(-3,-8,6),first,ready);
 			ankle.Lerp(ankle,contact,press);

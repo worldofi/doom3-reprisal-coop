@@ -80,14 +80,15 @@ int idWaveFile::Open( const char* strFileName, waveformatex_t* pwfx ) {
 
 	clipBytesRemaining = -1;
 	idStr name = strFileName;
+	int firstFrame = 0, endFrame = 0;
 	if ( name.CheckExtension( ".sndclip" ) ) {
-		// Cue sheets refer to PCM frames in an Ogg from the installed game.
+		// Cue sheets address native sample frames in a local Ogg or PCM wave.
 		idLexer sheet( LEXFL_ALLOWPATHNAMES | LEXFL_NOFATALERRORS );
 		idToken source, first, end, attack, release, extra;
 		auto isFrame = []( idToken &token ) {
 			return token.type == TT_NUMBER && (token.subtype & TT_INTEGER) && token.GetIntValue() >= 0;
 		};
-		if ( !sheet.LoadFile( strFileName ) || !sheet.ReadToken( &source ) || !source.CheckExtension( ".ogg" ) ||
+		if ( !sheet.LoadFile( strFileName ) || !sheet.ReadToken( &source ) || (!source.CheckExtension( ".ogg" ) && !source.CheckExtension( ".wav" )) ||
 		     !sheet.ReadToken( &first ) || !sheet.ReadToken( &end ) || !isFrame( first ) || !isFrame( end ) ||
 		     end.GetIntValue() <= first.GetIntValue() ) return -1;
 		clipFadeIn = clipFadeOut = 0;
@@ -98,18 +99,19 @@ int idWaveFile::Open( const char* strFileName, waveformatex_t* pwfx ) {
 			const int length = end.GetIntValue() - first.GetIntValue();
 			if ( clipFadeIn > length || clipFadeOut > length - clipFadeIn ) return -1;
 		}
-		return OpenOGG( source, pwfx, first.GetIntValue(), end.GetIntValue() );
-	}
-
-	// note: used to only check for .wav when making a build
-	name.SetFileExtension( ".ogg" );
-	if ( fileSystem->ReadFile( name, NULL, NULL ) != -1 ) {
-		return OpenOGG( name, pwfx );
+		firstFrame = first.GetIntValue();
+		endFrame = end.GetIntValue();
+		if ( source.CheckExtension( ".ogg" ) ) return OpenOGG( source, pwfx, firstFrame, endFrame );
+		name = source;
+	} else {
+		idStr oggName = name;
+		oggName.SetFileExtension( ".ogg" );
+		if ( fileSystem->ReadFile( oggName, NULL, NULL ) != -1 ) return OpenOGG( oggName, pwfx );
 	}
 
 	memset( &mpwfx, 0, sizeof( waveformatextensible_t ) );
 
-	mhmmio = fileSystem->OpenFileRead( strFileName );
+	mhmmio = fileSystem->OpenFileRead( name );
 	if ( !mhmmio ) {
 		mdwSize = 0;
 		return -1;
@@ -134,6 +136,21 @@ int idWaveFile::Open( const char* strFileName, waveformatex_t* pwfx ) {
 	// After the reset, the size of the wav file is mck.cksize so store it now
 	mdwSize = mck.cksize / sizeof( short );
 	mMemSize = mck.cksize;
+
+	if ( endFrame ) {
+		const int channels = mpwfx.Format.nChannels;
+		if ( mpwfx.Format.wFormatTag != WAVE_FORMAT_TAG_PCM || mpwfx.Format.wBitsPerSample != 16 ||
+		     ( channels != 1 && channels != 2 ) || endFrame > int(mdwSize / channels) ||
+		     endFrame > (mhmmio->Length() - int(mseekBase)) / (channels * int(sizeof(short))) ) {
+			Close();
+			return -1;
+		}
+		mseekBase += firstFrame * channels * sizeof(short);
+		if ( mhmmio->Seek( mseekBase, FS_SEEK_SET ) < 0 ) { Close(); return -1; }
+		mdwSize = (endFrame - firstFrame) * channels;
+		mMemSize = mdwSize * sizeof(short);
+		clipBytesRemaining = mMemSize;
+	}
 
 	if ( mck.cksize != 0xffffffff ) {
 		if ( pwfx ) {
@@ -279,6 +296,33 @@ int idWaveFile::ResetFile( void ) {
 	return 0;
 }
 
+void idWaveFile::ApplyClipEnvelope( byte *pBuffer, int dwSizeToRead ) {
+	if ( clipBytesRemaining >= 0 ) {
+		// Bake one-shot release envelopes in the local PCM. Every playback path,
+		// including the OpenAL hardware buffer, ends on an actual zero sample.
+		if ( clipFadeIn || clipFadeOut ) {
+			const int channels = mpwfx.Format.nChannels;
+			const int frames = mdwSize / channels;
+			const int start = frames - clipBytesRemaining / (channels * int(sizeof(short)));
+			short *pcm = (short *)pBuffer;
+			const int count = dwSizeToRead / (channels * int(sizeof(short)));
+			for ( int i = 0; i < count; ++i ) {
+				const int frame = start + i;
+				float gain = 1.0f;
+				if ( frame < clipFadeIn ) {
+					const float u = float(frame) / Max( 1, clipFadeIn - 1 );
+					gain = u * u * (3.0f - 2.0f * u);
+				} else if ( frame >= frames - clipFadeOut ) {
+					const float u = float(frames - frame - 1) / Max( 1, clipFadeOut - 1 );
+					gain = u * u;
+				}
+				for ( int ch = 0; ch < channels; ++ch ) pcm[i*channels+ch] = short( pcm[i*channels+ch] * gain );
+			}
+		}
+		clipBytesRemaining -= dwSizeToRead;
+	}
+}
+
 //-----------------------------------------------------------------------------
 // Name: idWaveFile::Read()
 // Desc: Reads section of data from a wave file into pBuffer and returns
@@ -319,10 +363,12 @@ int idWaveFile::Read( byte* pBuffer, int dwSizeToRead, int *pdwSizeRead ) {
 			return -1;
 		}
 
+		if ( clipBytesRemaining >= 0 ) dwSizeToRead = Min( dwSizeToRead, clipBytesRemaining );
 		dwSizeToRead = mhmmio->Read( pBuffer, dwSizeToRead );
 		// this is hit by ogg code, which does it's own byte swapping internally
 		if ( !isOgg ) {
 			LittleRevBytes( pBuffer, 2, dwSizeToRead / 2 );
+			if ( dwSizeToRead > 0 ) ApplyClipEnvelope( pBuffer, dwSizeToRead );
 		}
 
 		if ( pdwSizeRead != NULL ) {
@@ -366,6 +412,12 @@ int idWaveFile::Seek( int offset ) {
 			return -1;
 		}
 
+		if ( clipBytesRemaining >= 0 ) {
+			if ( offset < 0 || offset > int(mMemSize) || offset % (mpwfx.Format.nChannels * sizeof(short)) != 0 ) return -1;
+			if ( mhmmio->Seek( offset + mseekBase, FS_SEEK_SET ) < 0 ) return -1;
+			clipBytesRemaining = mMemSize - offset;
+			return 0;
+		}
 		if ((int)(offset+mseekBase) == mhmmio->Tell()) {
 			return 0;
 		}

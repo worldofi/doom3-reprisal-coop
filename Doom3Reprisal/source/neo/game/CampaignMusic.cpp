@@ -80,6 +80,7 @@ Stage StageForMap( const char *name ) {
 }
 
 bool ScoreUnlocked() {
+	if (cvarSystem->GetCVarInteger("g_campaignStyle")==2) return false;
 	const bool combat = musicStartMode.GetInteger() == 1;
 	if ( score.stage == AfterTrap ) return true;
 	if ( score.stage == BeforeTrap ) return combat;
@@ -301,7 +302,7 @@ void CampaignMusic::Preview( const idCmdArgs &args ) {
 	int cue=next ? Build : !idStr::Cmp(arg,"1") ? Build : !idStr::Cmp(arg,"2") ? Drive :
 	        !idStr::Cmp(arg,"3") ? Riff : Silence;
 	if ( !cue && !end ) { gameLocal.Printf("testCombatMusic 1 | 2 | 3 | end | next | off\n"); return; }
-	if ( !musicVolume.GetInteger() ) { Clear(); gameLocal.Printf("Raise Metal above 0 to preview music.\n"); return; }
+	if ( !musicVolume.GetInteger() || cvarSystem->GetCVarInteger("g_campaignStyle")==2 ) { Clear(); gameLocal.Printf("Raise Metal above 0 to preview music.\n"); return; }
 	if ( !score.emitter ) score.emitter=gameSoundWorld->AllocSoundEmitter();
 	score.emitter->StopSound(SCHANNEL_ANY);
 	if ( !score.localSong || next ) score.localSong=CombatTracks::BeginFight();
@@ -414,7 +415,7 @@ void CampaignMusic::Update( idPlayer *player ) {
 		const int position = score.emitter->PlaybackMilliseconds( releaseChannel );
 		if ( position < 0 || position >= score.releaseMs ) StopRelease();
 	}
-	if ( !musicVolume.GetInteger() ) {
+	if ( !musicVolume.GetInteger() || cvarSystem->GetCVarInteger("g_campaignStyle")==2 ) {
 		if ( score.current != Silence || score.releaseMs || score.outgoing ) {
 			ChangeCue( Silence, 0 );
 			StopOutgoing();

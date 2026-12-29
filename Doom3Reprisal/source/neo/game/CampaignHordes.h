@@ -12,6 +12,7 @@ class idCmdArgs;
 namespace CampaignHordes {
 	void LoadMap( idMapFile &map );
 	bool IsCampaignMap();
+	bool MarineRadioAllowed();
 	void PlaceSupplies();
 	void ConfigureAdministrationBreach();
 	void ReleaseAdministrationImps( idEntity &relay, idEntity *activator );

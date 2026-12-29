@@ -29,10 +29,14 @@ If you have questions concerning this license or the applicable additional terms
 #include <chrono>
 #include <algorithm>
 #include "sys/platform.h"
+#ifdef _WIN32
+#include <psapi.h>
+#endif
 
 static const int READHEALTH_DELAY_AFTERDAMAGE = 400;
 static const int SENDDAMAGE_DELAY_MS = 125;
 #include "framework/CampaignSkill.h"
+#include "framework/FileSystem.h"
 #include "MarineHelmet.h"
 #include "../renderer/ModelManager.h"
 #include "idlib/LangDict.h"
@@ -46,12 +50,16 @@ static const int SENDDAMAGE_DELAY_MS = 125;
 #include "ai/AI.h"
 #include "ai/Vagary.h"
 #include "WorldSpawn.h"
+#include "Mover.h"
 #include "Player.h"
 #include "MedStation.h"
 #include "Camera.h"
 #include "Fx.h"
 #include "Misc.h"
 #include "Moveable.h"
+#include "Light.h"
+#include "StationLife.h"
+#include "framework/DeclSkin.h"
 #include "BrittleFracture.h"
 
 const int ASYNC_PLAYER_INV_AMMO_BITS = idMath::BitsForInteger( 999 );	// 9 bits to cover the range [0, 999]
@@ -2581,6 +2589,7 @@ idPlayer::Restore
 ===========
 */
 void idPlayer::Restore( idRestoreGame *savefile ) {
+	fixtureKind=0;
 	dualWeapon = NULL;
 	dualOwned = spawnArgs.GetInt( "reprisal_dual_owned" );
 	dualSlot = spawnArgs.GetInt( "reprisal_dual_slot", "-1" );
@@ -3508,7 +3517,7 @@ void idPlayer::RewardMeleeKill( const char *damageName ) {
 }
 
 bool idPlayer::GloryKillsUnlocked() const {
-	return cvarSystem->GetCVarBool("g_allowFinishers") && CombatSteroid(*this, MED_FINISHER);
+	return (cvarSystem->GetCVarBool("g_allowFinishers") && cvarSystem->GetCVarInteger("g_campaignStyle")!=2) && CombatSteroid(*this, MED_FINISHER);
 }
 
 float idPlayer::MeleeAttackRate() const {
@@ -3907,6 +3916,8 @@ void idPlayer::SavePersistantInfo( void ) {
 		playerInfo.SetInt( MED_ALLOWANCE, spawnArgs.GetInt( MED_ALLOWANCE ) );
 		if ( spawnArgs.GetInt( MED_BONUS ) > 0 ) playerInfo.SetInt( MED_BONUS, spawnArgs.GetInt( MED_BONUS ) );
 		MarineHelmet::Store( *this, playerInfo );
+		idAI::StoreEscorts( *this, playerInfo );
+		if(spawnArgs.GetInt("rp_kit"))playerInfo.SetInt("rp_kit",spawnArgs.GetInt("rp_kit"));
 		playerInfo.SetBool("reprisal_armour_gloves",inventory.armor>0 || spawnArgs.GetBool("reprisal_armour_gloves"));
 		playerInfo.SetBool( "has_zsec_shield", ownsSecurityShield );
 		playerInfo.SetBool( SHIELD_COIL_OWNER, HasWeaponModule( SHIELD_COIL_OWNER ) );
@@ -4216,8 +4227,23 @@ void idPlayer::UpdateHudAmmo( idUserInterface *_hud ) {
 
 	assert( _hud );
 
+	// The underbarrel tube consumes one hand grenade at launch. Show the
+	// live stock through both the reload and the last empty breech cycle.
+	if ( currentWeapon == REAPER_SLOT && !gameLocal.isMultiplayer && quickProjectileDef &&
+	     weapon.GetEntity()->spawnArgs.GetBool("rp_tube_cycle") ) {
+		const int grenades = Max( 0, inventory.ammo[quickAmmo] );
+		idWeapon::SetAmmoCounter( _hud, grenades, 0, true );
+		_hud->HandleNamedEvent( "updateAmmo" );
+		return;
+	}
+
 	inclip		= weapon.GetEntity()->AmmoInClip();
 	ammoamount	= weapon.GetEntity()->AmmoAvailable();
+	if ( weapon.GetEntity()->IsBeltFed() ) {
+		idWeapon::SetAmmoCounter( _hud, ammoamount, weapon.GetEntity()->LowAmmo(), weapon.GetEntity()->IsReady() );
+		_hud->HandleNamedEvent( "updateAmmo" );
+		return;
+	}
 	// Loaded rockets are in the feeder, not in the reserve or the visible clip.
 	const int fed = weapon.GetEntity()->FedRockets();
 	inclip -= fed;
@@ -4372,6 +4398,8 @@ static bool PreHelmetHudWindow( const char *name ) {
 	       !idStr::Icmp( name, "ObjPopBox" ) || !idStr::Icmp( name, "ObjPopBoxC" );
 }
 
+#include "ai/SquadNoise.h"
+#include "SquadOrders.inl"
 idUserInterface *idPlayer::DrawHUD( idUserInterface *_hud, const renderView_t &view ) {
 	if ( influenceActive != INFLUENCE_NONE || privateCameraView || gameLocal.GetCamera() || !_hud || !g_showHud.GetBool() ) return NULL;
 	if ( !MarineHelmet::HudReady( *this ) ) {
@@ -4415,6 +4443,7 @@ idUserInterface *idPlayer::DrawHUD( idUserInterface *_hud, const renderView_t &v
 	}
 	_hud->Redraw( gameLocal.realClientTime );
 	if ( !gameLocal.isMultiplayer && health > 0 && !objectiveSystemOpen && !gameLocal.inCinematic && !spectating ) {
+		SquadUI::Draw(*this);
 		// A single short interference burst at the instrument edges. No
 		// overlay on the crosshair, no change to the actual readings.
 		const int noise=spawnArgs.GetInt("rp_surge_hud_end")-gameLocal.time;
@@ -4514,6 +4543,11 @@ idPlayer::EnterCinematic
 ===============
 */
 void idPlayer::EnterCinematic( void ) {
+    // Each camera in a chain can call EnterCinematic. Only the original
+    // active pair owns the resume request. Normal stowing saves the left
+    // magazine, while the existing right weapon retains its own ammo.
+    if(!gameLocal.isMultiplayer && DualWielding() && dualSlot==currentWeapon && idealWeapon==currentWeapon)
+        spawnArgs.SetInt("rp_cutscene_dual",dualSlot);
 	spawnArgs.Delete( "reprisal_rocket_target" );
 	StopDualWield();
 	Hide();
@@ -4657,7 +4691,7 @@ idPlayer::FireWeapon
 ===============
 */
 void idPlayer::FireWeapon( void ) {
-	if ( quickStart >= 0 ) { return; }
+	if ( quickStart >= 0 || weapon.GetEntity()->PlasmaCooling() ) { return; }
 	idMat3 axis;
 	idVec3 muzzle;
 
@@ -4816,6 +4850,11 @@ void idPlayer::GiveHealthPool( float amt ) {
 
 int idPlayer::WeaponClipCapacity( const idDict &definition ) const {
 	const int standard = definition.GetInt( "clipSize" );
+	// Previously generated local packs still specify a 300-round drum.
+	if ( !idStr::Icmp( definition.GetString( "classname" ), "weapon_chaingun" ) ) {
+		if ( !gameLocal.isMultiplayer ) return 0;
+		if ( definition.FindKey( "clipSizeMP" ) ) return definition.GetInt( "clipSizeMP" );
+	}
 	if ( definition.FindKey( "moduleClipSize" ) && HasWeaponModule( definition.GetString( "moduleOwnerKey" ) ) ) {
 		return definition.GetInt( "moduleClipSize" );
 	}
@@ -4924,7 +4963,10 @@ bool idPlayer::GiveItem( idItem *item ) {
 		}
 		const char *value = arg->GetValue();
 		if ( scaleAmmo && !arg->GetKey().IcmpPrefix( "ammo_" ) && arg->GetKey().Icmp( "ammo_souls" ) ) {
-			value = va( "%d", CampaignSkill::PickupAmount( g_skill.GetInteger(), atoi( value ) ) );
+			const int rate=cvarSystem->GetCVarInteger("g_campaignStyle")==1 && !CampaignSkill::OneLife(g_skill.GetInteger())?
+				cvarSystem->GetCVarInteger("g_campaignAmmo"):0;
+			const int raw=atoi(value);
+			value = va("%d",rate && raw>0 ? int(idMath::ClampFloat(1,1000000000.f,float((static_cast<long long>(raw)*rate+50)/100))) : CampaignSkill::PickupAmount(g_skill.GetInteger(),raw));
 		}
 		// Give custom pickups their own label without renaming the shared ammo pool.
 		const bool labelledAmmo = !arg->GetKey().IcmpPrefix( "ammo_" ) && item->spawnArgs.GetBool( "reprisal_ammo_label" );
@@ -6122,6 +6164,21 @@ void idPlayer::Weapon_Combat( void ) {
 
 	const int moduleSlot = spawnArgs.GetInt( "reprisal_module_redraw", "-1" );
 	if ( moduleSlot >= 0 ) RedrawModuleWeapon( moduleSlot );
+	// The campaign intercepts clicks on an empty magazine for dry-fire. Start
+	// a normal reload on returning to Idle even if the trigger was released.
+	if ( !gameLocal.isMultiplayer && ui_autoReload.GetBool() && currentWeapon == idealWeapon &&
+	     !hiddenWeapon && !weaponGone && !objectiveSystemOpen && health > 0 && !spectating &&
+	     quickStart < 0 && shieldReloadSlot < 0 && moduleSlot < 0 && !ShieldBashActive() &&
+	     gameLocal.time >= meleeEndTime && !spawnArgs.FindKey("reprisal_stomp_target") &&
+	     !gameLocal.world->spawnArgs.GetBool("no_Weapons") ) {
+		if ( DualWielding() ) {
+			StartDualReload( true );
+		} else if ( weapon.GetEntity()->NeedsAutoReload() ) {
+			weapon.GetEntity()->EndAttack();
+			AI_ATTACK_HELD = false;
+			Reload();
+		}
+	}
 	if ( !gameLocal.isMultiplayer && (usercmd.buttons & BUTTON_6) && currentWeapon == idealWeapon &&
 	     !hiddenWeapon && !weaponGone && !objectiveSystemOpen && quickStart < 0 &&
 	     (gameLocal.time < meleeStartTime || gameLocal.time >= meleeEndTime) ) {
@@ -6443,6 +6500,22 @@ idPlayer::UpdateWeapon
 */
 void idPlayer::UpdateWeapon( void ) {
 	if ( spawnArgs.FindKey( "reprisal_rocket_target" ) && !RocketLockTarget() ) spawnArgs.Delete( "reprisal_rocket_target" );
+    // A cutscene can end a few frames before the script gives back
+    // weapon control. Use the normal draw path once the same gun is ready.
+    if(spawnArgs.FindKey("rp_cutscene_dual") && !gameLocal.inCinematic && !gameLocal.GetCamera()) {
+        const int slot=spawnArgs.GetInt("rp_cutscene_dual","-1");
+        if(slot<0 || slot>=MAX_WEAPONS || gameLocal.isMultiplayer || health<=0 || spectating ||
+           (idealWeapon>=0 && idealWeapon!=slot) || (currentWeapon>=0 && currentWeapon!=slot) ||
+           !(dualOwned & inventory.weapons & (1<<slot)) || !shieldStowed || SoulCubeOffhandSelected() ||
+           dualSlot>=0 || pendingDualSlot>=0) {
+            spawnArgs.Delete("rp_cutscene_dual");
+        } else if(idealWeapon==slot && currentWeapon==slot && weaponEnabled && !hiddenWeapon &&
+                  !privateCameraView && !objectiveSystemOpen && !gameLocal.world->spawnArgs.GetBool("no_Weapons") &&
+                  influenceActive==INFLUENCE_NONE && !IsHidden()) {
+            spawnArgs.Delete("rp_cutscene_dual");
+            pendingDualSlot=slot;
+        }
+    }
 	if ( pendingDualSlot >= 0 ) TryDrawDualWeapon();
 	if ( dualSlot >= 0 && !gameLocal.isClient ) SyncDualWeapon();
 	if ( health <= 0 ) {
@@ -6933,7 +7006,10 @@ void RestoreRangeLanguage( idEntity &panel, const char *path, bool restored ) {
 	idUserInterface *gui = panel.GetRenderEntity()->gui[0];
 	if ( !gui || idStr::IcmpPath(gui->Name(),path) ) return;
 	const idStr language = cvarSystem->GetCVarString("sys_lang");
-	if ( restored && language.Icmp(gui->GetStateString("range_language")) ) {
+	const bool lab=!idStr::IcmpPath(path,"guis/reprisal_range_master.gui");
+	const bool perf=!idStr::IcmpPath(path,"guis/reprisal_fps.gui");
+	if ( restored && (language.Icmp(gui->GetStateString("range_language")) ||
+	     (lab && !gui->GetStateBool("rp_field_page")) || (perf && !gui->GetStateBool("rp_stress_menu"))) ) {
 		const bool finishers = gui->GetStateBool("range_finishers");
 		const bool scenes = gui->GetStateBool("range_scenes");
 		const bool field = gui->GetStateBool("range_field");
@@ -6945,6 +7021,8 @@ void RestoreRangeLanguage( idEntity &panel, const char *path, bool restored ) {
 		else if ( finishers ) gui->HandleNamedEvent("showFinishers");
 	}
 	gui->SetStateString( "range_language", language.c_str() );
+	if(perf) gui->SetStateBool("rp_stress_menu",true);
+	if(lab) gui->SetStateBool("rp_field_page",true);
 }
 
 void ModuleConsoleStatus( idEntity &panel, const char *message ) {
@@ -7448,28 +7526,72 @@ static bool StartFieldTest( idPlayer &player, idEntity &panel, int owner, fieldT
 // The range uses game time for the performance scene and wall time only for
 // sampling completed frames. No save layout changes and no per-frame files.
 static idCVar rangeRun("g_rangeBenchmark","0",CVAR_GAME|CVAR_INTEGER|CVAR_NOCHEAT,
-	"Module range: 1 to run, -1 to stop the fixed combat benchmark",-1,1);
+	"Module range: 1 quick benchmark, 2 endurance run, -1 cancel",-1,2);
+static idCVar stressMinutes("g_rangeStressMinutes","120",CVAR_GAME|CVAR_INTEGER|CVAR_NOCHEAT,
+	"Minutes for the console endurance run (the panel runs the full two hours)",1,120);
+static int RangePrivateMB() {
+#ifdef _WIN32
+	PROCESS_MEMORY_COUNTERS_EX info={};
+	info.cb=sizeof(info);
+	if ( GetProcessMemoryInfo(GetCurrentProcess(),reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&info),sizeof(info)) )
+		return int(info.PrivateUsage/(1024*1024));
+#endif
+	return 0;
+}
 struct rangeBench_t {
 	int start,owner,round,shot,frames,kills;
+	int duration,initialMB,peakMB,currentMB,nextSample;
+	// Quarter-millisecond bins keep the two-hour run bounded at any frame rate.
+	int bins[4097];
+	bool endurance;
 	bool active;
 	int slots[4];
 	double previous,elapsed,worst;
 	float ms[32768];
-	void Reset() { active=false; }
+	// Overwrite just one short CSV per stress run. Checkpoint each minute
+	// and close immediately so an abnormal exit leaves the last good sample.
+	void Checkpoint(const char *state,bool first=false) {
+		if (!endurance) return;
+		const char *path="range-stress.csv";
+		idFile *file=first ? fileSystem->OpenFileWrite(path) : fileSystem->OpenFileAppend(path,false,"fs_savepath");
+		if(!file) return;
+		if(first) file->Printf("state,game_seconds,private_MiB,peak_MiB,delta_MiB,kills,casings,frames,wall_ms\n");
+		file->Printf("%s,%d,%d,%d,%d,%d,%d,%d,%d\n",state,Max(0,gameLocal.time-start)/1000,
+			currentMB,peakMB,currentMB-initialMB,kills,SpentCasings::CaseCount(),frames,int(elapsed));
+		fileSystem->CloseFile(file);
+	}
+	void Reset() { if (active) Checkpoint("interrupted"); active=false; }
 	void Stop( const char *why ) {
 		if ( !active ) return;
 		active=false;
 		ClearTrialEntities(owner);
 		idEntity *panel=gameLocal.FindEntity("range_effects_console");
 		if ( why ) {
+			Checkpoint("cancelled");
 			if ( panel ) ModuleConsoleStatus(*panel,why);
 			gameLocal.Printf("Range benchmark cancelled (%s)\n",why);
 			return;
 		}
-		std::sort(ms,ms+frames);
+		if ( !endurance ) std::sort(ms,ms+frames);
 		const int tail=Max(1,(frames+99)/100);
-		double slow=0;
-		for ( int i=0;i<tail;++i ) slow+=ms[frames-1-i];
+		double slow=0, p99=0;
+		if ( endurance ) {
+			int left=tail;
+			for ( int i=4096; i>=0 && left; --i ) if ( bins[i] ) {
+				const int n=Min(left,bins[i]);
+				p99=(i+.5)*.25;
+				slow+=p99*n;
+				left-=n;
+			}
+			currentMB=RangePrivateMB();
+			peakMB=Max(peakMB,currentMB);
+			Checkpoint("complete");
+			gameLocal.Printf("Range endurance completed %d min, private MiB %d -> %d, peak %d, cases %d\n",
+				duration/60000,initialMB,currentMB,peakMB,SpentCasings::CaseCount());
+		} else {
+			for ( int i=0;i<tail;++i ) slow+=ms[frames-1-i];
+			p99=ms[frames-tail];
+		}
 		const double avg=1000.0*frames/elapsed, low=1000.0*tail/slow;
 		const idStr score=va("%.1f FPS  /  1%% %.1f",avg,low);
 		if ( panel ) {
@@ -7486,14 +7608,15 @@ struct rangeBench_t {
 			auto *ui=panel->GetRenderEntity()->gui[0];
 			if ( ui ) {
 				ui->SetStateString("lab_score",score);
-				ui->SetStateString("lab_ms",va("%.2f ms   /   P99 %.2f ms",elapsed/frames,ms[frames-tail]));
+				ui->SetStateString("lab_ms",endurance && initialMB ? va("MiB   %d  >  %d    /    MAX %d",initialMB,currentMB,peakMB) :
+					va("%.2f ms   /   P99 %.2f ms",elapsed/frames,p99));
 				ui->StateChanged(gameLocal.time);
 			}
 		}
 		gameLocal.Printf("Range benchmark | %dx%d | gore %d | %d kills | %d frames in %.2f s | avg %.2f FPS | 1%% low %.2f FPS | mean %.2f ms | P99 %.2f ms | max %.2f ms\n",
-			renderSystem->GetScreenWidth(),renderSystem->GetScreenHeight(),g_goreQuality.GetInteger(),kills,frames,elapsed*.001,avg,low,elapsed/frames,ms[frames-tail],worst);
+			renderSystem->GetScreenWidth(),renderSystem->GetScreenHeight(),g_goreQuality.GetInteger(),kills,frames,elapsed*.001,avg,low,elapsed/frames,p99,worst);
 	}
-	void Start( idPlayer &p ) {
+	void Start( idPlayer &p, bool stress ) {
 		idEntity *desk=gameLocal.FindEntity(moduleConsoleName);
 		idEntity *panel=gameLocal.FindEntity("range_effects_console");
 		if ( !desk || !panel || gameLocal.isMultiplayer || gameLocal.inCinematic || p.health<=0 || p.objectiveSystemOpen ) return;
@@ -7502,7 +7625,13 @@ struct rangeBench_t {
 		ClearTrialEntities(owner);
 		p.spawnArgs.Delete("reprisal_demo_at"); p.spawnArgs.Delete("reprisal_demo_id");
 		start=gameLocal.time; round=-2; shot=frames=kills=0; previous=elapsed=worst=0;
+		endurance=stress;
+		duration=stress?stressMinutes.GetInteger()*60000+3000:15000;
+		initialMB=currentMB=peakMB=0;
+		nextSample=3000;
+		memset(bins,0,sizeof(bins));
 		active=true;
+		Checkpoint("warmup",true);
 		ModuleConsoleStatus(*panel,"#str_91365");
 		gameLocal.Printf("Range benchmark warmup\n");
 	}
@@ -7528,7 +7657,7 @@ struct rangeBench_t {
 		if ( rangeRun.GetInteger() ) {
 			const int op=rangeRun.GetInteger(); rangeRun.SetInteger(0);
 			if ( active ) Stop("#str_91367");
-			else if ( op>0 ) Start(p);
+			else if ( op>0 ) Start(p,op==2);
 		}
 		if ( !active ) return false;
 		const int age=gameLocal.time-start;
@@ -7536,9 +7665,20 @@ struct rangeBench_t {
 		     (age>500 && (cmd.forwardmove || cmd.rightmove || cmd.upmove || (cmd.buttons & BUTTON_ATTACK))) ) {
 			Stop("#str_91367"); return false;
 		}
-		if ( age>=15000 ) {
-			Stop(frames>=12 && kills==12 && elapsed>0 ? NULL : "#str_91367");
+		if ( age>=duration ) {
+			Stop(frames>=12 && kills==4*((duration-3000)/4000) && elapsed>0 ? NULL : "#str_91367");
 			return false;
+		}
+		if ( endurance && age>=nextSample ) {
+			currentMB=RangePrivateMB();
+			if ( nextSample==3000 ) initialMB=currentMB;
+			peakMB=Max(peakMB,currentMB);
+			if ( nextSample==3000 || nextSample%60000==0 ) {
+				Checkpoint("running");
+				gameLocal.Printf("Range endurance %ds private %d MiB peak %d cases %d kills %d\n",
+					age/1000,currentMB,peakMB,SpentCasings::CaseCount(),kills);
+			}
+			nextSample=(age/5000+1)*5000;
 		}
 		const int wave=age<3000?-1:(age-3000)/4000;
 		if ( wave!=round ) {
@@ -7576,8 +7716,10 @@ struct rangeBench_t {
 		if ( age>=3000 ) {
 			const double dt=now-previous;
 			if ( previous>0 && dt>0 ) {
-				if ( frames>=32768 ) { Stop("#str_91367"); return false; }
-				ms[frames++]=float(dt); elapsed+=dt; if ( dt>worst ) worst=dt;
+				if ( endurance ) ++bins[int(Min(dt,1024.0)*4)];
+				else if ( frames<32768 ) ms[frames]=float(dt);
+				else { Stop("#str_91367"); return false; }
+				frames++; elapsed+=dt; if ( dt>worst ) worst=dt;
 			}
 			previous=now;
 		}
@@ -7589,7 +7731,12 @@ struct rangeBench_t {
 		const idMaterial *white=declManager->FindMaterial("_white");
 		renderSystem->DrawStretchPic(13,15,614,36,0,0,1,1,white);
 		renderSystem->SetColor(ice);
-		renderSystem->DrawStretchPic(13,49,614.f*idMath::ClampFloat(0,1,age/15000.f),2,0,0,1,1,white);
+		renderSystem->DrawStretchPic(13,49,614.f*idMath::ClampFloat(0,1,float(age)/duration),2,0,0,1,1,white);
+		if ( endurance ) {
+			const int remain=Max(0,(duration-age+999)/1000);
+			renderSystem->DrawSmallStringExt(22,25,va("UAC  /  STRESS   %02d:%02d:%02d    %.1f FPS    %d MiB   [ESC]",
+				remain/3600,(remain/60)%60,remain%60,elapsed>0?1000.0*frames/elapsed:0,currentMB),ice,true,declManager->FindMaterial("textures/bigchars"));
+		} else
 		renderSystem->DrawSmallStringExt(22,25,va("UAC  /  %s    %4.1f s    %6.1f FPS     %5.1f ms     [ESC]",
 			age<3000?"WARMUP ":"COMBAT ",Max(0,15000-age)*.001,elapsed>0?1000.0*frames/elapsed:0,frames?elapsed/frames:0),ice,true,declManager->FindMaterial("textures/bigchars"));
 		renderSystem->SetColor(colorWhite);
@@ -7780,7 +7927,7 @@ static void ChooseDemonLab(idPlayer &p,idEntity &panel,const idToken &choice) {
 	const char *keys[]={"reset","eye","jaw","right","left","barrel","pods","rush","duo","knight","slide","reload","rampage","feud","suppress","wounded","hinge","bone","chain","stain","ash","crossfire","shatter","samples","glasslane","circuit","props",
 		"blind","relay","withdraw","pressure","dodge","breach","wave","berserk","fuel","fracture","tear","rupture","flush","bank","salvo","smear","whisper","swallow","skid","stompers","frenzy","blowtorch","ambush","snatch","dazed","sidestep","fallback","edge","wrench","reverse","rifleend",
         "guillotine","axehook","turnpod","overpressure","doubletap","jawbreak",
-        "stampede","hurl","lastpod","impretreat","misfire"};
+        "stampede","hurl","lastpod","impretreat","misfire","hkpalm","airshot","hotgrid","hotjet","pressdoor","puncture","rescue","rinse"};
 	const int count=sizeof(keys)/sizeof(*keys);
 	int mode=0;
 	while ( mode<count && choice.Icmp(keys[mode]) ) ++mode;
@@ -8023,13 +8170,15 @@ static bool SpawnBallisticsLab(idPlayer &p,idEntity &panel,idEntity &desk,int mo
 
 #include "FieldLab.inl"
 #include "ResponseLab.inl"
+#include "FieldRange.inl"
 
 static bool SpawnDemonLab(idPlayer &p,idEntity &panel,int mode) {
 	const char *names[]={"","monster_flying_cacodemon","monster_demon_pinky","monster_demon_imp","monster_demon_imp",
 		"monster_demon_mancubus","monster_demon_revenant","monster_zombie_maint","monster_demon_imp",
 		"monster_demon_hellknight","monster_demon_imp","monster_zsec_machinegun"};
 	idEntity *desk=gameLocal.FindEntity(moduleConsoleName);
-	if ( !desk || mode<1 || mode>68 || bench.active ) return false;
+	if ( !desk || mode<1 || mode>76 || bench.active ) return false;
+	if(mode>=69)return FieldRange(p,panel,*desk,mode);
 	if (mode>=64) return SpawnDemonDrill(p,panel,*desk,mode);
 	if (mode>=54) return SpawnExecutionLane(p,panel,*desk,mode);
 	if (mode>=49) return SpawnResponsePair(p,panel,*desk,mode);
@@ -8402,6 +8551,34 @@ void idPlayer::InstallRevenantRange( const char *saveName ) {
 	SetRangeStatus( desk, *status ? status : "RANGE READY" );
 }
 
+// Temporary close command for nearby ordinary automatic doors only.
+// Never change locked, portal, script, objective or airlock state.
+static idDoor *QuickDoor(idPlayer &p) {
+	if(gameLocal.inCinematic || gameLocal.isMultiplayer || p.spawnArgs.GetInt("rp_lockout")>gameLocal.time) return NULL;
+	const idVec3 eye=p.GetEyePosition();
+	idDoor *best=NULL;float limit=Square(176.f);
+	idEntity *nearby[64];
+	const int n=gameLocal.clip.EntitiesTouchingBounds(idBounds(eye).Expand(176),CONTENTS_SOLID,nearby,64);
+	for(int i=0;i<n;i++) {
+		if(!nearby[i]->IsType(idDoor::Type))continue;
+		idDoor *leaf=static_cast<idDoor*>(nearby[i]);
+		idMover_Binary *m=leaf->GetMoveMaster();
+		if(!m || !m->IsType(idDoor::Type))continue;
+		idDoor *door=static_cast<idDoor*>(m);
+		const idDict &s=door->spawnArgs;
+		if(door->IsNoTouch() || door->IsLocked() || !door->IsOpen() || door->IsHidden() || s.GetBool("crusher") ||
+		   s.GetBool("toggle") || s.GetBool("start_open") || s.GetFloat("wait","3")<0 || s.MatchPrefix("target") ||
+		   s.FindKey("syncLock") || s.FindKey("requires") || s.FindKey("companion") || s.FindKey("bind") ||
+		   idStr::FindText(door->GetName(),"airlock",false)>=0)continue;
+		const idVec3 c=leaf->GetPhysics()->GetAbsBounds().GetCenter();
+		float d=(c-eye).LengthSqr();
+		if(d>=limit)continue;
+		trace_t tr;
+		if(gameLocal.clip.TracePoint(tr,eye,c,MASK_SOLID,&p) && tr.c.entityNum!=leaf->entityNumber)continue;
+		best=door;limit=d;
+	}
+	return best;
+}
 bool idPlayer::HandleSingleGuiCommand( idEntity *entityGui, idLexer *src ) {
 	idToken token;
 
@@ -8426,7 +8603,13 @@ bool idPlayer::HandleSingleGuiCommand( idEntity *entityGui, idLexer *src ) {
 		     entityGui->name!="range_effects_console" || entityGui->GetRenderEntity()->gui[0]!=focusUI ||
 		     gameLocal.isMultiplayer || health<=0 || bench.active ) return true;
 		spawnArgs.Delete("reprisal_watch_lab");
-		if ( !cmd.Icmp("run") ) rangeRun.SetInteger(1);
+		// One hit region with a static label on top keeps the serialized
+		// window types and event list compatible with existing range saves.
+		if ( !cmd.Icmp("run") ) {
+			const bool stress=focusUI->CursorX()>=409;
+			if ( stress ) stressMinutes.SetInteger(120);
+			rangeRun.SetInteger(stress?2:1);
+		}
 		else if ( !cmd.Icmp("panic") || !cmd.Icmp("ally") || !cmd.Icmp("dark") ) {
 			// Give the player time to turn away from the screen. The monitor
 			// points across the room, perpendicular to the actual exercise.
@@ -8614,6 +8797,25 @@ bool idPlayer::HandleSingleGuiCommand( idEntity *entityGui, idLexer *src ) {
 		return true;
 	}
 
+	if (!token.Icmp("rpSealDoor")) {
+		if(objectiveSystemOpen && objectiveSystem && objectiveSystem->GetStateBool("pda_module_open")) {
+			idDoor *door=QuickDoor(*this);
+			if(door && objectiveSystem->GetStateInt("rp_door_id")==gameLocal.GetSpawnId(door)) {
+				door->spawnArgs.SetInt("rp_lock_until",gameLocal.time+4000);
+				spawnArgs.SetInt("rp_lockout",gameLocal.time+10500);
+				door->Close();
+			}
+			objectiveSystem->SetStateBool("rp_door",false);
+		}
+		return true;
+	}
+	if (!token.Icmp("rpTrackModules")) {
+		if (objectiveSystem && objectiveSystemOpen) {
+			objectiveSystem->SetStateBool("rp_tracking",!objectiveSystem->GetStateBool("rp_tracking"));
+			UpdatePDAModules();
+		}
+		return true;
+	}
 	if ( token.Icmp( "pdaModuleArchive" ) == 0 || token.Icmp( "pdaSelectModule" ) == 0 ) {
 		if ( objectiveSystemOpen && objectiveSystem && !gameLocal.isMultiplayer && objectiveSystem->GetStateBool( "pda_personal" ) ) {
 			objectiveSystem->SetStateBool( "pda_module_open", true );
@@ -8856,7 +9058,10 @@ void idPlayer::UpdateFocus( void ) {
 
 			if ( ent->IsType( idAI::Type ) ) {
 				if ( static_cast<idAI *>( ent )->GetTalkState() >= TALK_OK ) {
-					gameLocal.clip.TracePoint( trace, start, end, MASK_SHOT_RENDERMODEL, this );
+					// The pistol guard's visible surface moves around the crosshair
+					// when he turns. Use his solid body, still respecting walls.
+					const bool guard = ent->spawnArgs.GetInt("rp_escort")==1 && ent->spawnArgs.GetBool("reprisal_ally");
+					gameLocal.clip.TracePoint( trace, start, end, guard ? MASK_SHOT_BOUNDINGBOX : MASK_SHOT_RENDERMODEL, this );
 					if ( ( trace.fraction < 1.0f ) && ( trace.c.entityNum == ent->entityNumber ) ) {
 						ClearFocus();
 						focusCharacter = static_cast<idAI *>( ent );
@@ -9784,6 +9989,17 @@ void idPlayer::UpdatePDAModules( bool useListSelection ) {
 
 	const idDict *catalog = gameLocal.FindEntityDefDict( "reprisal_pda_modules", false );
 	if ( !catalog ) return;
+	idDoor *door=QuickDoor(*this);
+	objectiveSystem->SetStateBool("rp_door",door!=NULL);
+	objectiveSystem->SetStateInt("rp_door_id",door?gameLocal.GetSpawnId(door):0);
+	// Stable catalog keys map to sectors, never to locker combinations.
+	const bool tracker=objectiveSystem->GetStateBool("rp_tracking");
+	objectiveSystem->SetStateString("rp_module_heading",common->GetLanguageDict()->GetGuiString(tracker?"#str_94158":"#str_91011"));
+	const auto sector=[](int entry)->const char*{
+		static const int sectors[]={0,2,1,3,4,5,9,11,10,7,6,11,8,4,4,9,8,10,11,10,12,10};
+		return common->GetLanguageDict()->GetGuiString(va("#str_%d",94140+((entry>0 && entry<22)?sectors[entry]:0)));
+	};
+	int total=0,unlocked=0,chosenEntry=0;
 	const idStr previous = objectiveSystem->GetStateString( "pda_module_id" );
 	const int requested = objectiveSystem->GetStateInt( "listModules_sel_0", "-1" );
 	int count = 0, selectedIndex = -1;
@@ -9792,13 +10008,19 @@ void idPlayer::UpdatePDAModules( bool useListSelection ) {
 	for ( const idKeyValue *entry = catalog->MatchPrefix( "entry_" ); entry; entry = catalog->MatchPrefix( "entry_", entry ) ) {
 		const idStr &id = entry->GetValue();
 		const idDict *item = gameLocal.FindEntityDefDict( id, false );
-		if ( !item || !HasWeaponModule( ModuleOwnerKey( *item ) ) ) continue;
-		if ( idItem::MissingModuleWeapon( *item ) ) continue;
+		if (!item || idItem::MissingModuleWeapon(*item)) continue;
+		total++;
+		bool have=HasWeaponModule(ModuleOwnerKey(*item));
+		if(have) unlocked++; else if(!tracker) continue;
 		const char *title = common->GetLanguageDict()->GetGuiString( item->GetString( "pda_title", item->GetString( "inv_name" ) ) );
-		objectiveSystem->SetStateString( va( "listModules_item_%d", count ), title );
+		idStr label;
+		if (tracker) label=have?"+  ":"-  ";
+		label+=title;
+		objectiveSystem->SetStateString(va("listModules_item_%d",count),label);
 		if ( !selected || ( useListSelection ? count == requested : !previous.Icmp( id ) ) ) {
 			selected = item;
 			selectedId = id;
+			chosenEntry=atoi(entry->GetKey().c_str()+6);
 			selectedIndex = count;
 		}
 		++count;
@@ -9808,6 +10030,7 @@ void idPlayer::UpdatePDAModules( bool useListSelection ) {
 		objectiveSystem->DeleteStateVar( va( "listModules_item_%d", i ) );
 	}
 	objectiveSystem->SetStateInt( "pda_module_count", count );
+	objectiveSystem->SetStateString("rp_module_count",va("%s  %d / %d",common->GetLanguageDict()->GetGuiString(tracker?"#str_94106":"#str_94105"),unlocked,total));
 	objectiveSystem->SetStateInt( "listModules_sel_0", selectedIndex );
 	objectiveSystem->SetStateString( "pda_module_id", selectedId );
 	if ( selected ) {
@@ -9831,6 +10054,11 @@ void idPlayer::UpdatePDAModules( bool useListSelection ) {
 			control += "  [ ";
 			control += keys;
 			control += " ]";
+		}
+		if(tracker) {
+			const bool have=HasWeaponModule(ModuleOwnerKey(*selected));
+			control=common->GetLanguageDict()->GetGuiString(have?"#str_94107":"#str_94108");
+			control+="   /   ";control+=sector(chosenEntry);
 		}
 		objectiveSystem->SetStateString( "pda_module_control", control );
 	} else {
@@ -10070,6 +10298,18 @@ void idPlayer::TogglePDA( void ) {
 		UpdateObjectiveInfo();
 		objectiveSystem->SetStateBool( "pda_module_open", false );
 		UpdatePDAModules();
+		bool interference=false;
+		if(cvarSystem->GetCVarBool("g_horrorFX") && !gameLocal.inCinematic && !gameLocal.isMultiplayer) {
+			idEntity *nearby[48]; const idVec3 eye=GetEyePosition();
+			const int n=gameLocal.clip.EntitiesTouchingBounds(idBounds(eye).Expand(310),CONTENTS_BODY,nearby,48);
+			for(int i=0;i<n;i++) {
+				idEntity *e=nearby[i];
+				if(e->health>0 && !e->IsHidden() && e->IsType(idAI::Type) &&
+				   !idStr::Icmpn(e->GetEntityDefName(),"monster_demon_",14) &&
+				   (e->GetPhysics()->GetOrigin()-eye).LengthSqr()<Square(310.f)){interference=true;break;}
+			}
+		}
+		objectiveSystem->SetStateBool("rp_interference",interference);
 		objectiveSystem->Activate( true, gameLocal.time );
 		hud->HandleNamedEvent( "pdaPickupHide" );
 		hud->HandleNamedEvent( "videoPickupHide" );
@@ -10222,14 +10462,80 @@ void idPlayer::UseVehicle( void ) {
 idPlayer::PerformImpulse
 ==============
 */
+#include "StationLife.inl"
+#include "StationSeat.inl"
+#include "Washroom.inl"
+
+#include "anim/GroundCastPose.inl"
+
+bool idPlayer::StowWorldWeaponForHands() const {
+    return !gameLocal.isMultiplayer && !gameLocal.inCinematic && health>0 && !spectating &&
+        (hiddenWeapon || ((fixtureKind==-Station::DryPalms || Sitting::Active(*this)) && FixtureDip(gameLocal.time)>.36f));
+}
+
+void idPlayer::RestWorldHands(idJointMat *joints,const int *parents,int now) {
+    if(Sitting::Active(*this) && !gameLocal.inCinematic && health>0) {
+        GroundCast::Rig rig={animator,joints,parents};
+        const float yaw=idMath::AngleNormalize180(viewAngles.yaw-spawnArgs.GetFloat("rp_sit_yaw"));
+        rig.Sit(spawnArgs.GetVector("rp_sit_target").z-renderEntity.origin.z,
+            Sitting::Age(spawnArgs,now),idMath::ClampFloat(-94,94,yaw),viewAngles.pitch);
+        return;
+    }
+    if(!gameLocal.isMultiplayer && fixtureKind && abs(fixtureKind)==Station::DryPalms && HasFixtureControl()) {
+        GroundCast::Rig rig={animator,joints,parents};
+        const int age=now-fixtureStart;
+        const idVec3 nozzle=(fixturePoint-renderEntity.origin)*renderEntity.axis.Transpose();
+        for(int side:{1,-1}){
+            const int a=rig.Find(side>0?"Luparm":"Ruparm");
+            const int b=rig.Find(side>0?"Lloarm":"Rloarm");
+            const int c=rig.Find(side>0?"Lhand":"Rhand");
+            if(a<0 || b<0 || c<0)continue;
+            const int t=age-(side<0?52:0);
+            const float blend=GroundCast::Ramp(t,64,471)*(1-GroundCast::Ramp(t,2310,2750));
+            const float pass=idMath::Sin((age-516)*.0069f);
+            idVec3 target=nozzle+idVec3(-5.f+side*pass,side*4.f,.45f*side*pass);
+            target.Lerp(rig.P(c),target,blend);
+            rig.Reach(a,b,c,target,idVec3(-.72f,.55f*side,-.93f),blend);
+        }
+        return;
+    }
+    if(gameLocal.isMultiplayer || health<=0 || gameLocal.inCinematic || spectating ||
+       af.IsActive() || privateCameraView || gameLocal.GetCamera() || quickStart>=0 ||
+       (meleeStartTime>=0 && now<meleeEndTime) || shieldGuard || dualWeapon.GetEntity() ||
+       (!hiddenWeapon && weaponEnabled && !(currentWeapon==weapon_fists &&
+          (!weapon.GetEntity() || weapon.GetEntity()->IsHidden() || weapon.GetEntity()->IsHolstered()))))return;
+    if(!hiddenWeapon && (idealWeapon!=weapon_fists || currentWeapon!=weapon_fists))return;
+    const float walk=idMath::ClampFloat(0,1,GetPhysics()->GetLinearVelocity().ToVec2().Length()/125.f);
+    GroundCast::Rig rig={animator,joints,parents};
+    rig.RestArms(1.f,walk,fixtureKind!=0);
+}
+
+
+
 void idPlayer::PerformImpulse( int impulse ) {
 	if (gameLocal.gameType==GAME_COOP && gameLocal.isServer && health>0 && !spectating) {
 		if (impulse==IMPULSE_31) { ToggleSecurityShield(); return; }
 		if (impulse==IMPULSE_33) { ToggleDualWield(); return; }
 		if (impulse==IMPULSE_35 && !spawnArgs.FindKey("reprisal_stomp_target")) { StartGloryStomp(); return; }
 	}
+    if(!gameLocal.isMultiplayer && Sitting::Active(*this)) {
+        Sitting::Rise(*this);
+        return;
+    }
 	if ( !gameLocal.isMultiplayer ) {
 		switch ( impulse ) {
+			case IMPULSE_37: {
+				if(!fixtureKind && HasFixtureControl() && !Sitting::Active(*this)) {
+					if((!ActiveGui() || spawnArgs.FindKey("rp_play") || spawnArgs.FindKey("rp_held_id")) && Station::ExtraUse(*this))return;
+					if(!ActiveGui() && spawnArgs.GetInt("rp_squad")) {
+						trace_t tr;
+						const idVec3 eye=GetEyePosition();
+						const bool empty=!gameLocal.clip.TracePoint(tr,eye,eye+viewAngles.ToForward()*95,MASK_SHOT_RENDERMODEL,this);
+						if(SquadUI::Begin(*this,empty))return;
+					}
+				}
+				TryFixture();return;
+			}
 			case IMPULSE_36: {
 				const idWeapon *gun = weapon.GetEntity();
 				if ( handling.look >= 0 ) {
@@ -10473,6 +10779,10 @@ void idPlayer::EvaluateControls( void ) {
 
 	// update the viewangles
 	UpdateViewAngles();
+    if(Sitting::Active(*this)) {
+        Sitting::Aim(*this);
+        SetAngles(idAngles(0,viewAngles.yaw,0));
+    }
 }
 
 /*
@@ -10516,6 +10826,7 @@ void idPlayer::AdjustSpeed( void ) {
 	}
 	if ( recover ) {
 		float rate = pm_staminarate.GetFloat();
+        if(!gameLocal.isMultiplayer && gameLocal.time<spawnArgs.GetInt("rp_java_until"))rate*=1.35f;
 		if ( HasSteroid( *this, MED_RECOVERY ) ) {
 			rate *= MED_RECOVERY_FACTOR;
 		}
@@ -10596,7 +10907,7 @@ void idPlayer::AdjustBodyAngles( void ) {
 	} else {
 		legsForward = true;
 		diff = idMath::Fabs( idealLegsYaw - legsYaw );
-		idealLegsYaw = idealLegsYaw - idMath::AngleNormalize180( viewAngles.yaw - oldViewYaw );
+		idealLegsYaw = Sitting::Active(*this) ? 0.f : idealLegsYaw - idMath::AngleNormalize180( viewAngles.yaw - oldViewYaw );
 		if ( diff < 0.1f ) {
 			legsYaw = idealLegsYaw;
 			blend = false;
@@ -10628,7 +10939,7 @@ void idPlayer::AdjustBodyAngles( void ) {
 	animator.SetJointAxis( hipJoint, JOINTMOD_WORLD, legsAxis );
 
 	// calculate the blending between down, straight, and up
-	frac = viewAngles.pitch / 90.0f;
+	frac = Sitting::Active(*this) ? 0.f : viewAngles.pitch / 90.0f;
 	if ( frac > 0.0f ) {
 		downBlend		= frac;
 		forwardBlend	= 1.0f - frac;
@@ -11052,7 +11363,45 @@ void idPlayer::Think( void ) {
 		UpdateHudWeapon();
 	}
 	UpdatePlayerIcons();
+    if(!gameLocal.isMultiplayer && !fixtureKind && !spawnArgs.FindKey("rp_drink_time") && !spectating && health>0){
+        if(Sitting::Active(*this) && !spawnArgs.FindKey("rp_sit_lift") && HasFixtureControl() &&
+           gameLocal.time-spawnArgs.GetInt("rp_sit_start")>=8900 && gameLocal.time>=spawnArgs.GetInt("rp_stretch_next")){
+            if(Washroom::Hands(meleeAnimator,Station::Stretch)) {
+                gripJoint=INVALID_JOINT;fixtureKind=-Station::Stretch;fixtureStart=gameLocal.time;
+                spawnArgs.SetInt("rp_stretch_next",gameLocal.time+24300);
+                if(g_debugDamage.GetBool())gameLocal.Printf("Seat stretch\n");
+            }
+        } else if((usercmd.buttons&BUTTON_ATTACK) && !(oldButtons&BUTTON_ATTACK) && !Sitting::Active(*this) &&
+           gameLocal.world->spawnArgs.GetBool("no_Weapons") && HasMeleeControl() && !ActiveGui() &&
+           quickStart<0 && gameLocal.time>meleeEndTime && (hiddenWeapon || !weaponEnabled)) {
+            modelTrace_t hit;
+            idEntity *e=NULL;
+            if(Washroom::Aim(*this,hit,e)==Station::Screen && e && Station::Passive(*e) && Washroom::Hands(meleeAnimator,Station::Punch)){
+                gripJoint=INVALID_JOINT;fixtureKind=Station::Punch;fixtureStart=gameLocal.time;
+                fixturePoint=hit.point;spawnArgs.SetInt("rp_device",gameLocal.GetSpawnId(e));
+            }
+        }
+    }
+	if(fixtureKind || spawnArgs.FindKey("rp_drink_time"))UpdateFixture();
+	if(!gameLocal.isMultiplayer && gameLocal.world && health>0 && !spectating)Station::Update(*this);
 
+	if(!gameLocal.isMultiplayer && gameLocal.time>=spawnArgs.GetInt("rp_wash_tick") &&
+	   (physicsObj.GetWaterLevel()>=WATERLEVEL_WAIST || spawnArgs.GetInt("rp_wash_until")>gameLocal.time)) {
+		spawnArgs.SetInt("rp_wash_tick",gameLocal.time+465);
+		auto rinse=[&](const char *key) {
+			const int n=spawnArgs.GetInt(key);
+			if(n>0)spawnArgs.SetInt(key,n-1);
+		};
+		rinse("reprisal_hand_stains"); rinse("reprisal_visor_stains"); rinse("reprisal_saw_stains");
+		for(int i=0;i<MAX_WEAPONS;i++) {
+			const char *def=spawnArgs.GetString(va("def_weapon%d",i));
+			if(*def)rinse(va("reprisal_spray_%s",def));
+		}
+		if(g_debugDamage.GetBool())gameLocal.Printf("Rinse hands %d shield %d\n",spawnArgs.GetInt("reprisal_hand_stains"),spawnArgs.GetInt("reprisal_visor_stains"));
+	}
+	if(gameLocal.world && gameLocal.world->spawnArgs.GetInt("rp_shadows")>0 &&
+	   ((usercmd.buttons & BUTTON_ATTACK) || (armorLightOn && !armorLampEmpUntil) || (weapon.GetEntity() && weapon.GetEntity()->LampCastsLight())))
+		spawnArgs.SetInt("rp_no_stealth",gameLocal.time+1180);
 	// latch button actions
 	oldButtons = usercmd.buttons;
 
@@ -11062,6 +11411,12 @@ void idPlayer::Think( void ) {
 
 
 
+	if(!gameLocal.isMultiplayer && gameLocal.world) {
+		const bool freeHands=!fixtureKind && HasFixtureControl() && !Sitting::Active(*this) && !physicsObj.OnLadder() && quickStart<0;
+		Station::PlayTick(*this,freeHands);
+		Station::Carry(*this,freeHands);
+	}
+	if(SquadUI::Tick(*this,!fixtureKind && HasFixtureControl() && !ActiveGui()))TryFixture();
 	if ( spawnArgs.FindKey("reprisal_demon_queue") ) {
 		const int waited=gameLocal.time-spawnArgs.GetInt("reprisal_queue_at");
 		idEntity *panel=gameLocal.FindEntity("range_trauma_console");
@@ -11083,7 +11438,7 @@ void idPlayer::Think( void ) {
 						spawnArgs.SetBool("shield_stowed",shieldStowed);
 						if ( mode==57 || mode==62 ) RefillRangeAmmo(*this,gameLocal.FindEntity(moduleConsoleName));
 						SelectWeapon(slot,true);
-                        if(mode==62 && cvarSystem->GetCVarBool("g_allowDual")) {
+                        if(mode==62 && (cvarSystem->GetCVarBool("g_allowDual") && cvarSystem->GetCVarInteger("g_campaignStyle")!=2)) {
                             dualOwned|=1<<slot;
                             spawnArgs.SetInt("rp_mix_draw",gameLocal.time+2600);
                         } else spawnArgs.Delete("rp_mix_draw");
@@ -11093,7 +11448,7 @@ void idPlayer::Think( void ) {
 		}
 	}
 	if ( spawnArgs.FindKey("rp_mix_draw") ) {
-        if (gameLocal.time>spawnArgs.GetInt("rp_mix_draw") || DualWielding() || !cvarSystem->GetCVarBool("g_allowDual")) spawnArgs.Delete("rp_mix_draw");
+        if (gameLocal.time>spawnArgs.GetInt("rp_mix_draw") || DualWielding() || !(cvarSystem->GetCVarBool("g_allowDual") && cvarSystem->GetCVarInteger("g_campaignStyle")!=2)) spawnArgs.Delete("rp_mix_draw");
         else if(currentWeapon==idealWeapon && currentWeapon==SlotForWeapon("weapon_pistol") && weapon.GetEntity() && weapon.GetEntity()->IsReady() && pendingDualSlot<0) {
             spawnArgs.Delete("rp_mix_draw");
             ToggleDualWield();
@@ -11113,10 +11468,19 @@ void idPlayer::Think( void ) {
 		usercmd.forwardmove=usercmd.rightmove=usercmd.upmove=usercmd.buttons=0;
 		usercmd.flags=oldCmd.flags; usercmd.impulse=oldCmd.impulse;
 	}
-	if(DualWielding() && !dualStowing && !cvarSystem->GetCVarBool("g_allowDual") && meleeEndTime<=gameLocal.time) HolsterDualWeapon();
+	if(DualWielding() && !dualStowing && !(cvarSystem->GetCVarBool("g_allowDual") && cvarSystem->GetCVarInteger("g_campaignStyle")!=2) && meleeEndTime<=gameLocal.time) HolsterDualWeapon();
+    // Reserve this click through release so it cannot also raise the
+    // shield or fire a weapon when the hand returns to the grip.
+    if (fixtureKind && (usercmd.buttons & BUTTON_6) && !((oldButtons | buttonMask) & BUTTON_6) &&
+        HasFixtureControl() && Washroom::DrinkButton(*this, fixtureKind, fixtureStart)) {
+        buttonMask |= BUTTON_6;
+    }
 	if ( !bench.active && !rangeRun.GetInteger() ) MapDualTriggers();
 	buttonMask &= usercmd.buttons;
 	usercmd.buttons &= ~buttonMask;
+    // The seat sees only unconsumed requests to stand. Keep buttonMask
+    // latched until the physical release, including a long drink press.
+    if(Sitting::Active(*this))Sitting::Tick(*this,HasFixtureControl() && !af.IsActive());
 
 	if ( gameLocal.inCinematic && gameLocal.skipCinematic ) {
 		return;
@@ -11195,6 +11559,8 @@ void idPlayer::Think( void ) {
 	Move();
 
 	if ( !g_stopTime.GetBool() ) {
+		if ( !gameLocal.isMultiplayer && spawnArgs.GetInt("rp_squad") )
+			idAI::UpdateEscorts( *this );
 
 		if ( !noclip && !spectating && ( health > 0 ) && !IsHidden() ) {
 			TouchTriggers();
@@ -11206,8 +11572,11 @@ void idPlayer::Think( void ) {
 		}
 
 		// update GUIs, Items, and character interactions
-		UpdateFocus();
-		CoopGuiInput();
+		if ( Sitting::Active( *this ) ) ClearFocus();
+		else {
+			UpdateFocus();
+			CoopGuiInput();
+		}
 
 		UpdateLocation();
 
@@ -11383,7 +11752,7 @@ idPlayer::Killed
 ==================
 */
 static void DescribeLostRun(idPlayer &p,idEntity *attacker,const char *damage) {
-	if(!gameLocal.IsUltraNightmare() && !gameLocal.IsReaper()) return;
+	if(gameLocal.isMultiplayer || !cvarSystem->GetCVarBool("g_deathRecap")) return;
 	auto loc=[](int key) { return common->GetLanguageDict()->GetString(va("#str_%d",key)); };
 	idStr cause=damage?damage:"";
 	cause.ToLower();
@@ -11419,6 +11788,12 @@ static void DescribeLostRun(idPlayer &p,idEntity *attacker,const char *damage) {
 	idStr message=loc(91815);message+="   ";message+=who;
 	message+="\n";message+=loc(91816);message+="   ";message+=loc(why);
 	message+="\n";message+=loc(91817);message+="   ";message+=place;
+	message+="\n"; message+=loc(94104); message+="   ";
+	for(int i=2;i>=0;--i) {
+		const int time=p.spawnArgs.GetInt(va("rp_hitwhen%d",i),"-9999");
+		if (time<0 || time>gameLocal.time || time+5000<gameLocal.time) continue;
+		message+=p.spawnArgs.GetString(va("rp_hitlog%d",i)); if(i) message+="   /   ";
+	}
 	cvarSystem->SetCVarString("g_runLoss",message);
 	if(g_debugDamage.GetBool()) gameLocal.Printf("Run report %s\n",message.c_str());
 }
@@ -11569,23 +11944,7 @@ int idPlayer::IncomingDamagePoints( idEntity *inflictor, idEntity *attacker, con
 	damage = GetDamageForLocation( damage, location );
 
 	const bool positiveHit = damage > 0 && damageScale > 0.0f;
-	const float incoming = damage * damageScale;
-	damage = static_cast<int>( incoming );
-	if ( !gameLocal.isMultiplayer && positiveHit ) {
-		const char *type = damageDef->GetString( "classname" );
-		// Authored terminal falls and map kill volumes must still do their fixed damage.
-		const bool fixed = damageDef->GetBool( "telefrag" ) ||
-			( damageDef->GetBool( "noGod" ) && damageDef->GetBool( "noArmor" ) ) ||
-			!idStr::Icmp( type, "damage_fatalfall" ) || !idStr::Icmp( type, "damage_triggerhurt_1000" );
-		if ( !fixed ) {
-			static const float factors[] = { 0.5f, 1.0f, 1.5f, 2.0f, 2.5f, 3.0f };
-			// Both one-life modes use the same incoming force even when a save restores g_skill later.
-			const int skill = CampaignSkill::Tier( gameLocal.IsReaper() || gameLocal.IsUltraNightmare() ?
-				CampaignSkill::UltraNightmare : g_skill.GetInteger() );
-			damage = static_cast<int>( incoming * factors[skill] );
-			if ( damage == 0 && incoming >= 1.0f ) damage = 1;
-		}
-	}
+	damage = ScaleCampaignHit( damage, damageScale, *damageDef );
 
 	// always give half damage if hurting self
 	if ( attacker == this ) {
@@ -11611,30 +11970,7 @@ int idPlayer::IncomingDamagePoints( idEntity *inflictor, idEntity *attacker, con
 
 void idPlayer::SplitArmorDamage( idEntity *attacker, const idDict *damageDef, int &damage, int &armorSave ) {
 	idPlayer *player = attacker->IsType( idPlayer::Type ) ? static_cast<idPlayer *>( attacker ) : NULL;
-	// save some from armor
-	if ( !damageDef->GetBool( "noArmor" ) ) {
-		const float ratio = gameLocal.isMultiplayer ? g_armorProtectionMP.GetFloat() : g_armorProtection.GetFloat();
-		if ( !gameLocal.isMultiplayer && ratio == 0.6f ) {
-			// Round three fifths up exactly even when the result is a whole number.
-			armorSave = static_cast<int>( ( 3LL * damage + 4 ) / 5 );
-		} else {
-			armorSave = ceil( damage * ratio );
-		}
-		if ( armorSave >= inventory.armor ) {
-			armorSave = inventory.armor;
-		}
-
-		if ( !damage ) {
-			armorSave = 0;
-		} else if ( armorSave >= damage ) {
-			armorSave = damage - 1;
-			damage = 1;
-		} else {
-			damage -= armorSave;
-		}
-	} else {
-		armorSave = 0;
-	}
+	armorSave = ApplyBodyArmor( damage, inventory.armor, *damageDef );
 
 	// check for team damage
 	if ( gameLocal.gameType == GAME_TDM
@@ -11948,6 +12284,15 @@ idPlayer::shieldHit_t idPlayer::DamageWithOrigin( idEntity *inflictor, idEntity 
 		}
 
 		if ( gameLocal.IsReaper() ) health = Min( health, 1 );
+		if(!gameLocal.isMultiplayer && health>0 && cvarSystem->GetCVarBool("g_deathRecap")) {
+			for(int i=2;i>0;--i) {
+				spawnArgs.SetInt(va("rp_hitwhen%d",i),spawnArgs.GetInt(va("rp_hitwhen%d",i-1),"-9999"));
+				const idStr previous=spawnArgs.GetString(va("rp_hitlog%d",i-1));
+				spawnArgs.Set(va("rp_hitlog%d",i),previous);
+			}
+			spawnArgs.SetInt("rp_hitwhen0",gameLocal.time);
+			spawnArgs.Set("rp_hitlog0",va("%d + %d",damage,armorSave));
+		}
 		health -= damage;
 
 		if ( health <= 0 ) {
@@ -12440,6 +12785,8 @@ void idPlayer::GetViewPos( idVec3 &origin, idMat3 &axis ) const {
 	} else {
 		origin = GetEyePosition() + viewBob;
 		angles = viewAngles + viewBobAngles + playerView.AngleOffset();
+        if(Sitting::Active(*this))Sitting::View(spawnArgs,origin,angles);
+        if(fixtureKind==-Station::Lean)Washroom::LeanView(*this,gameLocal.time-fixtureStart,origin,angles,fixturePoint);
 
 		axis = angles.ToMat3() * physicsObj.GetGravityAxis();
 
@@ -12563,7 +12910,15 @@ void idPlayer::CalculateRenderView( void ) {
 		}
 
 		// field of view
-		gameLocal.CalcFov( CalcFov( true ), renderView->fov_x, renderView->fov_y );
+		if(fixtureKind==-Station::Can && spawnArgs.GetInt("rp_refresh")!=Station::Giving && !pm_thirdPerson.GetBool() && HasFixtureControl()) {
+            const float t=float(gameLocal.time-fixtureStart);
+            const bool coffee=spawnArgs.GetInt("rp_refresh")==Station::Java;
+            const float up=coffee ? Station::Ease((t-1030)/426)*(1-Station::Ease((t-1660)/548)) :
+                Station::Ease((t-1108)/497)*(1-Station::Ease((t-1978)/483));
+            const float nod=Station::Ease((t-Washroom::CanRest)/147)*(1-Station::Ease((t-965)/217));
+            renderView->viewaxis=idAngles(nod-2.1f*up,0,-.55f*up).ToMat3()*renderView->viewaxis;
+        }
+        gameLocal.CalcFov( CalcFov( true ), renderView->fov_x, renderView->fov_y );
 	}
 
 	if ( renderView->fov_y == 0 ) {
@@ -13436,6 +13791,7 @@ bool idPlayer::GetPhysicsToVisualTransform( idVec3 &origin, idMat3 &axis ) {
 
 		axis = viewAxis;
 		origin = modelOffset;
+        if(Sitting::Active(*this) && health>0)Sitting::Body(*this,origin,axis);
 	}
 	return true;
 }
@@ -14507,7 +14863,12 @@ void idPlayer::InterpolateRenderView( renderView_t& view ) const
 bool idPlayer::HasMeleeControl() const {
 	return !MarineHelmet::Busy( *this ) && (!gameLocal.isMultiplayer || gameLocal.gameType==GAME_COOP) && health > 0 && !spectating && !objectiveSystemOpen &&
 	       !gameLocal.inCinematic && !privateCameraView && !gameLocal.GetCamera() &&
-	       !focusCharacter && influenceActive == INFLUENCE_NONE;
+	       !focusCharacter && !Sitting::Active(*this) && influenceActive == INFLUENCE_NONE;
+}
+
+bool idPlayer::HasFixtureControl() const {
+	return !MarineHelmet::Busy( *this ) && !gameLocal.isMultiplayer && health > 0 && !spectating && !objectiveSystemOpen &&
+	       !gameLocal.inCinematic && !privateCameraView && !gameLocal.GetCamera() && influenceActive == INFLUENCE_NONE;
 }
 
 bool idPlayer::CanMelee() const {
@@ -14519,9 +14880,9 @@ bool idPlayer::FacingPeacefulMirror() const {
 	idVec3 eye;
 	idMat3 axis;
 	GetViewPos( eye, axis );
-	modelTrace_t reflection;
-	return gameRenderWorld->Trace( reflection, eye, eye + axis[0] * 192.0f, 0.0f, true, true ) &&
-	       reflection.material && !idStr::Icmp( reflection.material->GetName(), "textures/washroom/mirror" );
+	trace_t reflection;
+	return gameLocal.clip.TracePoint( reflection, eye, eye + axis[0] * 192.0f, MASK_SHOT_RENDERMODEL, this ) &&
+	       reflection.c.material && !idStr::Icmp( reflection.c.material->GetName(), "textures/washroom/mirror" );
 }
 
 void idPlayer::SetMovementCvars() {
@@ -14556,7 +14917,7 @@ bool idPlayer::SupportsOffhandItem( int slot ) const {
 // Only the carried shield gains these two combinations. The cube, duplicate
 // pickups, and dual wield continue to use their original, narrower allowlist.
 bool idPlayer::ShieldShotgun( int slot ) const {
-	if(!cvarSystem->GetCVarBool("g_allowBreach")) return false;
+	if(!(cvarSystem->GetCVarBool("g_allowBreach") && cvarSystem->GetCVarInteger("g_campaignStyle")!=2)) return false;
 	if ( (gameLocal.isMultiplayer && gameLocal.gameType!=GAME_COOP) || slot<0 || slot>=MAX_WEAPONS ) return false;
 	const char *name=spawnArgs.GetString(va("def_weapon%d",slot));
 	return ( !idStr::Icmp(name,"weapon_shotgun") || !idStr::Icmp(name,"weapon_shotgun_double") ) &&
@@ -15500,7 +15861,7 @@ idVec3 idPlayer::RightHandViewOffset( int now, float &yaw ) const {
 			const bool pistol = currentWeapon == shieldPistolSlot;
 			const bool smg = !pistol && !idStr::Icmp( spawnArgs.GetString( va("def_weapon%d", currentWeapon) ), "weapon_machinegun" );
 			const bool rifle = currentWeapon==REAPER_SLOT && !idStr::Icmp(spawnArgs.GetString("def_weapon15"),"weapon_reaper");
-			const float cant = rifle ? -15.5f : pistol ? (gun->spawnArgs.GetBool("remakeAnimatedView") ? 19.0f : 13.0f) : (smg ? 19.0f : 15.0f);
+			const float cant = rifle ? 12.0f : pistol ? (gun->spawnArgs.GetBool("remakeAnimatedView") ? 19.0f : 13.0f) : (smg ? 19.0f : 15.0f);
 			yaw = (ShieldShotgun(currentWeapon) ? 4.0f : cant) * brace;
 			idAnimator *rig = gun->GetAnimator();
 			idVec3 contact;
@@ -15524,6 +15885,8 @@ idVec3 idPlayer::RightHandViewOffset( int now, float &yaw ) const {
 				offset.x += brace * (depth-center.x);
 				offset.y += brace * (idMath::ClampFloat(side-0.09f, side+0.09f, center.y)-center.y);
 				offset.z += brace * (idMath::ClampFloat(-0.41f*depth, -0.28f*depth, center.z)-center.z);
+				// Keep the long handguard below the glass as the muzzle turns in.
+				if ( rifle ) offset.z -= 3.85f * brace;
 			}
 		}
 	}
@@ -15684,7 +16047,7 @@ void idPlayer::PresentSoulCubeOffhand( const renderView_t &view ) {
 	hand.handSkin = ArmourGloves();
 	hand.noShadow = hand.noSelfShadow = true;
 	for ( int i = 0; i < 4; ++i ) hand.shaderParms[i] = 1.0f;
-	hand.origin+=idVec3(-2,4,-21)*FreeHandBlend(spawnArgs,gameLocal.time-meleeStartTime)*view.viewaxis;
+	hand.origin+=idVec3(-2,4,-21)*(FreeHandBlend(spawnArgs,gameLocal.time-meleeStartTime)+FixtureDip(gameLocal.time))*view.viewaxis;
 	SubmitHeldModel( hand, soulCubeViewHandle );
 }
 
@@ -16034,7 +16397,7 @@ void idPlayer::PresentSecurityShield( const renderView_t& view )
 		PresentShieldImpacts( worldOrigin, worldAxis, NULL );
 		return;
 	}
-	localOrigin += idVec3(-3,6,-34)*FreeHandBlend(spawnArgs,gameLocal.time-meleeStartTime);
+	localOrigin += idVec3(-3,6,-34)*(FreeHandBlend(spawnArgs,gameLocal.time-meleeStartTime)+FixtureDip(gameLocal.time));
 	shield.origin = view.vieworg + localOrigin * view.viewaxis;
 	shield.axis = localAxis * view.viewaxis;
 	shield.suppressSurfaceInViewID = 0;
@@ -16048,6 +16411,7 @@ void idPlayer::PresentSecurityShield( const renderView_t& view )
 		renderEntity_t film=shield;
 		film.hModel=renderModelManager->FindModel("models/reprisal/trace/visor.ase");
 		film.bounds=film.hModel->Bounds();
+		film.origin+=film.axis[1]*(.34f*spawnArgs.GetFloat("rp_visor_side"));
 		film.shaderParms[3]=Min(1.0f,.35f+.16f*blood);
 		// Scroll only the narrow wet layer. The underlying marks stay on the glass.
 		const float flow=idMath::ClampFloat(0.f,1.f,(gameLocal.time-spawnArgs.GetInt("rp_guard_wet","-8000"))/6150.f);
@@ -16554,6 +16918,36 @@ static void PoseReaperTrigger( idAnimator &body ) {
 	body.SetJointAxis(second,JOINTMOD_WORLD_OVERRIDE,fb*OffhandBoneRotation(c-b,through));
 }
 
+// The shared raisewep clip reaches behind the back. With the long Reaper,
+// that takes the supporting hand through the chest. Draw from low ready
+// using the player's own three aim poses before solving the support arm.
+int idPlayer::ReaperSwitchPose( const idAnimBlend &clip, int now, float &pitch ) const {
+	const bool rifle = currentWeapon == REAPER_SLOT;
+	if ( (!rifle && idealWeapon != REAPER_SLOT) || !clip.AnimNum() || gameLocal.isMultiplayer ||
+	     health <= 0 || gameLocal.inCinematic || !weapon.GetEntity() ) return 0;
+	const char *name = clip.AnimName();
+	const bool raising = rifle && !idStr::Icmp( name, "machinegun_raise" );
+	const int len = idStr::Length( name );
+	if ( !raising && (len < 6 || idStr::Icmp( name + len - 6, "_lower" )) ) return 0;
+	if ( idStr::Icmp( spawnArgs.GetString("def_weapon15"), "weapon_reaper" ) ) return 0;
+	// The outgoing clip can still be fading out for the first few frames
+	// of the draw. Keep the low grip continuous across the slot change.
+	const idDeclModelDef *rig = clip.Anim()->ModelDef();
+	idStr readyName( "machinegun_idle" );
+	if ( !rifle ) {
+		readyName = name;
+		readyName.StripTrailingOnce( "_lower" );
+		readyName += "_idle";
+	}
+	const int ready = rig->GetSpecificAnim( readyName );
+	if ( !ready || rig->GetAnim(ready)->NumAnims() != 3 ) return 0;
+	const float t = PoseEase( clip.AnimTime(now) / ((raising ? 0.65f : 0.45f) * Max(1,clip.Length())) );
+	const float low = raising ? 1.f-t : t;
+	const float aim = idMath::ClampFloat( -1.f, 1.f, viewAngles.pitch/90.f );
+	pitch = aim + (0.44f - aim) * low;
+	return ready;
+}
+
 static bool PoseReaperSupport( idAnimator &body, idIK &ik, idWeapon &rifle ) {
 	const int t = gameLocal.time;
 	const jointHandle_t mount = body.GetJointHandle( "MGATTACHER" );
@@ -16645,7 +17039,8 @@ bool idPlayer::PoseWorldOffhand() {
 	const bool reaper = currentWeapon==REAPER_SLOT && !gameLocal.isMultiplayer &&
 		health>0 && !gameLocal.inCinematic && weapon.GetEntity() && !spawnArgs.FindKey(gloryStyle) &&
 		!idStr::Icmp(spawnArgs.GetString("def_weapon15"),"weapon_reaper");
-	if ( !axe && !reaper && !worldOffhandPosed && !worldWeaponGripped && !worldShieldGripped && blend <= 0 ) return false;
+	const bool reaching=fixtureKind && abs(fixtureKind)!=Station::DryPalms && abs(fixtureKind)!=Station::Salute && abs(fixtureKind)!=Station::Lean && abs(fixtureKind)!=Station::Stretch && !dual && blend<=0 && HasFixtureControl();
+	if ( !reaching && !axe && !reaper && !worldOffhandPosed && !worldWeaponGripped && !worldShieldGripped && blend <= 0 ) return false;
 	const jointHandle_t arm = animator.GetJointHandle( "Luparm" ), forearm = animator.GetJointHandle( "Lloarm" );
 	const jointHandle_t hand = animator.GetJointHandle( "Lhand" );
 	if ( arm == INVALID_JOINT || forearm == INVALID_JOINT || hand == INVALID_JOINT ) return false;
@@ -16678,6 +17073,51 @@ bool idPlayer::PoseWorldOffhand() {
 		worldWeaponGripped = false;
 	}
 	if ( af.IsActive() || IsHidden() ) return true;
+	if(reaching) {
+		// In the mirror the wrist follows the switch in world space. Keep the
+		// weapon on its trigger hand and never scale bones to reach a distant tap.
+		idVec3 shoulder,elbow,wrist;
+		idMat3 a,b,c;
+		if(animator.GetJointTransform(arm,now,shoulder,a) && animator.GetJointTransform(forearm,now,elbow,b) &&
+		   animator.GetJointTransform(hand,now,wrist,c)) {
+			const float age=Washroom::Phase(fixtureKind,float(now-fixtureStart));
+			const float press=KickRamp(age,35,Washroom::Contact)*(1.f-KickRamp(age,362,Washroom::Duration-24));
+			const idVec3 upper=elbow-shoulder,lower=wrist-elbow;
+			const float u=upper.Length(),v=lower.Length();
+			idVec3 reach=(fixturePoint-renderEntity.origin)*renderEntity.axis.Transpose()-shoulder;
+			const float distance=reach.Normalize();
+			const idVec3 contact=shoulder+reach*Min(u+v-.14f,Max(3.f,distance-3.f));
+			idVec3 goal,bend;
+			goal.Lerp(wrist,contact,press);
+			goal.y+=press*(1.f-press)*6.f;
+            const int mode=abs(fixtureKind);
+            if(mode==Station::Can) {
+                const float t=float(now-fixtureStart);
+                const float lift=KickRamp(t,438,1440)*(1-KickRamp(t,2103,2560));
+                const idVec3 lip=(GetEyePosition()+viewAngles.ToForward()*8-idVec3(0,0,6)-renderEntity.origin)*renderEntity.axis.Transpose();
+                const float rest=KickRamp(t,431,Washroom::CanRest)*(1-KickRamp(t,Washroom::CanRest,1255));
+                goal+=(lip-goal)*lift;
+                goal+=(shoulder+idVec3(14.f,1.f,-10.f)-goal)*rest;
+            }
+            if(mode==Station::Window || mode==Station::Tank) {
+                const float t=float(now-fixtureStart);
+                const float cock=KickCameraPulse(t,80,213,308)+KickCameraPulse(t,308,421,537)+KickRamp(t,537,728);
+                goal-=reach*(5.2f*cock*press);
+                goal.z+=press*.85f*cock;
+            }
+            if(mode==Station::Wipe)goal.y+=5.f*press*idMath::Sin((now-fixtureStart-318)*.016f);
+            if(mode==Station::Salute)goal=shoulder+idVec3(8,8,7)*press+(wrist-shoulder)*(1-press);
+			if(u>1 && v>1 && press>.001f && walkIK.SolveTwoBones(shoulder,goal,idVec3(-.25f,1.1f,-1.f),u,v,bend)) {
+				const idMat3 delta=OffhandBoneRotation(lower,goal-bend);
+				animator.SetJointAxis(arm,JOINTMOD_WORLD_OVERRIDE,a*OffhandBoneRotation(upper,bend-shoulder));
+				animator.SetJointAxis(forearm,JOINTMOD_WORLD_OVERRIDE,b*delta);
+				animator.SetJointAxis(hand,JOINTMOD_WORLD_OVERRIDE,c*delta);
+				worldOffhandPosed=worldShieldGripped=true;
+				if(reaper){ PoseReaperTrigger(animator);worldWeaponGripped=true; }
+				return true;
+			}
+		}
+	}
 	if ( reaper && blend<=0.f && !dual ) {
 		// Always clear both chains on exit, including a partial solve on a custom player rig.
 		worldOffhandPosed = worldShieldGripped = worldWeaponGripped = true;
@@ -17124,13 +17564,14 @@ bool idPlayer::TraceKickProp( trace_t &hit, const idVec3 &viewOrigin, const idMa
 	const idVec3 start = physicsObj.GetOrigin() + up * 27.0f;
 	const idBounds boot( idVec3( -7, -7, -7 ), idVec3( 7, 7, 7 ) );
 	gameLocal.clip.TraceBounds( hit, start, start + axis[0] * reach, boot, MASK_SHOT_BOUNDINGBOX, this );
-	bool found = hit.fraction < 1 && idMoveable::IsKickFurniture( gameLocal.entities[hit.c.entityNum] );
+	bool found = hit.fraction < 1 && (idMoveable::IsKickFurniture( gameLocal.entities[hit.c.entityNum] ) ||
+		Station::IsVendor(gameLocal.entities[hit.c.entityNum]));
 	// Remaining pieces of a fractured pane have render-model collision only.
 	const idVec3 levels[] = { start, viewOrigin - up * 12.0f };
 	for ( const idVec3 &level : levels ) {
 		trace_t glass;
 		gameLocal.clip.TraceBounds( glass, level, level + axis[0] * reach, boot, MASK_SHOT_BOUNDINGBOX | CONTENTS_RENDERMODEL, this );
-		if ( KickWindow( glass ) && ( !found || glass.fraction < hit.fraction ) ) {
+		if ( ( KickWindow( glass ) || (glass.fraction<1 && Station::IsVendor(gameLocal.entities[glass.c.entityNum])) ) && ( !found || glass.fraction < hit.fraction ) ) {
 			hit = glass;
 			found = true;
 		}
@@ -17252,8 +17693,8 @@ void idPlayer::StartKick( bool sprint, bool bash ) {
 	// Check the remaining reserve once the active strike has its end time.
 	if ( shieldGuard ) CheckShieldStamina();
 	StartSoundShader( declManager->FindSound( "fist_whoosh" ), SND_CHANNEL_BODY2, 0, false, NULL );
-	if ( peaceful && !prop ) return;
-	// Start the ordinary contact check on the authored extension frame.
+	// Resolve peaceful mirror kicks at full extension. The impact handler
+	// keeps damage disabled in non-combat zones.
 	PostEventMS( bash ? &EV_Player_ShieldBashImpact : &EV_Player_MeleeImpact, idMath::Ftoi( (sprint ? POWER_IMPACT : 160) / rate + 0.5f ) );
 }
 
@@ -17287,7 +17728,7 @@ void idPlayer::UpdateShieldCharge() {
 	const bool input=(usercmd.buttons & BUTTON_RUN) && (usercmd.buttons & BUTTON_6) && usercmd.forwardmove>80;
 	if ( !input && !spawnArgs.FindKey("reprisal_ram_latched") && !spawnArgs.FindKey("reprisal_ram_start") ) return;
 	if ( !input ) spawnArgs.Delete("reprisal_ram_latched");
-	const bool valid=input && cvarSystem->GetCVarBool("g_allowCharge") && !gameLocal.isMultiplayer && shieldGuard && !ShieldBashActive() && !noclip &&
+	const bool valid=input && (cvarSystem->GetCVarBool("g_allowCharge") && cvarSystem->GetCVarInteger("g_campaignStyle")!=2) && !gameLocal.isMultiplayer && shieldGuard && !ShieldBashActive() && !noclip &&
 		CanMelee() && !weapon.GetEntity()->IsReloading() && quickStart<0 && !physicsObj.OnLadder() &&
 		physicsObj.HasGroundContacts() && !physicsObj.IsCrouching() && usercmd.upmove==0 && !spawnArgs.FindKey(stompKey);
 	if ( !valid ) {
@@ -17459,6 +17900,14 @@ void idPlayer::Event_MeleeImpact()
 	const float reach = low ? 57.f : damageDef->GetFloat( "melee_distance", "76" );
 	trace_t hit, prop;
 	const bool hitsProp = TraceKickProp( prop, origin, axis, reach );
+	if(!low && !hitsProp) {
+		trace_t glass;
+		gameLocal.clip.TracePoint(glass,origin,origin+axis[0]*reach,MASK_SHOT_RENDERMODEL,this);
+		if(glass.fraction<1.f && gameLocal.world->HitMirror(glass.c,true)) {
+			ConfirmKickContact();
+			return;
+		}
+	}
 	if ( !CanMelee() ) {
 		if ( spawnArgs.GetBool( "reprisal_mirror_kick" ) && gameLocal.world->spawnArgs.GetBool( "no_Weapons" ) && hitsProp )
 			ApplyKickHit( prop, axis, up, *damageDef );
@@ -17531,7 +17980,7 @@ void idPlayer::Event_MeleeImpact()
 		}
 	}
 	// A target behind a remaining shard may have won the chest or shin trace.
-	if ( hitsProp && prop.fraction < hit.fraction && KickWindow( prop ) ) hit = prop;
+	if ( hitsProp && prop.fraction < hit.fraction && (KickWindow( prop ) || Station::IsVendor(gameLocal.entities[prop.c.entityNum])) ) hit = prop;
 	if( hit.fraction == 1.0f || ( hit.c.material && ( hit.c.material->GetSurfaceFlags() & SURF_NOIMPACT ) && !KickWindow( hit ) ) )
 	{
 		return;
@@ -17541,6 +17990,12 @@ void idPlayer::Event_MeleeImpact()
 
 void idPlayer::ApplyKickHit( const trace_t &hit, const idMat3 &axis, const idVec3 &up, const idDict &damageDef ) {
 	idEntity* target = gameLocal.entities[ hit.c.entityNum ];
+	if(gameLocal.world->HitMirror(hit.c,true)) { ConfirmKickContact(); return; }
+	if(!spawnArgs.GetBool("reprisal_bash") && Station::IsVendor(target)) {
+		Station::KickVendor(*target);
+		ConfirmKickContact();
+		return;
+	}
 	const bool sprint = spawnArgs.GetBool( "reprisal_sprint_kick" );
 	const bool sweep=!sprint && !spawnArgs.GetBool("reprisal_bash") && spawnArgs.GetBool("reprisal_sweep");
 	const float kickScale = sprint ? SPRINT_KICK_STRENGTH : sweep ? .55f : 1.0f;
@@ -17718,8 +18173,16 @@ void idPlayer::ApplyKickHit( const trace_t &hit, const idMat3 &axis, const idVec
 	impact->Free( false );
 }
 
+void idPlayer::FreeDrinkModels() {
+    for(int *h:{&drinkModelHandle,&drinkTabHandle}) {
+        if(*h>=0)gameRenderWorld->FreeEntityDef(*h);
+        *h=-1;
+    }
+}
+
 void idPlayer::FreeKickModel()
 {
+    FreeDrinkModels();
 	if( kickModelHandle != -1 )
 	{
 		gameRenderWorld->FreeEntityDef( kickModelHandle );
@@ -17756,7 +18219,10 @@ static bool PoseExecutionAxe(idAnimator &rig,renderEntity_t &gun,const renderVie
 	if ( !take || !take->MD5Anim(0) || take->MD5Anim(0)->NumJoints()!=gun.numJoints ) return false;
 	float t=GloryPhase(age,GloryImpact(args.GetInt(gloryStyle),false));
 	// Seat the head, hold under load, then withdraw sharply on the shoulder.
-	const bool buried=args.GetInt("rp_end_style")==END_EXECUTIONER && args.GetBool("remake_kick_contact");
+	const bool extract=args.GetInt("rp_close_move")==CLOSE_AXE && side==GLORY_FRONT;
+	const bool buried=args.GetInt("rp_end_style")==END_EXECUTIONER &&
+		(args.GetBool("remake_kick_contact") || args.GetBool("rp_axe_seated"));
+	const float real=t;
 	const float pull=buried?KickCameraPulse(t,636,759,952):0.f;
 	if ( buried && t>450 ) {
 		if ( t<649 ) t=450+22*KickRamp(t,450,649);
@@ -17793,7 +18259,28 @@ static bool PoseExecutionAxe(idAnimator &rig,renderEntity_t &gun,const renderVie
 	idAngles correction=(gun.axis*view.viewaxis.Transpose()).ToAngles().Normalize180();
 	gun.axis=(correction*(1.f-lock)).ToMat3()*view.viewaxis;
 	gun.origin+=(view.vieworg-gun.origin)*lock;
-	if ( pull>0 ) gun.origin+=idVec3(-3.1f,-1.7f,1.9f)*pull*view.viewaxis;
+	if (extract) {
+		const float sink=KickRamp(real,263,448)*(1-KickRamp(real,677,821));
+		const float load=KickCameraPulse(real,457,607,698);
+		const float jerk=KickCameraPulse(real,660,735,918);
+		const float shiver=load*idMath::Sin((real-450)*.054f)*.18f;
+		gun.origin+=idVec3(1.7f*sink-.8f*load-4.1f*jerk,shiver-1.6f*jerk,-3.3f*sink+.9f*jerk)*view.viewaxis;
+		gun.axis=idAngles(5.f*sink-7.f*jerk,2.f*jerk,3.f*load-7.f*jerk).ToMat3()*gun.axis;
+		if(real>334 && real<748) {
+			// Pin the cutting edge to the sternum as the view dips over the
+			// boot. Keep both hands on the animated shaft during the pull.
+			const idVec3 target=(args.FindKey("rp_axe_chest") ? args.GetVector("rp_axe_chest") :
+				args.GetVector(stompPoint)-idVec3(0,0,12))-view.vieworg;
+			const idVec3 blade=gun.joints[7].ToVec3()*gun.axis;
+			const float depth=target*view.viewaxis[0];
+			if (depth>8.f) {
+				const idVec3 anchor=view.vieworg+target*(idMath::ClampFloat(23,33,depth)/depth);
+				idVec3 adjust=anchor-gun.origin-blade;
+				adjust.Truncate(12);
+				gun.origin+=adjust*KickRamp(real,334,465)*(1-KickRamp(real,665,748));
+			}
+		}
+	} else if ( pull>0 ) gun.origin+=idVec3(-3.1f,-1.7f,1.9f)*pull*view.viewaxis;
 	if ( draw ) {
 		const float catchUp=KickCameraPulse(t,27,146,224), haul=KickCameraPulse(t,165,280,415);
 		gun.origin+=idVec3(3*catchUp-4*haul,2*catchUp-3*haul,-3*haul)*view.viewaxis;
@@ -17873,6 +18360,27 @@ void idPlayer::PresentMelee( const renderView_t& view )
 		}
 		if ( quickStart >= 0 ) PoseQuickThrowWeapon( posedGun, view, poseTime );
 		else if ( cubeGrip > 0.0f ) PoseWeaponSupportHand( posedGun, view, cubeGrip );
+	}
+	if((drinkModelHandle>=0 || drinkTabHandle>=0) &&
+       (fixtureKind!=-Station::Can || active || pm_thirdPerson.GetBool() || !HasFixtureControl()))FreeDrinkModels();
+    const bool seated=Sitting::Active(*this);
+    if((fixtureKind || seated) && !active && view.viewID==entityNumber+1 && !pm_thirdPerson.GetBool() && HasFixtureControl()) {
+		const float dip=FixtureDip(poseTime);
+		if(alignGun) {
+			if(cubeGrip<=0.f && !alignLeft && !HasSecurityShieldEquipped())
+				PoseWeaponSupportHand(posedGun,view,dip);
+			posedGun.origin+=idVec3(-2,-2.8f,seated || abs(fixtureKind)==Station::DryPalms || abs(fixtureKind)==Station::Salute || abs(fixtureKind)==Station::Lean?-35.f:currentWeapon==weapon_fists?-18.f:-4.8f)*dip*view.viewaxis;
+			gameRenderWorld->UpdateEntityDef(gun->GetModelDefHandle(),&posedGun);
+		}
+		if(alignLeft) {
+			leftPose.origin+=idVec3(-3,6,-27)*dip*view.viewaxis;
+			gameRenderWorld->UpdateEntityDef(leftGun->GetModelDefHandle(),&leftPose);
+		}
+		meleeGunPosed=alignGun || alignLeft;
+        const int handAge = fixtureKind == -Station::Can ?
+            Washroom::DrinkPoseAge(spawnArgs, poseTime, fixtureStart) : poseTime-fixtureStart;
+		if((seated && fixtureKind!=-Station::Stretch && fixtureKind!=-Station::Can) || !PresentFinishHands(view,float(handAge),true))FreeKickModel();
+		return;
 	}
 	if ( active && spawnArgs.GetInt(gloryStyle)==idAI::GLORY_BACKFIRE ) PresentFinishEffects(elapsed);
 	else if ( active && spawnArgs.GetInt("rp_close_move")==CLOSE_AXE )

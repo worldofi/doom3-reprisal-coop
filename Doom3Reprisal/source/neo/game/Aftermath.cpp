@@ -26,6 +26,14 @@ idCVar g_gloryCamera("g_gloryCamera","100",CVAR_GAME|CVAR_ARCHIVE|CVAR_INTEGER|C
 	"Glory kill camera motion, percent",0,100);
 idCVar g_performanceMode("g_performanceMode","0",CVAR_GAME|CVAR_ARCHIVE|CVAR_BOOL|CVAR_NOCHEAT,
 	"Performance preset: reduce secondary lights, decals, particles and distant detail without changing saved quality settings");
+// Campaign tuning is opt-in. The horror preset is a reversible overlay.
+static const int campaignFlags=CVAR_GAME|CVAR_ARCHIVE|CVAR_INTEGER|CVAR_NOCHEAT;
+static idCVar campaignStyle("g_campaignStyle","0",campaignFlags,"0 standard, 1 custom, 2 vanilla horror",0,2);
+static idCVar campaignHits("g_campaignHits","0",campaignFlags,"Damage taken percent, 0 follows skill",0,300);
+static idCVar campaignAmmo("g_campaignAmmo","0",campaignFlags,"Ammo yield percent, 0 follows skill",0,200);
+static idCVar campaignResidents("g_campaignResidents","100",campaignFlags,"Percent of additional residents",0,100);
+static idCVar campaignWaves("g_campaignWaves","100",campaignFlags,"Percent of reinforcement tickets",0,100);
+static idCVar campaignRecap("g_deathRecap","1",CVAR_GAME|CVAR_ARCHIVE|CVAR_BOOL|CVAR_NOCHEAT,"Show recent hits on death");
 idCVar g_runLoss("g_runLoss","",CVAR_GAME,"Last single-life fatal hit, current session only");
 idCVar g_combatCamera("g_combatCamera","100",CVAR_GAME|CVAR_ARCHIVE|CVAR_INTEGER|CVAR_NOCHEAT,"Motion of melee and shield camera, percent",0,100);
 idCVar g_allowFinishers("g_allowFinishers","1",CVAR_GAME|CVAR_ARCHIVE|CVAR_BOOL,"Allow single player executions");
@@ -34,7 +42,7 @@ idCVar g_allowBreach("g_allowBreach","1",CVAR_GAME|CVAR_ARCHIVE|CVAR_BOOL,"Allow
 idCVar g_allowCharge("g_allowCharge","1",CVAR_GAME|CVAR_ARCHIVE|CVAR_BOOL,"Sprint with raised shield to charge");
 idCVar g_horrorFX("g_horrorFX","1",CVAR_GAME|CVAR_ARCHIVE|CVAR_BOOL,"One-shot environmental cues");
 idCVar g_corpseSleep("g_corpseSleep","1",CVAR_GAME|CVAR_ARCHIVE|CVAR_BOOL|CVAR_NOCHEAT,
-	"Allow early sleep for quiet distant ragdolls on stable floors");
+	"Allow early sleep for motionless ragdolls on stable floors");
 namespace {
 int pressure=0;
 // A second cap covers bursts of fragments that are already airborne.
@@ -56,7 +64,29 @@ int pendingPressure=0;
 int GorePressure() {
 	// Keep the player's custom limits intact when switching profiles.
 	const int base=g_performanceMode.GetBool() && !gameLocal.isMultiplayer ? 2 : 0;
-	return g_goreBudget.GetBool()?Max(Max(base,pressure),DebrisLoad()):base;
+	if ( !g_goreBudget.GetBool() ) return base;
+	const auto *world=gameLocal.world;
+	const int burst=world && gameLocal.time<world->fxUntil ? world->fxPressure : 0;
+	return Max(Max(base,pressure),Max(burst,DebrisLoad()));
+}
+
+// Count incoming requests, including culled ones. React to concentrated
+// fire before the next frame-time average, without iterating over actors.
+void idWorldspawn::CountCosmeticBurst() {
+	if ( !g_goreBudget.GetBool() || gameLocal.isMultiplayer || gameLocal.inCinematic ) return;
+	if ( gameLocal.time>=burstWindow ) {
+		burstRequests=0;
+		burstWindow=gameLocal.time+180;
+	}
+	const int hits=++burstRequests;
+	if ( hits!=15 && hits!=26 && hits!=42 ) return;
+	const int tier=hits==15?1:hits==26?2:3;
+	if ( gameLocal.time>=fxUntil ) fxPressure=0;
+	fxPressure=Max(tier,fxPressure);
+	if ( tier>=fxPressure ) fxUntil=gameLocal.time+235;
+	sprayLeft=Min(sprayLeft,58>>tier);
+	roundSprayLeft=Min(roundSprayLeft,66>>tier);
+	if ( g_debugDamage.GetBool() ) gameLocal.Printf("FX surge tier %d at %d requests\n",tier,hits);
 }
 void RecordGoreFrame( double ms ) {
 	// Profiles through RC1 stored 0/1 here. 1 still means the old 60 Hz
@@ -170,6 +200,7 @@ void idWorldspawn::CacheAftermath() {
 	declManager->FindMaterial("models/reprisal/trace/bone");
 	for ( int i=0; i<3; ++i ) declManager->FindMaterial(va("models/reprisal/trace/fracture%d",i));
 	renderModelManager->CheckModel("models/reprisal/trace/visor.ase");
+	renderModelManager->CheckModel("models/reprisal/trace/jacket.ase");
 	renderModelManager->FindModel("_sprite");
 }
 
@@ -765,7 +796,9 @@ void idWorldspawn::FollowBody( idAI &actor, bool fresh, idEntity *killer ) {
 				t.limb=index;
 				t.hand=hand;
 				t.left=left;
-				t.pulses=(!GorePressure() && hand && (actor.entityNumber&1)) ? 3 : 2;
+				const int kind=actor.spawnArgs.GetInt("rp_terminal");
+				t.pulses=kind==1?1:(!GorePressure() && (kind==2 || (hand && (actor.entityNumber&1)))) ? 3 : 2;
+				if(kind==2)t.twitch=now+310+(actor.entityNumber*79)%260;
 			}
 		}
 	}
@@ -837,7 +870,8 @@ bool idWorldspawn::SampleTrail( Trail &t, int now, int &rays ) {
 			const idVec3 kick=(up*(t.pulses==3 ? 32.f : t.pulses==2 ? 47.f : 13.f)
 				+side*(lateral*(t.pulses==3 ? -12.f : t.pulses==2 ? 21.f : -7.f)))*weight;
 			af->ApplyImpulse(t.limb,origin,kick*af->GetMass(t.limb));
-			t.twitch=now+(t.pulses==3?81+int(seed%53):206+int((seed>>13)%211));
+			t.twitch=now+(actor->spawnArgs.GetInt("rp_terminal")==2?86+int(seed%58):
+				t.pulses==3?81+int(seed%53):206+int((seed>>13)%211));
 			if ( t.pulses>=2 && t.hand ) {
 				actor->spawnArgs.SetInt("reprisal_flex_at",now);
 				actor->spawnArgs.SetBool("reprisal_flex_left",t.left);

@@ -837,7 +837,9 @@ void idBrittleFracture::DropShard( shard_t *shard, const idVec3 &point, const id
 idBrittleFracture::Shatter
 ================
 */
+#include "ai/SquadNoise.h"
 void idBrittleFracture::Shatter( const idVec3 &point, const idVec3 &impulse, const int time ) {
+	if(gameLocal.time-time<500)SquadNoise::Emit(SquadNoise::Glass,point);
 	int i;
 	idVec3 dir;
 	shard_t *shard;

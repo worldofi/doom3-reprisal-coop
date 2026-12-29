@@ -3,21 +3,32 @@
 static void MirrorVisit(idPlayer &p,idDict &s,int now) {
 	if ( s.GetBool("rp_mirror_done") || now<s.GetInt("rp_mirror_due","3300") ) return;
 	const idVec3 eye=p.GetEyePosition();
-	const bool room=(mapName=="mars_city2" && (eye-idVec3(-2648,-1114,228)).LengthSqr()<Square(193.f)) ||
+	const bool city=mapName=="mars_city2";
+	const idVec3 mirror(-2647,-1114,229);
+	const bool room=(city && (eye-mirror).LengthSqr()<Square(168.f)) ||
 		(mapName=="alphalabs2" && (eye-idVec3(-3352,3403,344)).LengthSqr()<Square(229.f)) ||
 		(mapName=="delta2a" && (eye-idVec3(-483,241,-46)).LengthSqr()<Square(231.f)) ||
 		(mapName=="delta3" && (eye-idVec3(3520,-1024,-364)).LengthSqr()<Square(337.f));
 	if ( !room ) return;
-	s.SetInt("rp_mirror_due",now+630);
+	s.SetInt("rp_mirror_due",now+(city?215:630));
 	idVec3 f=p.viewAngles.ToForward();
-	modelTrace_t panel;
-	if ( !gameRenderWorld->TraceDecalSurface(panel,eye,eye+f*179) || !panel.material ||
-	     idStr::Icmp(panel.material->GetName(),"textures/washroom/mirror") ) return;
-	f.z=0; if ( f.Normalize()<.7f ) return;
-	const idVec3 side(-f.y,f.x,0);
 	trace_t tr;
+	if(city) {
+		// The tilted mirror over the sinks does not always accept decals.
+		// Check the face and its sightline directly, once per room visit.
+		idVec3 to=mirror-eye;
+		if(eye.x<mirror.x+25 || to.Normalize()<=0 || idMath::Fabs(eye.z-mirror.z)>50 ||
+		   to*f<.88f || gameLocal.clip.TracePoint(tr,eye,mirror+idVec3(3,0,0),MASK_SOLID,&p))return;
+		f.Set(-1,0,0);
+	} else {
+		modelTrace_t panel;
+		if ( !gameRenderWorld->TraceDecalSurface(panel,eye,eye+f*179) || !panel.material ||
+		     idStr::Icmp(panel.material->GetName(),"textures/washroom/mirror") ) return;
+		f.z=0; if ( f.Normalize()<.7f ) return;
+	}
+	const idVec3 side(-f.y,f.x,0);
 	for ( int i=0;i<2;++i ) {
-		const idVec3 behind=eye-f*58+side*(i?-31.f:31.f);
+		const idVec3 behind=city ? eye+idVec3(31,i?-39.f:39.f,0) : eye-f*58+side*(i?-31.f:31.f);
 		gameLocal.clip.TracePoint(tr,eye,behind,MASK_SOLID,&p);
 		if ( tr.fraction<1 ) continue;
 		gameLocal.clip.TracePoint(tr,behind,behind-idVec3(0,0,96),MASK_SOLID,&p);
@@ -27,15 +38,15 @@ static void MirrorVisit(idPlayer &p,idDict &s,int now) {
 		gameLocal.clip.TraceBounds(tr,floor,floor+idVec3(0,0,1),box,MASK_MONSTERSOLID,&p);
 		if ( tr.fraction<1 ) continue;
 		idDict a;
-		a.SetVector("origin",floor);a.SetFloat("angle",f.ToYaw());
-		a.Set("model","monster_demon_imp");a.Set("skin","skins/reprisal/crossing");
+		a.SetVector("origin",floor);a.SetFloat("angle",city?(mirror-floor).ToYaw():f.ToYaw());
+		a.Set("model","monster_demon_imp");if(!city)a.Set("skin","skins/reprisal/crossing");
 		a.SetBool("noshadows",true);a.SetBool("solid",false);a.SetBool("rp_echo",true);
 		idAnimatedEntity *e=static_cast<idAnimatedEntity *>(gameLocal.SpawnEntityType(idAnimatedEntity::Type,&a));
 		if ( !e ) return;
 		e->GetPhysics()->SetContents(0);
 		e->GetRenderEntity()->suppressSurfaceInViewID=p.entityNumber+1;
 		e->SetShaderParm(SHADERPARM_ALPHA,.82f);
-		e->PostEventMS(&EV_Remove,1040);
+		e->PostEventMS(&EV_Remove,city?712:1040);
 		idAnimator *anim=e->GetAnimator();
 		const int peek=anim->GetAnim("idle");
 		if ( peek ) {

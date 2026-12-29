@@ -540,6 +540,11 @@ set(CMAKE_CXX_FLAGS_RELWITHDEBINFO ${CMAKE_C_FLAGS_RELWITHDEBINFO})
 # disable assertions in release builds
 set(CMAKE_CXX_FLAGS_RELEASE "-DNDEBUG ${CMAKE_C_FLAGS_RELEASE}")
 set(CMAKE_CXX_FLAGS_MINSIZEREL "-DNDEBUG ${CMAKE_C_FLAGS_MINSIZEREL}")
+# Match the MSVC C++ release settings in C dependencies. Debug assertions
+# in the CRT otherwise embed the local build directory in the Windows EXE.
+if(MSVC)
+	set(CMAKE_C_FLAGS_RELEASE "-DNDEBUG ${CMAKE_C_FLAGS_RELEASE}")
+endif()
 
 # mingw and msvc
 if(WIN32)
@@ -548,6 +553,7 @@ if(WIN32)
 
 	set(sys_libs ${sys_libs}
 		winmm
+		psapi
 		iphlpapi
 		wsock32
 		ole32

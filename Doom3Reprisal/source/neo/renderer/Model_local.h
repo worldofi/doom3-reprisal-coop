@@ -145,7 +145,7 @@ public:
 								idMD5Mesh();
 								~idMD5Mesh();
 
-	void						ParseMesh( idLexer &parser, int numJoints, const idJointMat *joints, bool mirrorY, const idRenderModel &model );
+	bool						ParseMesh( idLexer &parser, int numJoints, const idJointMat *joints, bool mirrorY, const idRenderModel &model, const idList<int> *jointMap, bool weaponOnly );
 	void						UpdateSurface( const struct renderEntity_s *ent, const idJointMat *joints, modelSurface_t *surf, bool mirrorY );
 	bool						BurnCap( const renderEntity_t &ent ) const;
 	idBounds					CalcBounds( const idJointMat *joints );

@@ -33,6 +33,7 @@ void idWorldspawn::Mist(const idVec3 &at,const idVec3 &dir,int energy) {
 	     gameLocal.time>=spawnArgs.GetInt("rp_bloom_next") ) {
 		spawnArgs.SetInt("rp_bloom_next",gameLocal.time+285);
 		Spray("rp_blood_haze",at+fan*2.f,fan);
+		if(energy>=72 && !g_skipFX.GetBool())Glow(at+fan*8.f,false);
 	}
 	if ( g_debugDamage.GetBool() ) gameLocal.Printf("Field mist energy %d\n",energy);
 }

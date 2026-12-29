@@ -87,6 +87,7 @@ const int IMPULSE_32			= 32;		// quick grenade throw
 const int IMPULSE_33 = 33; // toggle dual wield
 const int IMPULSE_35 = 35; // close-range finisher
 const int IMPULSE_36 = 36; // inspect equipped weapon
+const int IMPULSE_37 = 37; // interact with a nearby fixture
 const int IMPULSE_34 = 34; // toggle mounted weapon flashlight
 const int IMPULSE_40			= 40;			// use vehicle
 
@@ -99,6 +100,7 @@ const int UCF_KICK_CANCELLED	= 0x0004;		// release after a menu or loss of input
 // eight legacy button bits, packet layout and impulse numbers unchanged.
 const int UCF_DUAL_LEFT  = BIT(3);
 const int UCF_DUAL_RIGHT = BIT(4);
+const int UCF_USE_HELD = BIT(5);
 
 class usercmd_t {
 public:

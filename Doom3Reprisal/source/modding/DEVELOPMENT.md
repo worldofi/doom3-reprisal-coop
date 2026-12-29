@@ -1,6 +1,6 @@
 # Developing Doom 3 Reprisal
 
-The Doom 3 Reprisal team modified dhewm3 1.5.5 for version 2.0.0 on 27 December 2026. The engine is based on DOOM 3 by id Software and is distributed under GNU GPL version 3 with the additional id Software terms in [COPYING.txt](../COPYING.txt). This kit contains the matching source and the build instructions below. The unmodified upstream source for the bundled OpenAL Soft library is in [third_party/openal-soft-1.23.1.tar.bz2](../third_party/openal-soft-1.23.1.tar.bz2).
+The Doom 3 Reprisal team modified dhewm3 1.5.5 for version 2.1.0 on 29 December 2026. The engine is based on DOOM 3 by id Software and is distributed under GNU GPL version 3 with the additional id Software terms in [COPYING.txt](../COPYING.txt). This kit contains the matching source and the build instructions below. The unmodified upstream source for the bundled OpenAL Soft library is in [third_party/openal-soft-1.23.1.tar.bz2](../third_party/openal-soft-1.23.1.tar.bz2).
 
 For data-only add-ons, start with MODDING.md. These instructions are for rebuilding the project.
 

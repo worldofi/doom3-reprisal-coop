@@ -46,6 +46,10 @@ namespace SpentCasings {
 	void WakeFleshFragments( const idVec3 &origin, float radius );
 	idRenderModel *CreateScaledModel( const idRenderModel &source, float scale );
 	bool FinishFlight( idDebris &debris );
+	bool CanEjectCase();
+	void TrackCase( idDebris &debris );
+	void ForgetCase( idDebris &debris );
+	int CaseCount();
 	void Present();
 	void Clear();
 	void Save( idSaveGame *file );

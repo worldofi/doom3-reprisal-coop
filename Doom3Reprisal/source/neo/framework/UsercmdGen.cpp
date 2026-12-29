@@ -199,6 +199,7 @@ userCmdString_t	userCmdStrings[] = {
 	{ "_weaponLight", UB_IMPULSE34 },
 	{ "_gloryKill", UB_IMPULSE35 },
 	{ "_inspectWeapon", UB_IMPULSE36 },
+	{ "_interact", UB_IMPULSE37 },
 	{ "_offhand", UB_BUTTON6 },
 	{ "_dualFireLeft", UB_DUAL_LEFT },
 	{ "_dualFireRight", UB_DUAL_RIGHT },
@@ -986,6 +987,7 @@ void idUsercmdGenLocal::CmdButtons( void ) {
 	if ( ButtonState( UB_IMPULSE28 ) && !idAsyncNetwork::IsActive() ) cmd.flags |= UCF_KICK_HELD;
 
 	if ( !idAsyncNetwork::IsActive() ) {
+		if ( ButtonState( UB_IMPULSE37 ) ) cmd.flags |= UCF_USE_HELD;
 		if ( ButtonState( UB_DUAL_LEFT ) ) cmd.flags |= UCF_DUAL_LEFT;
 		if ( ButtonState( UB_DUAL_RIGHT ) ) cmd.flags |= UCF_DUAL_RIGHT;
 	}
@@ -1033,7 +1035,7 @@ inits the current command for this frame
 */
 void idUsercmdGenLocal::InitCurrent( void ) {
 	memset( &cmd, 0, sizeof( cmd ) );
-	cmd.flags = flags & ~(UCF_KICK_HELD | UCF_DUAL_LEFT | UCF_DUAL_RIGHT);
+	cmd.flags = flags & ~(UCF_KICK_HELD | UCF_DUAL_LEFT | UCF_DUAL_RIGHT | UCF_USE_HELD);
 	cmd.impulse = impulse;
 	cmd.buttons |= ( in_alwaysRun.GetBool() && AlwaysRunAllowed() ) ? BUTTON_RUN : 0; // DG: always run in SP
 	cmd.buttons |= in_freeLook.GetBool() ? BUTTON_MLOOK : 0;

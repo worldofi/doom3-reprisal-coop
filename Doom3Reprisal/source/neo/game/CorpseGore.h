@@ -89,6 +89,7 @@ namespace corpseGore {
 	void ReleaseGuardArmor( idAI &actor, const idVec3 &point, const idVec3 &forward );
 	bool TakeImpArm( idAI &actor, idPlayer &player, int start, int strike );
 	void OpenGripWound( idAI &actor );
+	void OpenExtractionWound( idAI &actor, const idVec3 &point, const idVec3 &forward );
 	void StainGear( idPlayer &actor, const char *weapon, float lateral=0.f );
 	float GearMoisture( const idPlayer &actor, const char *key );
 	void CrushGloryHead( idAI &actor, const idVec3 &point, const idVec3 &direction );

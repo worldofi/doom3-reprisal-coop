@@ -34,6 +34,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Mover.h"
 #include "WorldSpawn.h"
 #include "CrushImpact.h"
+#include "CorpseGore.h"
 #include "ai/AI.h"
 #include "MoverPresentation.h"
 #include "Light.h"
@@ -2064,6 +2065,13 @@ idElevator::Event_GotoFloor
 void idElevator::Event_GotoFloor( int floor ) {
 	floorInfo_s *fi = GetFloorInfo( floor );
 	if ( fi ) {
+		// Only a departing car carrying the player waits for the squad.
+		// Never delay an empty call, map initialization or a scripted arrival.
+		if ( !gameLocal.isMultiplayer && !controlsDisabled && state==IDLE &&
+		     currentFloor && floor!=currentFloor && idAI::WaitForEscorts(*this) ) {
+			PostEventMS( &EV_GotoFloor, 150, floor );
+			return;
+		}
 		idDoor *door = GetDoor( spawnArgs.GetString( "innerdoor" ) );
 		if ( door ) {
 			if ( door->IsBlocked() || door->IsOpen() ) {
@@ -3969,7 +3977,28 @@ void idDoor::Event_Reached_BinaryMover( void ) {
 idDoor::Blocked_Door
 ================
 */
+void RP_Pinched(idAI &a,const idVec3 &inward) {
+	idPlayer *p=gameLocal.GetLocalPlayer();
+	if(!p || a.health<=0 || a.IsHidden() || !a.fl.takedamage || a.cinematic || a.spawnArgs.GetBool("reprisal_ally") ||
+	   a.spawnArgs.GetBool("boss") || a.spawnArgs.FindKey("reprisal_boss_label") || a.spawnArgs.GetBool("reprisal_portal_baron") ||
+	   (a.GetEnemy()!=p && !a.spawnArgs.GetBool("rp_zone_trial")))return;
+	if(g_bloodEffects.GetBool() && a.health>90 && (!idStr::Icmpn(a.GetEntityDefName(),"monster_zombie",14) ||
+	   !idStr::Icmpn(a.GetEntityDefName(),"monster_zsec_",13)))
+		corpseGore::WoundLivingLimb(a,inward*a.GetPhysics()->GetAxis()[1]<0?2:4,90,inward,"damage_shotgun");
+	a.Damage(gameLocal.world,p,inward,"damage_rp_door",1,INVALID_JOINT);
+	if(a.health<=0)QueueCrushImpact(a);
+	if(g_debugDamage.GetBool())gameLocal.Printf("Door impact %s hp %d\n",a.GetName(),a.health);
+}
 void idDoor::Event_TeamBlocked( idEntity *blockedEntity, idEntity *blockingEntity ) {
+	if(moveMaster && moveMaster->spawnArgs.GetInt("rp_lock_until")>gameLocal.time) {
+		// Always reverse normally on obstruction. One contact per closure.
+		moveMaster->spawnArgs.SetInt("rp_lock_until",0);
+		if(moverState==MOVER_2TO1 && blockingEntity && blockingEntity->IsType(idAI::Type)) {
+			idVec3 push=blockingEntity->GetPhysics()->GetAbsBounds().GetCenter()-GetPhysics()->GetAbsBounds().GetCenter();
+			push.Normalize();
+			RP_Pinched(*static_cast<idAI*>(blockingEntity),push);
+		}
+	}
 	SetBlocked( true );
 
 	if ( crusher ) {
@@ -4019,6 +4048,7 @@ void idDoor::Event_Touch( idEntity *other, trace_t *trace ) {
 	}
 
 	if ( trigger && trace->c.id == trigger->GetId() ) {
+		if(moveMaster && moveMaster->spawnArgs.GetInt("rp_lock_until")>gameLocal.time)return;
 		// This leaf consumes a one-shot scene (sleeper, stinger and exit
 		// trigger). An approaching patrol must not open it before the player.
 		if ( !gameLocal.isMultiplayer && name=="mal_func_door_89" &&

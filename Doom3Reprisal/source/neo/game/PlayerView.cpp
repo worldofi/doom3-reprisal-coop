@@ -38,6 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Player.h"
 
 #include "PlayerView.h"
+#include "StationLife.h"
 
 const int IMPULSE_DELAY = 150;
 /*
@@ -602,6 +603,7 @@ idUserInterface *idPlayerView::SingleView( idUserInterface *hud, const renderVie
 		return NULL;
 	}
 
+	if(Station::Monitor(*player,*view)) {taaLastTime=-1;return NULL;}
 	// hack the shake in at the very last moment, so it can't cause any consistency problems
 	renderView_t	hackedView = *view;
 	player->InterpolateRenderView( hackedView );
@@ -667,25 +669,6 @@ idUserInterface *idPlayerView::SingleView( idUserInterface *hud, const renderVie
 				renderSystem->DrawStretchPic( blob->x, blob->y, blob->w, blob->h,blob->s1, blob->t1, blob->s2, blob->t2, blob->material );
 			}
 		}
-		// Render just the corners, below HUD text and outside the aiming area.
-		if ( !gameLocal.isMultiplayer && !gameLocal.inCinematic && player->health>0 &&
-		     player->spawnArgs.GetBool("reprisal_helmet_owned") && !g_skipFX.GetBool() &&
-		     !player->objectiveSystemOpen && g_decals.GetBool() ) {
-			const int fatigue=player->spawnArgs.GetInt("rp_glass_fatigue");
-			if ( fatigue>0 ) {
-				const float hit=idMath::ClampFloat(0.f,1.f,1.f-(gameLocal.time-player->spawnArgs.GetInt("rp_glass_hit"))/2100.f);
-				const float risk=idMath::ClampFloat(0.f,1.f,(100.f-player->HealthForFeedback())*.01f);
-				const float opacity=Min(.83f,.11f+.36f*risk+.18f*hit+.0018f*fatigue);
-				const idMaterial *edge=declManager->FindMaterial("guis/assets/reprisal/visor_fracture");
-				renderSystem->SetColor4(1,1,1,opacity);
-				renderSystem->DrawStretchPic(0,0,157,164,0,0,1,1,edge);
-				if ( fatigue>=43 ) {
-					renderSystem->SetColor4(1,1,1,opacity*.82f);
-					renderSystem->DrawStretchPic(515,339,125,141,1,1,0,0,edge);
-				}
-				renderSystem->SetColor4(1,1,1,1);
-			}
-		}
 		const float shade = MarineHelmet::VisorShade( *player );
 		if ( shade > 0.0f ) {
 			renderSystem->SetColor4( 0.01f, 0.025f, 0.02f, shade );
@@ -693,6 +676,16 @@ idUserInterface *idPlayerView::SingleView( idUserInterface *hud, const renderVie
 			renderSystem->SetColor4( 1, 1, 1, 1 );
 		}
 		bossOverlay = player->DrawHUD( hud, hackedView );
+		const int slide = player->spawnArgs.GetInt("rp_slide_until") - gameLocal.time;
+		if(slide>0 && !gameLocal.inCinematic && player->health>0 && !player->objectiveSystemOpen) {
+			const float alpha=idMath::ClampFloat(0.f,1.f,Min(slide,3600-slide)*.006f);
+			const float drift=(3600-slide)*.000013f;
+			renderSystem->SetColor4(1,1,1,alpha);
+			renderSystem->DrawStretchPic(0,0,640,480,0,0,1,1,declManager->FindMaterial("reprisal/station/off"));
+			const float diameter=Min(640.f,640.f*renderSystem->GetScreenHeight()/Max(1,renderSystem->GetScreenWidth()));
+			renderSystem->DrawStretchPic(320-.5f*diameter,0,diameter,480,drift,0,1,1-drift,declManager->FindMaterial("reprisal/station/slide"));
+			renderSystem->SetColor4(1,1,1,1);
+		}
 
 		// armor impulse feedback
 		float	armorPulse = ( gameLocal.time - player->lastArmorPulse ) / 250.0f;

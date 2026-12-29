@@ -646,7 +646,20 @@ void idAI::Event_HeardSound( int ignore_team ) {
 		idThread::ReturnEntity(NULL);
 		return;
 	}
-	// check if we heard any sounds in the last frame
+	// A flush is local to one free walker. Story actors and other
+    // enemies never receive the player's global weapon alert.
+    if(spawnArgs.FindKey("rp_flush_listen")) {
+        const bool current=gameLocal.time<spawnArgs.GetInt("rp_flush_listen");
+        spawnArgs.Delete("rp_flush_listen");
+        auto *p=gameLocal.GetLocalPlayer();
+        if(current && !gameLocal.isMultiplayer && !gameLocal.inCinematic && !GetEnemy() && health>0 &&
+           p && p->health>0 && (ReactionTo(p)&ATTACK_ON_SIGHT) && gameLocal.InPlayerPVS(this)) {
+            if(g_debugDamage.GetBool())gameLocal.Printf("Flush heard %s\n",GetName());
+            idThread::ReturnEntity(p);
+            return;
+        }
+    }
+    // check if we heard any sounds in the last frame
 	idActor	*actor = gameLocal.GetAlertEntity();
 	if (gameLocal.mpGame.IsGametypeCoopBased()) {
 		if ( actor && ( !ignore_team || ( ReactionTo( actor ) & ATTACK_ON_SIGHT ) ) && gameLocal.InCoopPlayersPVS( this ) ) {
@@ -1042,6 +1055,8 @@ void idAI::Event_CanBecomeSolid( void ) {
 		idThread::ReturnFloat(clear);
 		return;
 	}
+	if ( IsHidden() && health>0 && !gameLocal.isMultiplayer && !spawnArgs.GetBool("reprisal_ally") )
+		ClearEscortStage(this);
 	idThread::ReturnFloat( CanBecomeSolid() );
 }
 

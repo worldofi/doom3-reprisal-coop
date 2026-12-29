@@ -265,30 +265,7 @@ int idWaveFile::ReadOGG( byte* pBuffer, int dwSizeToRead, int *pdwSizeRead ) {
 	} while( total > 0 );
 
 	dwSizeToRead = (byte *)bufferPtr - pBuffer;
-	if ( clipBytesRemaining >= 0 ) {
-		// Bake one-shot release envelopes in the local PCM. Every playback path,
-		// including the OpenAL hardware buffer, ends on an actual zero sample.
-		if ( clipFadeIn || clipFadeOut ) {
-			const int channels = mpwfx.Format.nChannels;
-			const int frames = mdwSize / channels;
-			const int start = frames - clipBytesRemaining / (channels * int(sizeof(short)));
-			short *pcm = (short *)pBuffer;
-			const int count = dwSizeToRead / (channels * int(sizeof(short)));
-			for ( int i = 0; i < count; ++i ) {
-				const int frame = start + i;
-				float gain = 1.0f;
-				if ( frame < clipFadeIn ) {
-					const float u = float(frame) / Max( 1, clipFadeIn - 1 );
-					gain = u * u * (3.0f - 2.0f * u);
-				} else if ( frame >= frames - clipFadeOut ) {
-					const float u = float(frames - frame - 1) / Max( 1, clipFadeOut - 1 );
-					gain = u * u;
-				}
-				for ( int ch = 0; ch < channels; ++ch ) pcm[i*channels+ch] = short( pcm[i*channels+ch] * gain );
-			}
-		}
-		clipBytesRemaining -= dwSizeToRead;
-	}
+	ApplyClipEnvelope( pBuffer, dwSizeToRead );
 
 	if ( pdwSizeRead != NULL ) {
 		*pdwSizeRead = dwSizeToRead;

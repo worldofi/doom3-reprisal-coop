@@ -238,6 +238,10 @@ public:
 	void					PlayIdleID(int channel, int anim);
 
 protected:
+	// Common incoming-hit rules for the player and the two rescued escorts.
+	static int				ScaleCampaignHit( int base, float scale, const idDict &def );
+	static int				ApplyBodyArmor( int &damage, int available, const idDict &def );
+
 	friend class			idAnimState;
 	const char *			ZSecDodgeAnim() const;
 	void					WalkThroughBlood( const idVec3 &oldOrigin, const idVec3 &forward, float stride, idEntity *ground );

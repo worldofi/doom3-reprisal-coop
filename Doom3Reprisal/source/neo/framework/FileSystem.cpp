@@ -2256,7 +2256,10 @@ static void IndexAddonAssets( const pack_t *pak ) {
 
 #include "framework/ReprisalPatches.inl"
 
+static idStr rpAddons;
+const char *FS_ReprisalLoadOrder() { return rpAddons.c_str(); }
 void idFileSystemLocal::MountRemakePacks() {
+	rpAddons="|";
 	struct Overlay { std::string id; idStr path; bool custom; };
 	std::vector<Overlay> packs;
 	const auto collect = [this,&packs]( const char *root, const char *dir, const char *id, bool custom ) {
@@ -2323,6 +2326,10 @@ void idFileSystemLocal::MountRemakePacks() {
 		if ( pak->addon && !fs_searchAddons.GetBool() ) addonChecksums.AddUnique( pak->checksum );
 		IndexAddonAssets( pak );
 		if (row.custom) IndexReprisalPatches(pak);
+		idStr id=row.id.c_str(); id.ToLower(); id.Replace("|","_");
+		if (rpAddons.Length()+id.Length()<3900 && rpAddons.Find(va("|%s|",id.c_str()))<0) {
+			rpAddons+=id; rpAddons+="|";
+		}
 		common->Printf( "Remake add-on: %s\n", path.c_str() );
 	}
 }

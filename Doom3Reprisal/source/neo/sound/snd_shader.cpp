@@ -291,6 +291,9 @@ bool idSoundShader::ParseShader( idLexer &src ) {
 		else if ( !token.Icmp( "no_occlusion" ) ) {
 			parms.soundShaderFlags |= SSF_NO_OCCLUSION;
 		}
+		else if ( !token.Icmp( "close_report" ) ) {
+			parms.soundShaderFlags |= SSF_CLOSE_REPORT;
+		}
 		else if ( !token.Icmp( "combat_score" ) ) {
 			parms.soundShaderFlags |= SSF_COMBAT_SCORE | SSF_NO_ENVIRONMENT;
 		}

@@ -40,6 +40,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Trigger.h"
 #include "SmokeParticles.h"
 #include "WorldSpawn.h"
+#include "SpentCasings.h"
 
 #include "Weapon.h"
 
@@ -247,6 +248,9 @@ static const char *const machinegunTails[] = {
 
 static const char *WeaponGuiName( const idDeclEntityDef *def ) {
 	const char *gui = def->dict.GetString( "gui" );
+	if ( !gameLocal.isMultiplayer && !idStr::Icmp( def->GetName(), "weapon_chaingun" ) &&
+	     ( !idStr::Icmp( gui, "guis/weapons/remake_chaingun.gui" ) || !idStr::Icmp( gui, "guis/weapons/chaingun.gui" ) ) )
+		return "guis/weapons/reprisal_chaingun_belt.gui";
 	if ( !gameLocal.isMultiplayer && !idStr::Icmp( def->GetName(), "weapon_plasmagun" ) && !idStr::Icmp( gui, "guis/weapons/plasmagun.gui" ) )
 		return "guis/weapons/reprisal_plasmagun_charge.gui";
 	return gui;
@@ -616,10 +620,28 @@ void idWeapon::Restore( idRestoreGame *savefile ) {
 	savefile->ReadInt( ammoRequired );
 	savefile->ReadInt( clipSize );
 	savefile->ReadInt( ammoClip );
-	// An older save can contain the previous magazine size and a cached copy
-	// of it on the Idle script stack. Keep the rounds actually loaded.
-	if ( weaponDef->dict.FindKey( "fireFunction" ) && !weaponDef->dict.FindKey( "moduleClipSize" ) ) {
-		const int capacity = weaponDef->dict.GetInt( "clipSize" );
+	if ( !gameLocal.isMultiplayer && !objectname.Icmp( "weapon_chaingun" ) ) {
+		// The inventory total already includes every round in a legacy drum.
+		// Do not refund it or let a suspended reload add a second copy.
+		const bool hadDrum = clipSize > 0;
+		clipSize = ammoClip = 0;
+		if ( isLinked ) {
+			WEAPON_RELOAD = false;
+			WEAPON_NETRELOAD = false;
+			if ( state == "Reload" || idealState == "Reload" ) {
+				idealState = "Idle";
+				animBlendFrames = 0;
+				const int idle = animator.GetAnim( "idle" );
+				if ( idle ) animator.CycleAnim( ANIMCHANNEL_ALL, idle, gameLocal.time, 0 );
+				animDoneTime = 0;
+			} else if ( hadDrum && state == "Idle" && idealState.IsEmpty() ) {
+				idealState = "Idle";
+			}
+		}
+	} else if ( weaponDef->dict.FindKey( "fireFunction" ) && !weaponDef->dict.FindKey( "moduleClipSize" ) ) {
+		// The Idle script caches the previous magazine size on its stack.
+		const int capacity = gameLocal.isMultiplayer && weaponDef->dict.FindKey( "clipSizeMP" ) ?
+			weaponDef->dict.GetInt( "clipSizeMP" ) : weaponDef->dict.GetInt( "clipSize" );
 		if ( capacity != clipSize ) {
 			clipSize = capacity;
 			ammoClip = Min( ammoClip, clipSize );
@@ -772,6 +794,9 @@ void idWeapon::Clear( void ) {
 	spawnArgs.Delete("rp_cluster_flash");
 	spawnArgs.Delete( "reprisal_gauss_queued" );
 	spawnArgs.Delete( "reprisal_cannon_recoil" );
+	spawnArgs.Delete("rp_plasma_burst");
+	spawnArgs.Delete("rp_vent_until");
+	spawnArgs.Delete("rp_vent_cue");
 	spawnArgs.Delete( "reprisal_gauss_mute_plasma" );
 	if ( worldModel.GetEntity() ) worldModel.GetEntity()->spawnArgs.Delete( "reprisal_gauss_mute_plasma" );
 	ClearWeaponAttachment();
@@ -1105,7 +1130,7 @@ bool idWeapon::FirePhaseBeam( bool pressed ) {
 	const bool fresh = !left;
 	if ( fresh ) {
 		if ( ammoClip < 1 || !AmmoAvailable() ) {
-			if ( AmmoAvailable() && gameLocal.userInfo[owner->entityNumber].GetBool("ui_autoReload") ) Reload();
+			if ( AmmoAvailable() && ui_autoReload.GetBool() ) Reload();
 			else if ( pressed ) DryFire();
 			return false;
 		}
@@ -1327,15 +1352,60 @@ static void PresentClusterBores( const idDict *mount, int rotorHandle, int &hand
 		gameRenderWorld->UpdateEntityDef( handle, &face );
 }
 
+#include "PlasmaVent.inl"
+
 void idWeapon::ClearWeaponAttachment() {
+	if ( plasmaSteam >= 0 ) PresentPlasmaVent(false);
 	if ( clusterBoreModel >= 0 ) { gameRenderWorld->FreeEntityDef( clusterBoreModel ); clusterBoreModel = -1; }
 	ClearGuidanceLaser();
 	StopPhaseBeam();
 	if ( phaseHatchBlend > 0.0f ) PosePhaseHatches( 0.0f );
+	PresentDischarge(-1);
 	for ( int &handle : attachmentModels ) {
 		if ( handle >= 0 ) { gameRenderWorld->FreeEntityDef(handle); handle = -1; }
 	}
 	if ( tacticalLight >= 0 ) { gameRenderWorld->FreeLightDef(tacticalLight); tacticalLight = -1; }
+}
+
+void idWeapon::PresentDischarge( int mount ) {
+	const int start=spawnArgs.GetInt("reprisal_cannon_recoil","-1");
+	const int age=start<0 ? 320 : gameLocal.time-start;
+	const renderEntity_t *fit=mount>=0 && age>=0 && age<312 && !g_skipFX.GetBool() ?
+		gameRenderWorld->GetRenderEntity(mount) : NULL;
+	// Each spark connects the top contact on the extension to its own rail.
+	// The mount already includes recoil, view bob and the current arm rig.
+	const int count=fit ? (GorePressure()>=2 || age>225 ? 2 : 4) : 0;
+	for (int i=0;i<4;i++) {
+		int &h=dischargeArcs[i];
+		if (i>=count) {
+			if (h>=0) { gameRenderWorld->FreeEntityDef(h); h=-1; }
+			continue;
+		}
+		const float wave=idMath::Sin(float(age/26)*4.37f+(i/2)*1.83f);
+		const idVec3 contact=i<2 ? idVec3(2.56f,.91f,5.20f) : idVec3(.45f,-.87f,5.25f);
+		const idVec3 rail=i<2 ? idVec3(-5.4f,1.73f,4.27f) : idVec3(-4.3f,-1.23f,4.32f);
+		const idVec3 crest=(contact+rail)*.5f+idVec3(wave*.65f,i<2?1.15f+.56f*wave:-.48f,1.83f+.72f*wave);
+		const idVec3 a=i&1 ? crest : contact;
+		const idVec3 b=i&1 ? rail : crest;
+		renderEntity_t fx={};
+		fx.hModel=renderModelManager->FindModel("_beam");
+		fx.customShader=declManager->FindMaterial("textures/particles/duffybolt_white");
+		fx.allowSurfaceInViewID=owner->entityNumber+1;
+		fx.weaponDepthHack=true; fx.noShadow=true;
+		fx.origin=fit->origin+a*fit->axis;
+		fx.axis=mat3_identity;
+		const idVec3 end=fit->origin+b*fit->axis;
+		const float glow=(1.f-Square(age/312.f))*(.86f+.14f*wave);
+		fx.shaderParms[0]=.40f*glow; fx.shaderParms[1]=.82f*glow;
+		fx.shaderParms[2]=glow; fx.shaderParms[3]=1;
+		fx.shaderParms[SHADERPARM_TIMEOFFSET]=-MS2SEC(start)+i*.23f;
+		fx.shaderParms[SHADERPARM_BEAM_END_X]=end.x;
+		fx.shaderParms[SHADERPARM_BEAM_END_Y]=end.y;
+		fx.shaderParms[SHADERPARM_BEAM_END_Z]=end.z;
+		fx.shaderParms[SHADERPARM_BEAM_WIDTH]=.54f+1.18f*glow;
+		fx.bounds.Zero(); fx.bounds.AddPoint(end-fx.origin); fx.bounds.ExpandSelf(1);
+		if (h<0) h=gameRenderWorld->AddEntityDef(&fx); else gameRenderWorld->UpdateEntityDef(h,&fx);
+	}
 }
 
 void idWeapon::PresentWeaponAttachment( const renderView_t &camera ) {
@@ -1358,6 +1428,7 @@ void idWeapon::PresentWeaponAttachment( const renderView_t &camera ) {
 		ClearWeaponAttachment();
 		return;
 	}
+	if ( plasmaSteam >= 0 || spawnArgs.FindKey("rp_vent_until") ) PresentPlasmaVent(PlasmaCooling());
 	const idDict *secondary = NULL;
 	if ( !gameLocal.isMultiplayer && weaponDef && !idStr::Icmp(weaponDef->GetName(),"weapon_bfg") &&
 	     owner->HasWeaponModule("reprisal_bfg_epd_owned") ) {
@@ -1380,6 +1451,8 @@ void idWeapon::PresentWeaponAttachment( const renderView_t &camera ) {
 	     isLinked && !WEAPON_LOWERWEAPON ) DrawGuidanceLaser( *mount );
 	else if ( guidanceModels[0] >= 0 || guidanceModels[1] >= 0 ) ClearGuidanceLaser();
 	PresentMount( camera, secondary, false, attachmentModels + 2 );
+	if (dischargeArcs[0]>=0 || spawnArgs.FindKey("reprisal_cannon_recoil"))
+		PresentDischarge(secondary && !idStr::Icmp(weaponDef->GetName(),"weapon_plasmagun") ? attachmentModels[2] : -1);
 	if ( cluster || clusterBoreModel >= 0 ) PresentClusterBores( cluster ? secondary : NULL, attachmentModels[3], clusterBoreModel );
 	const idDict *extra = NULL;
 	if ( !gameLocal.isMultiplayer && weaponDef ) {
@@ -1900,12 +1973,12 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 		const int limit = belt >= 0 ? Min(clipSize+1, Max(0, belt-right)) : clipSize+1;
 		if ( left > limit ) owner->spawnArgs.SetInt( "reprisal_left_clip_15", limit );
 	}
-	ammoClip = ammoinclip;
+	ammoClip = IsBeltFed() ? 0 : ammoinclip;
 	if ( ( ammoClip < 0 ) || ( ammoClip > clipSize + int(CanKeepRound(objectname)) ) ) {
 		// first time using this weapon so have it fully loaded to start
 		ammoAvail = AmmoAvailable();
 		ammoClip = Min( clipSize, ammoAvail );
-	} else if ( ( !gameLocal.isMultiplayer && ( !idStr::Icmp( objectname, "weapon_chaingun" ) || !idStr::Icmp( objectname, "weapon_reaper" ) ) ) ||
+	} else if ( ( !gameLocal.isMultiplayer && !idStr::Icmp( objectname, "weapon_reaper" ) ) ||
 	            ( owner->dualOwned && owner->OtherHandRounds( this, objectname ) > 0 ) ) {
 		// The belt is a total including the current magazine. The other gun
 		// may have spent some of these rounds since we holstered this one.
@@ -1989,6 +2062,19 @@ const char *idWeapon::Icon( void ) const {
 	return icon;
 }
 
+// One live count, with no secondary reserve. Also clear the composite field
+// used by alternate HUDs so they don't retain the previous weapon's counts.
+void idWeapon::SetAmmoCounter( idUserInterface *screen, int rounds, int low, bool show ) {
+	const char *count = show ? ( rounds < 0 ? "--" : va( "%d", rounds ) ) : "";
+	screen->SetStateString( "player_ammo", count );
+	screen->SetStateString( "player_allammo", count );
+	screen->SetStateString( "player_totalammo", "" );
+	screen->SetStateString( "player_clips", "" );
+	screen->SetStateBool( "player_clip_low", rounds > 0 && rounds <= low );
+	screen->SetStateBool( "player_clip_empty", rounds == 0 );
+	screen->SetStateBool( "player_ammo_empty", rounds == 0 );
+}
+
 /*
 ================
 idWeapon::UpdateGUI
@@ -2022,6 +2108,14 @@ void idWeapon::UpdateGUI( void ) {
 
 	int inclip = AmmoInClip();
 	int ammoamount = AmmoAvailable();
+	if ( IsBeltFed() ) {
+		idUserInterface *screen = renderEntity.gui[0];
+		const int capacity = Max( 1, owner->inventory.MaxAmmoForAmmoClass( owner, "ammo_belt" ) );
+		const int rounds = ammoamount < 0 ? capacity : ammoamount;
+		SetAmmoCounter( screen, ammoamount, lowAmmo, true );
+		screen->SetStateFloat( "belt_fill", idMath::ClampFloat( 0.0f, 1.0f, float(rounds) / capacity ) );
+		return;
+	}
 	const int fed = FedRockets();
 	inclip -= fed;
 	if ( ammoamount >= 0 ) ammoamount -= fed;
@@ -2279,7 +2373,7 @@ void idWeapon::PutAway( void ) {
 /*
 ================
 idWeapon::Reload
-NOTE: this is only for impulse-triggered reload, auto reload is scripted
+Campaign auto reload uses the same handoff as a manual reload.
 ================
 */
 bool idWeapon::IsInspecting( void ) const {
@@ -2341,6 +2435,7 @@ bool idWeapon::LaunchRifleGrenade( int ammoIndex ) {
 }
 
 void idWeapon::Reload( void ) {
+	if ( IsBeltFed() ) return;
 	if (spawnArgs.GetBool("rp_tube_cycle")) return;
 	if ( !isLinked ) return;
 	CancelRocketFeed();
@@ -2524,9 +2619,20 @@ idWeapon::DryFire
 ================
 */
 bool idWeapon::ClipTooLowToFire() const {
+	if ( IsBeltFed() ) return AmmoAvailable() == 0;
 	if ( clipSize <= 0 || ammoClip < 0 ) return false;
 	// RoE's double shotgun consumes one shell in script and one at launch.
 	return ammoClip == 0 || ( ammoClip == 1 && weaponDef && !idStr::Icmp( weaponDef->GetName(), "weapon_shotgun_double" ) );
+}
+
+bool idWeapon::NeedsAutoReload() const {
+	// Wait for the last shot, including its pump or spin-down, to finish.
+	// AmmoAvailable includes this magazine but excludes the opposite hand.
+	if ( !isLinked || !clipSize || !ClipTooLowToFire() || disabled || WEAPON_LOWERWEAPON ||
+	     state != "Idle" || !idealState.IsEmpty() || !IsReady() || ReloadUsesOffhand() ||
+	     IsInspecting() || phaseFrame >= 0 || spawnArgs.GetBool("reprisal_pin_cycle") ) return false;
+	const int required = weaponDef && !idStr::Icmp( weaponDef->GetName(), "weapon_shotgun_double" ) ? 2 : 1;
+	return AmmoAvailable() >= required;
 }
 
 // Called from the campaign combat input path, using the player's offhand binding.
@@ -2539,14 +2645,14 @@ bool idWeapon::UpdateSpinMotor() {
 	const bool requested = spinMotorRequestTime == gameLocal.time;
 	int phase = spawnArgs.GetInt( "reprisal_motor_phase" ); // 1 accelerating, 2 at firing speed
 	// Use the same rotor and clock for a cold trigger pull and offhand pre-spin.
-	if ( !requested && !phase && !( WEAPON_ATTACK && ammoClip > 0 && !gameLocal.isMultiplayer && weaponDef &&
+	if ( !requested && !phase && !( WEAPON_ATTACK && !gameLocal.isMultiplayer && weaponDef &&
 	     !idStr::Icmp( weaponDef->GetName(), "weapon_chaingun" ) && owner ) ) return false;
 	const bool motorOwned=owner->HasWeaponModule("reprisal_spin_motor_owned");
 	const bool cluster=owner->HasWeaponModule("reprisal_cluster_owned");
 	if ( !motorOwned && !cluster ) return false;
 	const bool handoff = requested && state == "Fire" && !WEAPON_ATTACK;
 	const bool interrupt = disabled || !IsReady() || IsInspecting() || IsReloading() || WEAPON_LOWERWEAPON ||
-		WEAPON_RELOAD || !idealState.IsEmpty() || (state != "Idle" && !handoff) || (WEAPON_ATTACK && ammoClip <= 0);
+		WEAPON_RELOAD || !idealState.IsEmpty() || (state != "Idle" && !handoff) || (WEAPON_ATTACK && RoundsReady() <= 0);
 	if ( interrupt || (!requested && !WEAPON_ATTACK) ) {
 		if ( phase ) {
 			gameLocal.CallObjectFrameCommand( this, "SpinDown" );
@@ -2597,12 +2703,13 @@ bool idWeapon::UpdateSpinMotor() {
 				StartSoundShader(declManager->FindSound("reprisal_cluster_right"),SND_CHANNEL_BODY2,0,false,NULL);
 			else StartSound("snd_fire",SND_CHANNEL_BODY2,0,false,NULL);
 		} else StartSound("snd_fire",SND_CHANNEL_WEAPON,0,false,NULL);
-		if ( ammoClip == weaponDef->dict.GetInt("lowAmmo", "10") ) StartSound( "snd_lowammo", SND_CHANNEL_ITEM, 0, false, NULL );
+		if ( RoundsReady() == lowAmmo ) StartSound( "snd_lowammo", SND_CHANNEL_ITEM, 0, false, NULL );
 	}
 	return true;
 }
 
 void idWeapon::QueueGaussFire() {
+	if ( PlasmaCooling() ) return;
 	if ( !isLinked || !IsReady() || IsInspecting() || IsReloading() || WEAPON_LOWERWEAPON ||
 	     WEAPON_RELOAD || state != "Idle" || !idealState.IsEmpty() ) return;
 	const idDict *shot = gameLocal.FindEntityDefDict( "projectile_reprisal_gauss", false );
@@ -2665,6 +2772,7 @@ void idWeapon::EndAttack( void ) {
 			StartSoundShader( sndHum, SND_CHANNEL_BODY, 0, false, NULL );
 		}
 	}
+	if ( spawnArgs.FindKey("rp_plasma_burst") ) BeginPlasmaVent();
 }
 
 /*
@@ -3627,6 +3735,7 @@ void idWeapon::PresentWeapon( bool showViewModel ) {
 
 	// kick up based on repeat firing
 	MuzzleRise( viewWeaponOrigin, viewWeaponAxis );
+	if ( spawnArgs.FindKey("rp_vent_until") ) PosePlasmaVent();
 
 	// set the physics position and orientation
 	GetPhysics()->SetOrigin( viewWeaponOrigin );
@@ -3640,6 +3749,9 @@ void idWeapon::PresentWeapon( bool showViewModel ) {
 		 owner->entityNumber == gameLocal.localClientNum && ammoClip != clipBeforeScript ) {
 		coopClipPredictionTime = gameLocal.time;
 	}
+	// Empty clips, alternate shots and reloads can end a burst without
+	// an input edge. Only a projectile which actually launched arms it.
+	if ( spawnArgs.FindKey("rp_plasma_burst") && (!WEAPON_ATTACK || ammoClip == 0) ) BeginPlasmaVent();
 	if ( owner && AxeSwingActive() && !gameLocal.isMultiplayer ) AdvanceAxe();
 
 	if ( gameLocal.gameType != GAME_COOP || !gameLocal.isClient || gameLocal.isNewFrame ) UpdateGUI();
@@ -3712,6 +3824,12 @@ void idWeapon::PresentWeapon( bool showViewModel ) {
 		// The right glove keeps the last transferred stains across weapon swaps.
 		// Share a moisture clock but project marks once on the current joints.
 		const int gloves=marks && !fists ? Min(2,owner->spawnArgs.GetInt("reprisal_hand_stains")) : 0;
+		if(modelDefHandle>=0 && (level<traceLayers || gloves<handLayers)) {
+			// Partial wash, on a layer transition only. Rebuild the remaining marks once.
+			gameRenderWorld->RemoveDecals(modelDefHandle);
+			traceLayers=handLayers=wearLayers=0;
+			renderEntity.shaderParms[9]=-1.f;
+		}
 		if ( level || traceLayers || gloves || handLayers ) {
 			float wet=level ? corpseGore::GearMoisture(*owner,key) : -1.f;
 			if ( gloves ) wet=Max(wet,corpseGore::GearMoisture(*owner,"reprisal_hand_stains"));
@@ -3850,6 +3968,18 @@ void idWeapon::PresentWeapon( bool showViewModel ) {
 			if ( holstered && !worldModel.GetEntity()->IsHidden() ) HideWorldModel();
 			if ( !holstered && worldModel.GetEntity()->IsHidden() ) ShowWorldModel();
 		}
+        // Hide only the world prop while both hands are free. The weapon
+        // script remains in control of holstering, reloads and switching.
+        if(owner->StowWorldWeaponForHands()){
+            if(!worldModel.GetEntity()->IsHidden()){
+                HideWorldModel();
+                spawnArgs.SetBool("rp_hand_stow",true);
+            }
+        } else if(spawnArgs.FindKey("rp_hand_stow")) {
+            spawnArgs.Delete("rp_hand_stow");
+            if(showViewModel && !disabled && !owner->IsHidden() && !IsHolstered() && !IsHidden() &&
+                (!IsLeftGun() || dualBlend>=.25f))ShowWorldModel();
+        }
 		// deal with the third-person visible world model
 		// don't show shadows of the world model in first person
 		if ( gameLocal.isMultiplayer || g_showPlayerShadow.GetBool() || pm_thirdPerson.GetBool() ) {
@@ -4128,7 +4258,7 @@ idWeapon::AmmoAvailable
 int idWeapon::AmmoAvailable( void ) const {
 	if ( !owner ) return 0;
 	const int total = owner->inventory.HasAmmo( ammoType, ammoRequired );
-	if ( total <= 0 || !weaponDef || !owner->dualOwned ) return total;
+	if ( total <= 0 || !weaponDef || !owner->dualOwned || IsBeltFed() ) return total;
 	return Max( 0, total - owner->OtherHandRounds( this, weaponDef->GetName() ) );
 }
 
@@ -4246,6 +4376,18 @@ bool idWeapon::RocketFeedTrigger( bool held, bool wasHeld ) {
 
 int idWeapon::AmmoInClip( void ) const {
 	return ammoClip;
+}
+
+bool idWeapon::IsBeltFed() const {
+	return !clipSize && !gameLocal.isMultiplayer && weaponDef && !idStr::Icmp( weaponDef->GetName(), "weapon_chaingun" );
+}
+
+// Keep the physical clip at zero in inventory and saves. The stock Idle
+// and Fire scripts use ammoInClip() to ask how many shots they can fire.
+int idWeapon::RoundsReady() const {
+	if ( !IsBeltFed() ) return ammoClip;
+	const int available = AmmoAvailable();
+	return available < 0 ? 1 : available;
 }
 
 /*
@@ -4539,7 +4681,7 @@ bool idWeapon::PinShotReady() const {
 	     IsReloading() || ShotgunNeedsChamber() || IsCyclingShotgun() ) return false;
 	const int count=CanReloadBehindShield() ? 2 : 1;
 	const int available=AmmoAvailable();
-	return ammoClip>=count && (available<0 || available>=count);
+	return RoundsReady()>=count && (available<0 || available>=count);
 }
 
 bool idWeapon::FirePinShot() {
@@ -4554,7 +4696,7 @@ bool idWeapon::FirePinShot() {
 			*angle+=60.f;
 			gameLocal.CallObjectFrameCommand(this,"UpdateBarrel");
 		}
-		const int anim=spawnArgs.GetBool("remakeAnimatedView")?animator.GetAnim(va("fire%d",1+(ammoClip&3))):0;
+		const int anim=spawnArgs.GetBool("remakeAnimatedView")?animator.GetAnim(va("fire%d",1+(RoundsReady()&3))):0;
 		if ( anim ) animator.PlayAnim(ANIMCHANNEL_ALL,anim,gameLocal.time,0);
 		StartSound("snd_fire",SND_CHANNEL_WEAPON,0,false,NULL);
 		animDoneTime=gameLocal.time+158;
@@ -4621,8 +4763,7 @@ idWeapon::Event_AmmoInClip
 ===============
 */
 void idWeapon::Event_AmmoInClip( void ) {
-	int ammo = AmmoInClip();
-	idThread::ReturnFloat( ammo );
+	idThread::ReturnFloat( RoundsReady() );
 }
 
 /*
@@ -4661,7 +4802,12 @@ idWeapon::Event_AutoReload
 */
 void idWeapon::Event_AutoReload( void ) {
 	assert( owner );
-	if ( !gameLocal.isMultiplayer || gameLocal.isClient ) {
+	if ( !gameLocal.isMultiplayer ) {
+		// Dual weapons must use the sequential reload controlled by the player.
+		idThread::ReturnFloat( ui_autoReload.GetBool() && !WEAPON_LOWERWEAPON && !owner->DualWielding() );
+		return;
+	}
+	if ( gameLocal.isClient ) {
 		idThread::ReturnFloat( 0.0f );
 		return;
 	}
@@ -4792,7 +4938,7 @@ void idWeapon::PlayWeaponAnim( int channel, const char *animname ) {
 		}
 	}
 	if ( spawnArgs.GetBool( "remakeAnimatedView" ) ) {
-		if ( !ammoClip && ( !idStr::Icmp( animname, "raise" ) || !idStr::Icmp( animname, "putaway" ) ||
+		if ( !RoundsReady() && ( !idStr::Icmp( animname, "raise" ) || !idStr::Icmp( animname, "putaway" ) ||
 				!idStr::Icmp( animname, "fire" ) || !idStr::Icmp( animname, "reload_start" ) ) ) {
 			anim = animator.GetAnim( va( "%s_empty", animname ) );
 		} else if ( ammoClip > 0 && !idStr::Icmp( animname, "reload" ) ) {
@@ -4907,7 +5053,7 @@ idWeapon::Event_PlayCycle
 */
 void idWeapon::Event_PlayCycle( int channel, const char *animname ) {
 	int anim = 0;
-	if ( !ammoClip && spawnArgs.GetBool( "remakeAnimatedView" ) && !idStr::Icmp( animname, "idle" ) ) {
+	if ( !RoundsReady() && spawnArgs.GetBool( "remakeAnimatedView" ) && !idStr::Icmp( animname, "idle" ) ) {
 		anim = animator.GetAnim( "idle_empty" );
 	}
 	if ( !anim ) anim = animator.GetAnim( animname );
@@ -5167,6 +5313,10 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 	idVec3			muzzle_pos;
 	idBounds		ownerBounds, projBounds;
 
+	if ( PlasmaCooling() ) {
+		spawnArgs.Delete("reprisal_gauss_queued");
+		return;
+	}
 	const bool gauss = spawnArgs.GetBool( "reprisal_gauss_queued" );
 	const idDict *alt = NULL;
 	if ( gauss ) {
@@ -5285,7 +5435,7 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 
 	// The campaign chaingun fires from a timed script loop that spins the barrel independently.
 	if ( spawnArgs.GetBool( "remakeAnimatedView" ) && !idStr::Icmp( weaponDef->GetName(), "weapon_chaingun" ) ) {
-		const int fire = animator.GetAnim( va( "fire%d", 1 + ( ammoClip & 3 ) ) );
+		const int fire = animator.GetAnim( va( "fire%d", 1 + ( RoundsReady() & 3 ) ) );
 		if ( fire ) animator.PlayAnim( ANIMCHANNEL_ALL, fire, gameLocal.time, 0 );
 	}
 
@@ -5464,7 +5614,7 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 			}
 
 			if ( twin && g_debugDamage.GetBool() ) gameLocal.Printf("Cluster t=%d bank=%s clip=%d origin=%s\n",
-				gameLocal.time,rightBank?"R":"L",ammoClip,muzzle_pos.ToString(2));
+				gameLocal.time,rightBank?"R":"L",RoundsReady(),muzzle_pos.ToString(2));
 			if ( dispersal ) proj->spawnArgs.SetFloat( "reprisal_bfg_beam_scale", dispersal->GetFloat( "beam_damage_scale", "2" ) );
 			proj->Launch( muzzle_pos, dir, pushVelocity, fuseOffset, launchPower, dmgPower );
 			if ( gauss ) spawnArgs.SetInt( "reprisal_cannon_recoil", gameLocal.time );
@@ -5478,8 +5628,10 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 		if ( gameLocal.world && (!idStr::Icmp(weaponDef->GetName(),"weapon_machinegun") ||
 		     !idStr::Icmp(weaponDef->GetName(),"weapon_chaingun")) )
 			gameLocal.world->BarrelHeat(*this,muzzleOrigin,muzzleAxis[0]);
-		if ( !gauss && !gameLocal.isMultiplayer && !idStr::Icmp( weaponDef->GetName(), "weapon_plasmagun" ) ) {
-			owner->RecordPlasmaBolts( num_projectiles );
+		if ( !gameLocal.isMultiplayer && !idStr::Icmp( weaponDef->GetName(), "weapon_plasmagun" ) ) {
+			spawnArgs.SetBool("rp_plasma_burst",true);
+			if ( !gauss ) owner->RecordPlasmaBolts( num_projectiles );
+			if ( g_debugDamage.GetBool() ) gameLocal.Printf("Plasma shot %s t%d clip%d orb%d\n",IsLeftGun()?"left":"right",gameLocal.time,ammoClip,gauss);
 		}
 
 		ShotAcoustics();
@@ -5759,6 +5911,7 @@ bool idWeapon::CleaveAxe( const idVec3 &start, float reach, int edge, float scal
 	return hit;
 }
 
+#include "StationLife.h"
 void idWeapon::Event_Melee( void ) {
 	idEntity	*ent;
 	trace_t		tr;
@@ -5803,6 +5956,10 @@ void idWeapon::Event_Melee( void ) {
 			// chest height. Keep the downswing moving until the bevel arrives.
 			tr.fraction=1.f;
 		}
+		if ( tr.fraction<1.f && gameLocal.world ) gameLocal.world->HitMirror(tr.c,true);
+        if(!axe && tr.fraction<1.f && !gameLocal.isMultiplayer && tr.c.entityNum>=0 && tr.c.entityNum<ENTITYNUM_WORLD) {
+            if(auto *screen=gameLocal.entities[tr.c.entityNum])Station::StrikeScreen(*screen,tr.c,*owner);
+        }
 		if ( axe && g_debugWeapon.GetBool() ) gameLocal.Printf("Fire axe stroke %d hand %d age %d contact %.3f\n",
 		    edge,single?1:2,gameLocal.time-owner->spawnArgs.GetInt("reprisal_axe_swing"),tr.fraction);
 		trace_t secondContact;
@@ -6037,7 +6194,7 @@ Toss a shell model out from the breach if the bone is present
 */
 void idWeapon::Event_EjectBrass( void ) {
 	BreechSmoke();
-	if ( !g_showBrass.GetBool() || !owner->CanShowWeaponViewmodel() ) {
+	if ( !g_showBrass.GetBool() || !owner->CanShowWeaponViewmodel() || !SpentCasings::CanEjectCase() ) {
 		return;
 	}
 
@@ -6062,7 +6219,10 @@ void idWeapon::Event_EjectBrass( void ) {
 		gameLocal.Error( "'%s' is not an idDebris", weaponDef ? weaponDef->dict.GetString( "def_ejectBrass" ) : "def_ejectBrass" );
 	}
 	idDebris *debris = static_cast<idDebris *>(ent);
-	if ( !gameLocal.isMultiplayer ) debris->spawnArgs.SetBool("reprisal_live_case",true);
+	if ( !gameLocal.isMultiplayer ) {
+		debris->spawnArgs.SetBool("reprisal_live_case",true);
+		SpentCasings::TrackCase(*debris);
+	}
 	debris->Create( owner, origin, axis );
 	debris->Launch();
 

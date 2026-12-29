@@ -120,9 +120,11 @@ public:
 	bool					IsInspecting( void ) const;
 	void					CancelInspection( void );
 	bool					ClipTooLowToFire() const;
+	bool					NeedsAutoReload() const;
 	bool					StartPistolQuickDraw();
 	void					EndAttack( void );
 	bool					IsReady( void ) const;
+	bool                    PlasmaCooling() const;
 	bool					AxeSwingActive() const;
 	bool					AxePowerInput( bool held, bool pressed, bool enabled, float available, float capacity, float &spent );
 	void					CancelAxePower();
@@ -171,6 +173,7 @@ public:
 	idMat3					DualDrawTilt( float blend ) const;
 	void					ApplyWeaponModuleModel();
 	void                    ToggleTacticalLamp();
+	bool                    LampCastsLight() const { return tacticalLight>=0; }
 	void					RefreshMagazineCapacity();
 	void					AlertMonsters( const renderLight_t& beam );
 	int						GetZoomFov( void );
@@ -185,6 +188,9 @@ public:
 	ammo_t					GetAmmoType( void ) const;
 	int						AmmoAvailable( void ) const;
 	int						AmmoInClip( void ) const;
+	bool					IsBeltFed() const;
+	int						RoundsReady() const;
+	static void				SetAmmoCounter( idUserInterface *screen, int rounds, int low, bool show );
 	bool                    PinShotReady() const;
 	bool                    FirePinShot();
 	int						FedRockets() const;
@@ -241,6 +247,12 @@ private:
 	int                     phaseLights[2] = { -1, -1 };
 	idVec3                  phaseEnd;
 	void                    DrawPhaseBeam( const renderView_t &camera );
+	void                    PresentDischarge( int mount );
+	void                    BeginPlasmaVent();
+	void                    PosePlasmaVent();
+	void                    PresentPlasmaVent( bool visible );
+	int                     plasmaSteam = -1;
+	int                     dischargeArcs[4] = { -1, -1, -1, -1 };
 	void                    StopPhaseBeam();
 	bool                    PresentMount( const renderView_t &camera, const idDict *mount, bool lamp, int *handles );
 	int                     tacticalLight = -1;

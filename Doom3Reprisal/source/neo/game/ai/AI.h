@@ -294,7 +294,11 @@ public:
 	bool                    TryEvasion( const idVec3 &threat, bool crossfire );
 	bool                    RecoilStep();
 	void                    DyingBurst();
-	static idAI *           SpawnSurvivor( const idVec3 &spot, float yaw, int owner );
+	static idAI *           SpawnSurvivor( const idVec3 &spot, float yaw, int owner, int rescue=0 );
+	static void             StoreEscorts( const idPlayer &player, idDict &data );
+	static void             UpdateEscorts( idPlayer &player );
+	static bool             WaitForEscorts( idEntity &lift );
+	static void             ClearEscortStage( const idAI *actor = NULL );
 	void                    CoverSurvivor();
 	void                    EmergeFromDuct();
 	bool                    AdvanceFromDuct();
@@ -402,6 +406,8 @@ public:
 	void PlayCombatCue( const char *key, bool pain = false );
 	bool                    IsCampaignSMGGuard() const;
 	talkState_t				GetTalkState( void ) const;
+	void                    NoticeMarine(idPlayer &p,int cause);
+	bool                    QuenchFlames();
 
 	bool					GetAimDir( const idVec3 &firePos, idEntity *aimAtEnt, const idEntity *ignore, idVec3 &aimDir ) const;
 
@@ -453,6 +459,8 @@ protected:
 
 	bool					StartCombatReaction( const char *animName, int duration, int holdFrame = 0, int kneeSide = 0 );
 	void					UpdateCombatReaction();
+	void                    TryImpactReaction( int joint, int damage, const idVec3 &from );
+	void                    PoseImpactReaction( int time, bool clear );
 	bool                    CanGloryStagger();
 	void                    TryLastStand();
 	bool                    UpdateLastStand();
@@ -719,6 +727,14 @@ protected:
 	// movement
 	virtual void			ApplyImpulse( idEntity *ent, int id, const idVec3 &point, const idVec3 &impulse );
 	void					GetMoveDelta( const idMat3 &oldaxis, const idMat3 &axis, idVec3 &delta );
+	bool                    FollowPassage( idPlayer &player );
+	bool                    ClearAirlockLadder( idPlayer &player );
+	bool                    EscortElevator( idPlayer &player, idEntity *lift );
+	bool                    ReturnToSquad( idPlayer &player );
+	bool                    CrossBrokenSteps( idPlayer &player );
+	bool                    EscortShape( bool compact, bool low );
+	enum escortStride_t { ESCORT_FORWARD, ESCORT_LEFT, ESCORT_RIGHT, ESCORT_BACK };
+	bool                    EscortMove( idPlayer &player, idEntity *foe, bool &run, escortStride_t &stride, bool &onWatch );
 	void					CheckObstacleAvoidance( const idVec3 &goalPos, idVec3 &newPos );
 	void					DeadMove( void );
 	void					AnimMove( bool keepRange );

@@ -141,11 +141,18 @@ bool PlusRun() {
 	return !gameLocal.isMultiplayer && player && player->spawnArgs.GetBool( "rp_ng_plus" );
 }
 
+static int EncounterPercent(bool wave) {
+	if (gameLocal.isMultiplayer || CampaignSkill::OneLife(g_skill.GetInteger())) return 100;
+	const int style=cvarSystem->GetCVarInteger("g_campaignStyle");
+	if (style==2) return wave?0:25;
+	return style==1?cvarSystem->GetCVarInteger(wave?"g_campaignWaves":"g_campaignResidents"):100;
+}
 int WaveSkill() { return PlusRun() ? Max( 2, Skill() ) : Skill(); }
 
 int Tickets( const Wave &wave ) {
 	const bool scripted = berserkWave >= 0 && &wave == &waves[berserkWave];
-	return CampaignPlus::ReserveLimit( Skill(), wave.counts, !scripted && PlusRun() );
+	const int base=CampaignPlus::ReserveLimit( Skill(), wave.counts, !scripted && PlusRun() );
+	return scripted?base:(base*EncounterPercent(true)+50)/100;
 }
 
 bool Playing( const idPlayer *player ) {
@@ -207,6 +214,10 @@ void PlaceMapGuards( idMapFile &map, const idDict &catalog, const char *prefix, 
 	for ( const idKeyValue *row = catalog.MatchPrefix( prefix ); row; row = catalog.MatchPrefix( prefix, row ) ) {
 		const char *name = row->GetKey().c_str() + idStr::Length( prefix );
 		if ( !*name || map.FindEntity(name) ) continue;
+		// Stable subset on map entry. No retail actor or scripted wave is removed.
+		unsigned int hash=2166136261u;
+		for (const char *k=name;*k;k++) hash=(hash^static_cast<unsigned char>(*k))*16777619u;
+		if (int(hash%100)>=EncounterPercent(false)) continue;
 		idVec3 origin;
 		float yaw;
 		char type[96];
@@ -246,7 +257,7 @@ void PlaceMapGuards( idMapFile &map, const idDict &catalog, const char *prefix, 
 			// Only optional, unscripted residents on the campaign floor.
 			// A map gate, the lift escort and the morgue scene own their actors.
 			if ( !gate && !idStr::Icmp(classname,"monster_zombie_maint") &&
-			     (!idStr::Icmp(name,"reprisal_post_alphalabs2_02") || !idStr::Icmp(name,"reprisal_post_enpro_01") ||
+			     (!idStr::Icmp(name,"reprisal_post_enpro_01") ||
 			      !idStr::Icmp(name,"reprisal_post_recycling1_02") || !idStr::Icmp(name,"reprisal_post_delta5_02") ||
 			      !idStr::Icmp(name,"reprisal_post_site3_04")) )
 				placed->epairs.SetBool("rp_feign_pending",true);
@@ -1091,6 +1102,11 @@ bool IsCampaignMap() {
 	return waves.Num() != 0 || mapName == "mars_city1";
 }
 
+// Only the extra off-screen Marine callouts belong to the initial outbreak.
+bool MarineRadioAllowed() {
+	return !mapName.Icmp("mc_underground") || !mapName.Icmp("mars_city2") || !mapName.Icmp("admin");
+}
+
 bool ReservedActorAt( const idBounds &body ) {
 	return BlocksHiddenActor( body );
 }
@@ -1169,11 +1185,24 @@ static int nextPassage=0;
 static float lastWarp=0;
 static idList<idVec3> ducts;
 static idList<idStr> fallen;
+static idList<idStr> walkPast;
+static bool WalkPastSite(const char *name) {
+	// Audited, unreferenced stock props. Exclude the morgue, scripted bodies,
+	// multiplayer, add-on maps, the lab surgery sequence and boss entrances.
+	static const struct { const char *map, *body; } sites[]={
+		{"alphalabs1","env_ragdoll_marine3_2"}, {"alphalabs1","env_ragdoll_marine1_1"},
+		{"alphalabs3","env_ragdoll_marine1_4"}, {"comm1","env_ragdoll_marine1_3"},
+		{"delta1","env_ragdoll_marine1_3"}, {"delta1","env_ragdoll_marine1_4"},
+		{"delta2a","env_ragdoll_marine2_1"}
+	};
+	for (const auto &s:sites) if (mapName==s.map && !idStr::Icmp(name,s.body)) return true;
+	return false;
+}
 static int suspenseTick;
 static idList<idStr> omens;
 static int omenTick, omenCursor;
 void Clear() {
-	ducts.Clear(); fallen.Clear(); suspenseTick=0;
+	ducts.Clear(); fallen.Clear(); walkPast.Clear(); suspenseTick=0;
 	nextPassage=0; lastWarp=0; cvarSystem->SetCVarFloat("s_rpWarp",0);
 	omens.Clear(); omenTick=omenCursor=0;
 	hiddenActorFrame = -1;
@@ -1213,7 +1242,19 @@ void LoadMap( idMapFile &map ) {
 			const char *key=a.GetString("classname");
 			if ( (!idStr::Icmp(key,"env_ragdoll_marine1") || !idStr::Icmp(key,"env_ragdoll_marine2") ||
 			      !idStr::Icmp(key,"env_ragdoll_marine3") || !idStr::Icmp(key,"env_ragdoll_marine4")) && *a.GetString("name") )
-				fallen.Append(a.GetString("name"));
+			{
+				const char *name=a.GetString("name");
+				bool targeted=false;
+				for (int j=1;j<map.GetNumEntities() && !targeted;++j) {
+					const idDict &data=map.GetEntity(j)->epairs;
+					for (const idKeyValue *t=data.MatchPrefix("target");t;t=data.MatchPrefix("target",t))
+						if (!t->GetValue().Icmp(name)) { targeted=true; break; }
+				}
+				if (!targeted) {
+					if (WalkPastSite(name)) walkPast.Append(name);
+					else fallen.Append(name);
+				}
+			}
 		}
 	}
 	const bool varyCommandos = mapName == "monorail" || mapName == "delta1" || mapName == "delta2a" ||
@@ -1283,7 +1324,7 @@ void LoadMap( idMapFile &map ) {
 		declManager->FindSound("rp_omen_life",false);
 		declManager->FindSound("rp_hall_roar",false);
 		declManager->FindSound("rp_hall_round",false);
-		declManager->FindSound("rp_hall_radio",false);
+		if ( MarineRadioAllowed() ) declManager->FindSound("rp_hall_radio",false);
 		declManager->FindSound("rp_omen_help",false);
 	}
 }
@@ -1682,6 +1723,47 @@ static void UpdateDisposalEscort( idPlayer &player ) {
 		world.SetInt("rp_disposal_at",-1);
 }
 
+// The glass corridor is a scripted, inaccessible set. Older saves can
+// contain a ceiling ambush directly on the third marine's corner and a
+// feigning zombie beside his stop marker. Retire only those placements.
+// No scripted triggers, kills, pickups or encounter counters are fired.
+static void ClearLegacyBravoLane() {
+	if ( mapName!="alphalabs2" ) return;
+	bool removedImp=false;
+	const idBounds lane( idVec3(-3140,974,164), idVec3(-2510,1200,334) );
+	for ( int i=0; i<2; ++i ) {
+		idEntity *e=gameLocal.FindEntity(i?"reprisal_post_alphalabs2_02":"reprisal_post_alphalabs2_01");
+		if ( !e || !e->IsType(idAI::Type) || e->GetBindMaster() ||
+		     idStr::Icmp(e->GetEntityDefName(),i?"monster_zombie_maint":"monster_demon_imp") ||
+		     !lane.ContainsPoint(e->spawnArgs.GetVector("origin")) ||
+		     !lane.ContainsPoint(e->GetPhysics()->GetOrigin()) ) continue;
+		if ( g_debugDamage.GetBool() ) gameLocal.Printf("Clearing Bravo route %s\n",e->GetName());
+		if(!i)removedImp=true;
+		e->PostEventMS(&EV_Remove,0);
+	}
+	// An in-progress save can have the last runner waiting for an
+	// obstacle which is no longer there. Let his own path script continue
+	// to the next marker when he is already at the blocked bend.
+	if(!removedImp)return;
+	idEntity *runner=gameLocal.FindEntity("char_marine_helmet_p90_3");
+	idEntity *bend=gameLocal.FindEntity("path_corner_17");
+	if(!runner || !bend || !runner->IsType(idAI::Type) || runner->health<=0 ||
+	   idStr::Icmp(runner->GetEntityDefName(),"alphalabs2_marine_helmet_p90") ||
+	   (runner->GetPhysics()->GetOrigin()-bend->GetPhysics()->GetOrigin()).LengthSqr()>Square(68.f))return;
+	// Discard the saved obstacle-avoidance loop too. The stock idle
+	// state resumes current_path, including the look back and exit trigger.
+	int *path=reinterpret_cast<int*>(runner->scriptObject.GetVariable("current_path",ev_entity));
+	idEntity *next=gameLocal.FindEntity("marine3path2");
+	const function_t *idle=runner->scriptObject.GetFunction("state_Idle");
+	if(!path || *path!=bend->entityNumber+1 || !next || !idle ||
+	   idStr::Icmp(bend->spawnArgs.GetString("target"),next->GetName()))return;
+	const idEventDef *stop=idEventDef::FindEvent("stopMove");
+	if(stop)runner->ProcessEvent(stop);
+	*path=next->entityNumber+1;
+	static_cast<idAI*>(runner)->SetState(idle);
+	if(g_debugDamage.GetBool())gameLocal.Printf("Bravo runner resumed at %s\n",next->GetName());
+}
+
 void RestoreEncounters( idPlayer *player ) {
 	if ( !player || !gameLocal.world || gameLocal.isMultiplayer ) return;
 	// Pre-2.0 saves may already contain the optional helper. Only remove that
@@ -1696,6 +1778,7 @@ void RestoreEncounters( idPlayer *player ) {
 			e->PostEventMS(&EV_Remove, 0);
 		}
 	}
+	ClearLegacyBravoLane();
 	RestoreDisposalEscort();
 	RestoreReactorRoute();
 	RestoreLegacyArena( player );
@@ -1882,6 +1965,43 @@ static bool SendTrite( idPlayer &p, const idVec3 &at, int owner ) {
 #include "FieldWhispers.inl"
 #include "Crossing.inl"
 
+// A close pass followed by separation is required. The player can inspect
+// the body or back away watching it without triggering the ambush.
+static bool PassedBody(idPlayer &p,idDict &story,int now) {
+	if (!walkPast.Num() || story.GetBool("reprisal_woke_once") || p.fl.notarget ||
+	    !cvarSystem->GetCVarBool("g_horrorFX") || !p.GetPhysics()->HasGroundContacts()) return false;
+	const idVec3 foot=p.GetPhysics()->GetOrigin();
+	for(int i=0;i<walkPast.Num();++i) {
+		idEntity *e=gameLocal.FindEntity(walkPast[i]);
+		if (!e || !e->IsType(idAFEntity_Base::Type) || e->IsHidden() || e->GetBindMaster() ||
+		    e->targets.Num() || e->spawnArgs.GetBool("reprisal_wake_spent") ||
+		    e->spawnArgs.GetBool("reprisal_resurrected") || e->spawnArgs.GetInt("remake_sever_mask") ||
+		    !e->GetPhysics()->IsAtRest()) continue;
+		const idVec3 center=e->GetPhysics()->GetAbsBounds().GetCenter();
+		idVec3 dir=center-foot;
+		if (idMath::Fabs(dir.z)>38 || dir.LengthSqr()>Square(220.f)) continue;
+		dir.z=0;
+		const float dist=dir.Normalize();
+		trace_t tr;
+		if(gameLocal.clip.TracePoint(tr,p.GetEyePosition(),center,MASK_SOLID,&p) && tr.c.entityNum!=e->entityNumber) continue;
+		suspenseTick=now+125;
+		if (dist<81) {
+			e->spawnArgs.SetInt("rp_pass_until",now+1750);
+			continue;
+		}
+		if (dist>183 || e->spawnArgs.GetInt("rp_pass_until")<=now || dir*p.viewAngles.ToForward()>-.23f ||
+			dir*p.GetPhysics()->GetLinearVelocity()>-18) continue;
+		e->spawnArgs.Delete("rp_pass_until");
+		if (!idAI::WakeMarine(*static_cast<idAFEntity_Base*>(e),p)) continue;
+		story.SetBool("reprisal_woke_once",true);
+		story.SetInt("reprisal_hush_due",now+18000);
+		if(g_debugDamage.GetBool()) gameLocal.Printf("Walk-past wake %s distance %.0f\n",e->GetName(),dist);
+		return true;
+	}
+	return false;
+}
+
+#include "CampaignHorror.inl"
 static void Suspense( idPlayer &p ) {
 	idDict &story=gameLocal.world->spawnArgs;
 	const int now=gameLocal.time;
@@ -1912,6 +2032,8 @@ static void Suspense( idPlayer &p ) {
 		}
 		return;
 	}
+	if (PassedBody(p,story,now)) return;
+	if(SlipAway(p,story,now))return;
 	idVec3 site; int action=0;
 	if ( !story.GetBool("reprisal_duct_used") ) for ( int i=0;i<ducts.Num();i++ ) {
 		const idVec3 delta=foot-ducts[i];
@@ -1922,7 +2044,8 @@ static void Suspense( idPlayer &p ) {
 	if ( !action && !story.GetBool("reprisal_woke_once") ) for ( int i=0;i<fallen.Num();++i ) {
 		idEntity *body=gameLocal.FindEntity(fallen[i]);
 		if ( !body || !body->IsType(idAFEntity_Base::Type) || body->IsHidden() || body->GetBindMaster() ||
-		     body->targets.Num() || body->spawnArgs.GetBool("reprisal_wake_spent") || !body->GetPhysics()->IsAtRest() ) continue;
+		     body->targets.Num() || body->spawnArgs.GetBool("reprisal_wake_spent") || !body->GetPhysics()->IsAtRest() ||
+		     (!story.GetBool("rp_body_dragged") && body->spawnArgs.GetInt("rp_body_seen")>now && ducts.Num()) ) continue;
 		site=body->GetPhysics()->GetAbsBounds().GetCenter();
 		idVec3 delta=site-p.GetEyePosition();
 		const float range=delta.Normalize();
@@ -1940,7 +2063,9 @@ static void Suspense( idPlayer &p ) {
 		story.SetInt("reprisal_hush_action",action);
 		story.SetInt("reprisal_hush_due",now+(action==1?880:1320));
 		story.SetVector("reprisal_hush_at",site);
-		HallNoise(site,action==1?"al2_maggot_rattlecage":"whispers_01",false,0);
+		const bool lure=action==1 && cvarSystem->GetCVarBool("g_horrorFX") && !story.GetBool("rp_mimic");
+		if(lure)story.SetBool("rp_mimic",true);
+		HallNoise(site,lure?"rp_omen_help":action==1?"al2_maggot_rattlecage":"whispers_01",false,0);
 		return;
 	}
 	// The sound bed only visits new ground and never alters the map lights.
@@ -1970,7 +2095,11 @@ void TestAtmosphere( idPlayer &p, idEntity &cue, int owner ) {
 void Update( idPlayer *player ) {
 	if ( player && gameLocal.world && !gameLocal.isMultiplayer ) Passage(*player);
 	if ( player && gameLocal.world && omens.Num() && gameLocal.time>=omenTick ) ApproachingDemons(*player);
-	if ( player && gameLocal.world && (ducts.Num() || fallen.Num()) && gameLocal.time>=suspenseTick ) Suspense(*player);
+	if (player && gameLocal.world && !gameLocal.isMultiplayer) {
+		idDict &s=gameLocal.world->spawnArgs;
+		if(s.FindKey("rp_drag_id") && gameLocal.time>=s.GetInt("rp_drag_tick"))PullIntoDark(*player,s);
+		if((ducts.Num() || fallen.Num() || walkPast.Num()) && gameLocal.time>=suspenseTick)Suspense(*player);
+	}
 	CheckExitCaller( player );
 	if ( WaveSkill() < 2 || !waves.Num() || gameLocal.time < nextCheck || !Playing( player ) || player->objectiveSystemOpen ) return;
 	const ArenaPhase phase = berserkWave >= 0 ? static_cast<ArenaPhase>( gameLocal.world->spawnArgs.GetInt( berserkPhaseKey ) ) : ARENA_OFF;

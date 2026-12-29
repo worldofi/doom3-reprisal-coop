@@ -98,6 +98,7 @@ idMoveable::~idMoveable( void ) {
 idMoveable::Spawn
 ================
 */
+#include "StationLife.h"
 void idMoveable::Spawn( void ) {
 	idTraceModel trm;
 	float density, friction, bouncyness, mass;
@@ -110,7 +111,14 @@ void idMoveable::Spawn( void ) {
 		clipModelName = spawnArgs.GetString( "model" );		// use the visual model
 	}
 
-	if ( spawnArgs.GetBool("reprisal_vent_debris") ) {
+	if ( spawnArgs.GetBool("rp_empty_mag") ) {
+		const idVec3 half=spawnArgs.GetBool("rp_long_mag")?idVec3(1.34f,.95f,3.91f):idVec3(.96f,.72f,2.72f);
+		trm.SetupBox(idBounds(-half,half));
+	} else if ( spawnArgs.GetBool("rp_morsel") ) {
+        trm.SetupBox(idBounds(idVec3(-.84f,-1.22f,-3.39f),idVec3(.84f,1.22f,3.39f)));
+    } else if ( spawnArgs.GetBool("rp_empty_tin") ) {
+        trm.SetupBox(idBounds(vec3_origin).Expand(1.06f));
+    } else if ( spawnArgs.GetBool("reprisal_vent_debris") ) {
 		trm.SetupBox(idBounds(idVec3(-1,-14,-13),idVec3(1,14,13)));
 	} else if ( spawnArgs.GetBool("reprisal_fallen_light") ) {
 		trm.SetupBox(idBounds(idVec3(-1.3f,-8,-.94f),idVec3(1.3f,7.3f,2.4f)));
@@ -359,6 +367,20 @@ idMoveable *idMoveable::BodyForKick( idEntity &entity ) {
 void idMoveable::Kick( idPlayer &player, const contactInfo_t &contact, const idVec3 &forward, const idVec3 &up, float strength ) {
 	const float mass = physicsObj.GetMass( contact.id );
 	const kickFurniture_t kind = KickFurnitureKind( GetEntityDefName() );
+    // Casters roll. Drive the base around the vertical axis without
+    // tipping the backrest over the player's boots like a dining chair.
+    if(!gameLocal.isMultiplayer && up*physicsObj.GetAxis()[2]>.82f &&
+       (!idStr::Icmp(GetEntityDefName(),"moveable_chair2") || !idStr::Icmp(GetEntityDefName(),"moveable_chair5"))) {
+        const float side=up*(contact.point-physicsObj.GetAbsBounds().GetCenter()).Cross(forward);
+        const float sign=side<0?-1.f:1.f;
+        physicsObj.SetLinearVelocity(forward*Min(278.f,211.f*strength)+up*7.f);
+        physicsObj.SetAngularVelocity(up*(sign*Min(8.7f,4.6f+.28f*idMath::Fabs(side))));
+        spawnArgs.SetInt("reprisal_kick_owner",gameLocal.GetSpawnId(&player));
+        spawnArgs.SetInt("reprisal_kick_until",gameLocal.time+750);
+        Station::KnockProp(*this,contact.point);
+        if(g_debugDamage.GetBool())gameLocal.Printf("Rolling chair %s\n",GetName());
+        return;
+    }
 	const float speed = strength * (kind == CHAIR ? 355.0f : kind == CART ? 305.0f : 565.0f) / (1.0f + mass / 1500.0f);
 	const float gain = idMath::ClampFloat( 0.0f, speed, speed - physicsObj.GetLinearVelocity() * forward );
 	if ( gain <= 0.0f ) return;
@@ -481,6 +503,7 @@ idMoveable::Collide
 =================
 */
 bool idMoveable::Collide( const trace_t &collision, const idVec3 &velocity ) {
+    if(spawnArgs.GetBool("rp_empty_tin") && !gameLocal.isMultiplayer)Station::TinContact(*this,collision.c);
 	float v, f;
 	idVec3 dir;
 	idEntity *ent;

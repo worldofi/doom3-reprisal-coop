@@ -62,6 +62,7 @@ static const int	SSF_NO_FLICKER =		BIT(8);	// always return 1.0 for volume queri
 static const int	SSF_NO_DUPS =			BIT(9);	// try not to play the same sound twice in a row
 static const int	SSF_NO_ENVIRONMENT =	BIT(10);	// bypass room reverb and the environmental suit filter
 static const int SSF_COMBAT_SCORE = BIT(11);
+static const int SSF_CLOSE_REPORT = BIT(12); // +6 dB for a close weapon report in the normal mix
 
 // these options can be overriden from sound shader defaults on a per-emitter and per-channel basis
 typedef struct {

@@ -187,7 +187,13 @@ const idDeclModelDef *CampaignBosses::VisualModel( const idEntity *entity, const
 	if ( !entity || !model || gameLocal.isMultiplayer ) return model;
 	const char *name = model->GetName();
 	const char *variant;
-	if ( !idStr::Icmp( name, "monster_boss_sabaoth" ) && SabaothArena::IsEncounter( *entity ) ) {
+	// Rescue rigs inherit all of the original Z-Sec slots. Use the same
+	// selection on first spawn and when restoring a guard from a prior save.
+	if ( !idStr::Icmp( name, "model_monster_zsec_pistol" ) && entity->spawnArgs.GetInt("rp_escort")==1 && entity->spawnArgs.GetBool("reprisal_ally") ) {
+		variant = "reprisal_escort_ryan";
+	} else if ( !idStr::Icmp( name, "model_monster_zsec_machinegun" ) && entity->spawnArgs.GetInt("rp_escort")==2 && entity->spawnArgs.GetBool("reprisal_ally") ) {
+		variant = "reprisal_escort_holmes";
+	} else if ( !idStr::Icmp( name, "monster_boss_sabaoth" ) && SabaothArena::IsEncounter( *entity ) ) {
 		variant = "reprisal_sabaoth_conduit";
 	} else if ( !idStr::Icmp( name, "monster_boss_cyberdemon" ) && IsFinalArenaActor( *entity ) ) {
 		variant = "reprisal_cyber_cannon_rig";

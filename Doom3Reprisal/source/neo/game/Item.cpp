@@ -454,6 +454,14 @@ bool idItem::GiveToPlayer( idPlayer *player ) {
 		return false;
 	}
 
+	if(!gameLocal.isMultiplayer && player->spawnArgs.FindKey("rp_packing") &&
+	   player->spawnArgs.GetInt("rp_packing")==gameLocal.GetSpawnId(this)) {
+		const int amount=spawnArgs.GetInt("inv_health");
+		if(!canPickUp || IsHidden() || !GetPhysics()->GetContents() || amount<=0 || gameLocal.IsReaper() ||
+		   player->spawnArgs.GetInt("rp_kit") || player->health<=0)return false;
+		player->spawnArgs.SetInt("rp_kit",Min(100,amount));
+		return true;
+	}
 	if ( spawnArgs.GetBool( "reprisal_helmet" ) ) return MarineHelmet::PickUp( *player );
 	if ( spawnArgs.GetBool( "inv_carry" ) ) {
 
@@ -817,6 +825,9 @@ bool idItem::Pickup( idPlayer *player ) {
 		ServerSendEvent( EVENT_PICKUP, NULL, false, -1 );
 	}
 
+	if(!gameLocal.isMultiplayer && gameLocal.world && name=="moveable_item_pistol_2" &&
+	   idStr::FindText(gameLocal.GetMapName(),"mc_underground",false)>=0)
+		gameLocal.world->spawnArgs.SetBool("rp_ryan_unarmed",true);
 	const char *moduleIcon = spawnArgs.GetString( "hud_module_icon" );
 	if ( *moduleIcon && player->hud && !gameLocal.isMultiplayer ) {
 		player->hud->SetStateString( "module_icon", moduleIcon );
@@ -1806,6 +1817,12 @@ void idMoveableItem::DropItems( idAnimatedEntity  *ent, const char *type, idList
 			origin += ent->spawnArgs.GetVector( key2, "0 0 0" );
 
 			item = DropItem( kv->GetValue(), origin, axis, vec3_origin, 0, 0 );
+			if(item && ent->spawnArgs.GetInt("rp_escort") && ent->spawnArgs.GetBool("reprisal_ally") && !kv->GetKey().Icmp("def_dropDeathItem9")) {
+				// Only a fallen squadmate's gun stays until collected or level change.
+				item->CancelEvents(&EV_Remove);
+				item->spawnArgs.SetBool("rp_squad_drop",true);
+				if(g_debugDamage.GetBool())gameLocal.Printf("Field drop %s %s\n",ent->GetName(),item->GetEntityDefName());
+			}
 			if ( item && ent->spawnArgs.FindKey("reprisal_fall_volley") && !kv->GetValue().Icmp("moveable_item_machinegun") )
 				volleyGun=gameLocal.GetSpawnId(item);
 			if ( item && ent->spawnArgs.GetInt( "reprisal_test_desk" ) )
