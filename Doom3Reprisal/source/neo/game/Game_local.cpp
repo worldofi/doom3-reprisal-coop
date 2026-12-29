@@ -1013,7 +1013,7 @@ void idGameLocal::ReadCoopWorldState( idRestoreGame &save ) {
 	save.ReadInt( num_coopentities );
 	save.ReadInt( mapSpawnCount );
 	if ( firstFreeCoopIndex < MAX_CLIENTS || firstFreeCoopIndex > MAX_GENTITIES ||
-		 num_coopentities < MAX_CLIENTS || num_coopentities > MAX_GENTITIES ) {
+		 num_coopentities < 0 || num_coopentities > MAX_GENTITIES ) { // tiny maps register fewer than MAX_CLIENTS
 		save.Error( "Invalid COOP entity counters" );
 		return;
 	}
