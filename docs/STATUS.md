@@ -216,3 +216,11 @@ Instalátor čte ověřený ZIP 2.1 a doplňuje COOP deklarace do skriptu z aktu
 Krátký test na mars_city2, logs/run-20261229-231125. Připojili se dva klienti, oba přijali aktualizace příznaků panelu a dosažené FPS odpovídalo nastaveným 60 a 75. Test nepotvrzuje průchod kampaní ani úplnou paritu novinek. Další spuštění obdobného smoke testu má smysl po změně síťového formátu nebo importu herních dat.
 Hellraiser je prověřený z dodaného lokálního archivu. Přímé zapnutí je odložené kvůli kolizím skriptů, definic a HUD. Viz docs/HELLRAISER_COMPAT.md. Žádné cizí balíky se nepřidaly do distribuce.
 Ruční uložení uvnitř mapy, plná obnova dvou klientů podle identity a dříve hlášené vizuální a interakční regrese zůstávají otevřené. Proběhlo jen vývojové sestavení. Balíček 0.6.0-dev nebyl vydán.
+
+
+### Vývojový archiv rozehrané mapy
+Commit enginu fb1d817 přidal serverový příkaz coop_archive. Ukládá stav GameLocal včetně identit hráčů, registru síťových entit a individuálních nároků na pickupy. Soubor coop/world.dat se nahrazuje atomicky a předchozí generace zůstává v coop/world.previous.dat. Formát přechodových save souborů a síťový protokol 1.1056 jsou beze změny.
+
+Inkrementální kompilace klienta a dedikovaného serveru prošla. Test na mars_city2 se dvěma připojenými klienty ověřil vznik aktuálního archivu i rotující zálohy. Oba archivy obsahovaly dvě různé identity a koncovou značku. Výstupy jsou v logs/run-20261229-232154.
+
+Izolovaná zkouška obnovy přečetla hlavičku formátu 13 a došla k načítání mapy. Příprava obnoveného světa nedoběhla do 45 sekund a nebyla zaznamenána závěrečná kontrola stavu hráčů. Viz logs/restore060-20261229-232322. Další krok je rozlišit precache mapy od obnovy objektů a skriptů v InitFromSaveGame. Pak zbývá obnovit síťové sloty podle identity při opačném pořadí připojení a přidat obsluhu v ESC menu. Příkaz je určený pro vývoj. Opravy interakcí a animací i integrace Hellraiseru čekají. Balíček 0.6.0-dev nebyl vydán.

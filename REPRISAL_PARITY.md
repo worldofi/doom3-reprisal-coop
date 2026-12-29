@@ -17,6 +17,6 @@ Výchozí stav je Reprisal 2.0 a COOP 0.5.1-dev. Na větvi 0.6 je sloučen zdroj
 | Bossové, hordy, skriptované souboje | Neověřené v celé kampani | Zachovány stávající implementace. |
 | Dynamická hudba a HD data | Částečně ověřeno | Místní HD balíky se načítaly. Úplná synchronizace hudebních stavů není ověřená. |
 | Přechodové pozice kampaně | Částečně ověřeno | Existující formát 0.5.x zůstává zachován. Předchozí test načetl dva záznamy a doložil obnovu jednoho profilu. |
-| Ruční uložení uvnitř mapy | Chybí | Stávající ukládání obnovuje stav na začátku cílové mapy. |
+| Ruční uložení uvnitř mapy | Částečně funkční | Vývojový server zapíše archiv světa se dvěma hráči a rotující zálohu. Obnova a herní menu čekají na dokončení. |
 | Novinky Reprisalu 2.1 | Částečně ověřené | Klient a server jsou sestavené a proběhlo připojení dvou klientů. Jednotlivé nové mechaniky čekají na ověření. |
 | Hellraiser 1.0 | Odložené | Místní archiv má kolize se skripty, definicemi a HUD. Viz docs/HELLRAISER_COMPAT.md. |
