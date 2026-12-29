@@ -1191,7 +1191,7 @@ bool idGameLocal::ArchiveCoopWorld( const char *name ) {
 		shot.StripPath();
 		const idDeclEntityDef *def = static_cast<const idDeclEntityDef *>( declManager->FindType( DECL_MAPDEF, title, false ) );
 		if ( def ) title = common->GetLanguageDict()->GetString( def->dict.GetString( "name", title ) );
-		const idStr text = va( "\"%s\"\n\"%s\"\n\"guis/assets/autosave/%s\"\n", name, title.c_str(), shot.c_str() );
+		const idStr text = va( "\"%s\"\n\"%s\"\n\"guis/assets/autosave/%s\"\n\"%s\"\n", name, title.c_str(), shot.c_str(), cvarSystem->GetCVarString( "si_coopAddon" ) );
 		fileSystem->WriteFile( base + ".txt", text.c_str(), text.Length(), "fs_savepath" );
 	}
 	return true;

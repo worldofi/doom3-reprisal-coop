@@ -193,6 +193,16 @@ bool idSessionLocal::LoadCoopWorld( const char *name ) {
 		return false;
 	}
 	fileSystem->CloseFile( file );
+	// A world saved with other gameplay data would stop the running server halfway through.
+	idStr description = CoopSavePath( name );
+	description.SetFileExtension( ".txt" );
+	idLexer lexer( LEXFL_NOERRORS | LEXFL_NOSTRINGCONCAT );
+	idToken token;
+	if ( lexer.LoadFile( description ) && lexer.ReadToken( &token ) && lexer.ReadToken( &token ) && lexer.ReadToken( &token ) &&
+		lexer.ReadToken( &token ) && token.Icmp( cvarSystem->GetCVarString( "si_coopAddon" ) ) ) {
+		common->Printf( "Cannot load cooperative save: it was made %s.\n", token.Length() ? va( "with addon %s", token.c_str() ) : "without the addon" );
+		return false;
+	}
 	coopRestoreName = name;
 	coopRestorePending = true;
 	cvarSystem->SetCVarString( "si_map", map );
