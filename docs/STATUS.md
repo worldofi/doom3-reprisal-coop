@@ -176,3 +176,10 @@ Test mars_city2, dva klienti (VSync 0 a 1) a dedikovaný server. Oba klienti v u
 První osoba interpoluje pozici a rotaci zbraně vůči kameře mezi simulačními ticky a vzorkuje skelet přebíjení do oddělené paměti pro vykreslení. Server řídí orientaci a pohyb AI. Klienti přebírají aktivní animační kanály, začátek a fázi animace bez opakované simulace pohybu. Po smrti klient ukončí živou animaci, útok a zvukové smyčky. Ragdoll zůstává aktivní.
 
 Krátký test na mars_city2, logs/run-20261228-163406. Klienti dosáhli 60 FPS (16,7 ms) a 75 FPS (13,3 ms). Oba po testovacím zabití impa zaznamenali aktivní ragdoll a prázdný hlavní animační kanál. Vizuální třes při přebíjení, poslech smyček, přesnost útoků v kampani a 120 FPS samostatně neověřeny.
+
+## 0.4.2-dev (1.1054)
+Lokální zbraň ukládá pózu jen při novém predikovaném ticku a na každém vykreslení vzorkuje vlastní skelet. Obrazový čas nevrací zpět korekce predikce. Příznak svítilny ve snapshotu už v COOP nespouští přebíjení. Singleplayer dál používá původní časování. Srovnání singleplayeru bylo provedeno v kódu.
+
+Klient nepřehrává fyzikální a útočné příkazy z animačních rámců AI. Pozemní zásah běžnou kulkou nedostane svislý impuls vzhůru. Snapshot přenáší i pevné animační snímky. Střelba a bolest AI používají serverovou zvukovou událost ve snapshotu. COOP nepřehrává umělý zvuk potvrzení zásahu. Individuální pickup posílá příjemci zvuk a HUD oznámení. První zbraň se automaticky vybaví a podporované zbraně odemknou duální držení při prvním sebrání. Duplikát doplňuje pouze střelivo. Příběhové předměty používají původní společná pravidla.
+
+Krátký scénář se dvěma klienty na mars_city2, logs/run-20261229-113430. Automatické povely posílaly pohyb, střelbu a přebíjení. Diagnostika zaznamenala přibližně 60 a 75 vzorků i různých stavů kostry za sekundu. Oba hráči získali stejný světový pickup nezávisle a opakovaný pokus prvního hráče server zamítl. Poslech zvuků, přirozený boj s více různými monstry a dlouhodobá vizuální plynulost nebyly ověřeny.
