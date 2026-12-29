@@ -437,6 +437,7 @@ public:
 	void						SetPlaybackRate( int currentTime, float newRate );
 	float						GetPlaybackRate( void ) const;
 	int GetPlaybackOffset() const { return timeOffset; }
+	int GetFixedFrame() const { return frame; }
 	void SetPlaybackTiming( float newRate, int offset );
 	void						SetStartTime( int startTime );
 	int							GetStartTime( void ) const;

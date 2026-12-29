@@ -30,6 +30,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "MarineHelmet.h"
 #include "renderer/RenderSystem.h"
 #include "framework/DeclEntityDef.h"
+#include "framework/async/NetworkSystem.h"
 #include "idlib/LangDict.h"
 
 #include "gamesys/SysCvar.h"
@@ -725,6 +726,21 @@ bool idItem::Pickup( idPlayer *player ) {
 			return false;
 		}
 		coopPickupOwner[slot] = owner;
+		const char *cue = spawnArgs.GetString( "snd_acquire" );
+		const idSoundShader *sound = *cue ? declManager->FindSound( cue, false ) : NULL;
+		if ( slot == gameLocal.localClientNum ) {
+			player->StartSoundShader( sound, SND_CHANNEL_ITEM, 0, false, NULL );
+		} else {
+			byte buffer[256];
+			idBitMsg msg;
+			msg.Init( buffer, sizeof( buffer ) );
+			msg.BeginWriting();
+			msg.WriteByte( GAME_RELIABLE_MESSAGE_COOP_PICKUP );
+			msg.WriteString( spawnArgs.GetString( "inv_name" ), 96, false );
+			msg.WriteString( spawnArgs.GetString( "inv_icon" ), 96, false );
+			msg.WriteInt( sound ? gameLocal.ServerRemapDecl( slot, DECL_SOUND, sound->Index() ) : -1 );
+			networkSystem->ServerSendReliableMessage( slot, msg );
+		}
 		if ( firstTimePicked ) {
 			firstTimePicked = false;
 			ActivateTargets( player );
@@ -880,7 +896,6 @@ void idItem::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 		const bool picked = gameLocal.localClientNum >= 0 && ( claims & ( 1U << gameLocal.localClientNum ) ) != 0;
 		const bool wasPicked = coopPickupOwner[0] == 1;
 		if ( picked && !wasPicked ) {
-			StartSound( "snd_acquire", SND_CHANNEL_ITEM, 0, false, NULL );
 			if ( itemShellHandle != -1 ) {
 				gameRenderWorld->FreeEntityDef( itemShellHandle );
 				itemShellHandle = -1;

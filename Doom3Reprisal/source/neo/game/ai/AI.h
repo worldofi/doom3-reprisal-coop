@@ -397,6 +397,8 @@ public:
 	bool					BreakHeldFireball( idProjectile *ball );
 	bool					AttackInterrupted() const;
 	bool					SuppressWeaponCue( const char *soundKey ) const;
+	void PlayCombatCue( const idSoundShader *sound, bool pain = false );
+	void PlayCombatCue( const char *key, bool pain = false );
 	bool                    IsCampaignSMGGuard() const;
 	talkState_t				GetTalkState( void ) const;
 
@@ -739,6 +741,8 @@ protected:
 	} coopPose;
 	void ApplyCoopPose();
 	bool coopNpcPose=false;
+	struct combatCue_t { unsigned short serial = 0; int decl = -1; int time = 0; };
+	combatCue_t combatCues[2];
 	void					CSResurrected( void ); //hack for coop (I don't like this because it is too specific for doom 3 only :( )
 	void					CSProcessAnimations(int newTorsoAnimId, int newHeadAnimId, int newLegsAnimId, int newAnimType, bool cinematic);
 	void					Event_OverrideAnim( int channel ); //for netaction

@@ -28,6 +28,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "sys/platform.h"
 #include "idlib/geometry/JointTransform.h"
+#include "idlib/hashing/CRC32.h"
 #include "framework/DeclEntityDef.h"
 #include "framework/DeclSkin.h"
 #include "framework/Session.h"
@@ -3540,15 +3541,17 @@ void idWeapon::HotBarrel(bool visible) {
 }
 
 bool idWeapon::InterpolateCoopViewModel( renderEntity_t &pose, const renderView_t &view, float fraction, int poseTime ) {
-	if ( gameLocal.gameType != GAME_COOP || fraction >= 1.0f || currentViewModel.tick != gameLocal.framenum ||
-		currentViewModel.model != pose.hModel || previousViewModel.model != pose.hModel ||
-		previousViewModel.tick != currentViewModel.tick - 1 ) {
+	if ( gameLocal.gameType != GAME_COOP || currentViewModel.tick < 0 || currentViewModel.model != pose.hModel ) {
 		return false;
 	}
-	idVec3 relative;
-	relative.Lerp( previousViewModel.origin, currentViewModel.origin, fraction );
-	idQuat rotation;
-	rotation.Slerp( previousViewModel.rotation, currentViewModel.rotation, fraction );
+	idVec3 relative = currentViewModel.origin;
+	idQuat rotation = currentViewModel.rotation;
+	poseTime = currentViewModel.time;
+	if ( previousViewModel.model == pose.hModel && previousViewModel.tick == currentViewModel.tick - 1 ) {
+		relative.Lerp( previousViewModel.origin, currentViewModel.origin, fraction );
+		rotation.Slerp( previousViewModel.rotation, currentViewModel.rotation, fraction );
+		poseTime = previousViewModel.time + int( fraction * ( currentViewModel.time - previousViewModel.time ) );
+	}
 	pose.origin = view.vieworg + relative * view.viewaxis;
 	pose.axis = rotation.ToMat3() * view.viewaxis;
 	if ( pose.numJoints > 0 ) {
@@ -3559,6 +3562,22 @@ bool idWeapon::InterpolateCoopViewModel( renderEntity_t &pose, const renderView_
 		}
 		if ( animator.SamplePresentationJoints( poseTime, presentationJoints ) ) {
 			pose.joints = presentationJoints;
+			static const bool measure = getenv( "COOP_VM_STATS" ) != NULL;
+			if ( measure && !IsLeftGun() ) {
+				static double start = Sys_MillisecondsPrecise();
+				static unsigned int lastPose = 0;
+				static int samples = 0, distinct = 0;
+				const double now = Sys_MillisecondsPrecise();
+				const unsigned int hash = CRC32_BlockChecksum( presentationJoints, pose.numJoints * sizeof( idJointMat ) );
+				++samples;
+				if ( hash != lastPose ) ++distinct;
+				lastPose = hash;
+				if ( now - start >= 1000.0 ) {
+					gameLocal.Printf( "VIEWMODEL samples %.1f/s changed %.1f/s\n", samples * 1000.0 / ( now - start ), distinct * 1000.0 / ( now - start ) );
+					start = now;
+					samples = distinct = 0;
+				}
+			}
 		}
 	}
 	return true;
@@ -3642,12 +3661,13 @@ void idWeapon::PresentWeapon( bool showViewModel ) {
 	}
 	UpdateAnimation();
 
-	if ( gameLocal.gameType == GAME_COOP && owner->entityNumber == gameLocal.localClientNum && showViewModel ) {
+	if ( gameLocal.gameType == GAME_COOP && owner->entityNumber == gameLocal.localClientNum && showViewModel && gameLocal.isNewFrame ) {
 		if ( currentViewModel.tick != gameLocal.framenum ) {
 			previousViewModel = currentViewModel;
 		}
 		const idMat3 localAxis = owner->firstPersonViewAxis.Transpose();
 		currentViewModel.tick = gameLocal.framenum;
+		currentViewModel.time = gameLocal.time;
 		currentViewModel.model = renderEntity.hModel;
 		currentViewModel.origin = ( renderEntity.origin - owner->firstPersonViewOrigin ) * localAxis;
 		currentViewModel.rotation = ( renderEntity.axis * localAxis ).ToQuat();
@@ -4291,7 +4311,9 @@ void idWeapon::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 
 	bool snapLight = msg.ReadBits( 1 ) != 0;
 	
-	isFiring = msg.ReadBits( 1 ) != 0;
+	const bool snapshotFiring = msg.ReadBits( 1 ) != 0;
+	const bool localCoopWeapon = gameLocal.gameType == GAME_COOP && owner && owner->entityNumber == gameLocal.localClientNum;
+	if ( !localCoopWeapon ) isFiring = snapshotFiring;
 #ifdef COOP_TEST
 	if (isFiring && owner && getenv("COOP_TEST")) gameLocal.Printf("NET_FIRE p=%d\n",owner->entityNumber);
 #endif
@@ -4313,7 +4335,8 @@ void idWeapon::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	}
 
 	if ( snapLight != lightOn ) {
-		Reload();
+		if ( gameLocal.gameType != GAME_COOP ) Reload();
+		else if ( !localCoopWeapon ) Event_Flashlight( snapLight );
 	}
 }
 
@@ -6068,6 +6091,7 @@ idWeapon::ClientPredictionThink
 ===============
 */
 void idWeapon::ClientPredictionThink( void ) {
+	if ( gameLocal.gameType == GAME_COOP && owner && owner->entityNumber == gameLocal.localClientNum ) return;
 	UpdateAnimation();
 }
 

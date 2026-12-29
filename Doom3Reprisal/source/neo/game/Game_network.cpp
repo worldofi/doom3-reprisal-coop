@@ -1550,6 +1550,21 @@ void idGameLocal::ClientProcessReliableMessage( int clientNum, const idBitMsg &m
 
 	id = msg.ReadByte();
 	switch( id ) {
+		case GAME_RELIABLE_MESSAGE_COOP_PICKUP: {
+			char label[96], icon[96];
+			msg.ReadString( label, sizeof( label ) );
+			msg.ReadString( icon, sizeof( icon ) );
+			const int remoteIndex = msg.ReadInt();
+			const int index = remoteIndex >= 0 ? ClientRemapDecl( DECL_SOUND, remoteIndex ) : -1;
+			idPlayer *local = GetLocalPlayer();
+			if ( local ) {
+				local->inventory.AddPickupName( label, icon );
+				if ( index >= 0 && index < declManager->GetNumDecls( DECL_SOUND ) ) {
+					local->QueueCoopPickupSound( index );
+				}
+			}
+			break;
+		}
 		case GAME_RELIABLE_MESSAGE_PANEL_KEYS: {
 			idDict next;
 			msg.ReadDeltaDict(next,NULL);

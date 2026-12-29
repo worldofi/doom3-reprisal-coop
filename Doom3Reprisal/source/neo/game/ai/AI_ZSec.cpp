@@ -1195,7 +1195,7 @@ void idAI::PlasmaRifleFired() {
 		if ( !spawnArgs.GetInt("reprisal_cover_role") )
 			spawnArgs.SetInt( "reprisal_plasma_shorts", extended ? 0 : Min(2, spawnArgs.GetInt("reprisal_plasma_shorts")+1) );
 	}
-	StartSound( "snd_plasma_fire", SND_CHANNEL_WEAPON, 0, false, NULL );
+	PlayCombatCue( "snd_plasma_fire" );
 	if ( g_debugDamage.GetBool() ) gameLocal.Printf( "Z-Sec plasma: %s fired, %d left\n", GetName(), left );
 }
 

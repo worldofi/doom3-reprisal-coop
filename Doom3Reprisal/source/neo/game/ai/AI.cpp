@@ -2036,7 +2036,7 @@ void idAI::Think( void ) {
 		if ( socket==5 && until<375 && until>0 && !spawnArgs.GetBool("reprisal_socket_primed") ) {
 			spawnArgs.SetBool("reprisal_socket_primed",true);
 			StartCombatReaction("range_attack_loop",410);
-			StartSound("snd_attackmissile",SND_CHANNEL_WEAPON,0,false,NULL);
+			PlayCombatCue( "snd_attackmissile" );
 		}
 		if ( until<=0 ) {
 			const bool ready=DemoWeakSpot(socket);
@@ -3796,11 +3796,18 @@ void idAI::ApplyImpulse( idEntity *ent, int id, const idVec3 &point, const idVec
 	// instead of a spawnArg flag.. Sabaoth is the only slide monster ( and should be the only one for D3 )
 	// and we don't want him taking physics impulses as it can knock him off the path
 	if ( move.moveType != MOVETYPE_STATIC && move.moveType != MOVETYPE_SLIDE ) {
+		if ( gameLocal.gameType == GAME_COOP && gameLocal.isClient ) return;
 		if(gameLocal.gameType==GAME_COOP && gameLocal.isServer && health<=0 && af.IsActive() && impulse.LengthSqr()>0){
 			af.GetPhysics()->Activate();
 			BecomeActive(TH_PHYSICS);
 		}
-		idActor::ApplyImpulse( ent, id, point, impulse );
+		idVec3 applied = impulse;
+		if ( gameLocal.gameType == GAME_COOP && health > 0 && GetPhysics() == &physicsObj &&
+			physicsObj.OnGround() && ent && !idStr::Icmpn( ent->GetEntityDefName(), "projectile_bullet", 17 ) ) {
+			const idVec3 &down = physicsObj.GetGravityNormal();
+			applied -= down * Min( 0.0f, applied * down );
+		}
+		idActor::ApplyImpulse( ent, id, point, applied );
 	}
 }
 
@@ -5268,7 +5275,7 @@ void idAI::DemonResponse(int kind,const idVec3 &where,const idVec3 &dir) {
 	spawnArgs.SetInt("reprisal_trauma_start",now);
 	if ( g_debugDamage.GetBool() ) gameLocal.Printf("Demon response %s type %d\n",GetName(),kind);
 	if ( spawnArgs.FindKey("reprisal_daze_kind") || AttackInterrupted() || kickImpactUntil ) return;
-	StartSound("snd_pain",SND_CHANNEL_VOICE,0,false,NULL);
+	PlayCombatCue( "snd_pain", true );
 	if ( kind==WEAK_PODS ) {
 		StartCombatReaction("sight",585);
 	} else if ( kind!=WEAK_EYE ) {
@@ -6683,6 +6690,22 @@ void idAI::BeginWoundedMelee() {
 	BecomeActive( TH_THINK | TH_ANIMATE );
 }
 
+void idAI::PlayCombatCue( const char *key, bool pain ) {
+	const char *name = spawnArgs.GetString( key );
+	PlayCombatCue( *name ? declManager->FindSound( name, false ) : NULL, pain );
+}
+
+void idAI::PlayCombatCue( const idSoundShader *sound, bool pain ) {
+	if ( !sound || ( gameLocal.gameType == GAME_COOP && gameLocal.isClient ) ) return;
+	StartSoundShader( sound, pain ? SND_CHANNEL_VOICE : SND_CHANNEL_WEAPON, 0, false, NULL );
+	if ( gameLocal.gameType == GAME_COOP && gameLocal.isServer ) {
+		combatCue_t &cue = combatCues[pain ? 1 : 0];
+		++cue.serial;
+		cue.decl = gameLocal.ServerRemapDecl( -1, DECL_SOUND, sound->Index() );
+		cue.time = gameLocal.time;
+	}
+}
+
 bool idAI::SuppressWeaponCue( const char *soundKey ) const {
 	if ( spawnArgs.GetBool( "reprisal_range_disarmed" ) ) return true;
 	if ( spawnArgs.FindKey( "reprisal_broken_cannon" ) && soundKey && !idStr::Icmp( soundKey, "snd_attackmissile" ) ) return true;
@@ -7519,7 +7542,7 @@ idProjectile *idAI::LaunchProjectile( const char *jointname, idEntity *target, b
 		SetLauncherWarning( pod, 0 );
 		if ( skip ) return NULL;
 		if ( gameLocal.time - lastPodSound >= 85 ) {
-			StartSound( "snd_attackmissile", SND_CHANNEL_WEAPON, 0, false, NULL );
+			PlayCombatCue( "snd_attackmissile" );
 			lastPodSound = gameLocal.time;
 		}
 		if ( g_debugDamage.GetBool() ) gameLocal.Printf( "Revenant %s fired %s launcher\n", GetName(), pod ? "right" : "left" );
@@ -7772,12 +7795,12 @@ idProjectile *idAI::LaunchProjectile( const char *jointname, idEntity *target, b
 	}
 
 	if ( launched && *broken ) {
-		StartSound( "snd_attackmissile", SND_CHANNEL_WEAPON, 0, false, NULL );
+		PlayCombatCue( "snd_attackmissile" );
 		if ( g_debugDamage.GetBool() && jointname ) gameLocal.Printf( "%s: fired %s\n", GetName(), jointname );
 	}
-	if ( machinegun && launched ) StartSoundShader( declManager->FindSound( "monster_machinegun_fire" ), SND_CHANNEL_WEAPON, 0, false, NULL );
+	if ( machinegun && launched ) PlayCombatCue( declManager->FindSound( "monster_machinegun_fire" ) );
 	if ( plasmaRifle && launched ) {
-		if ( seated ) StartSound("snd_plasma_fire",SND_CHANNEL_WEAPON,0,false,NULL);
+		if ( seated ) PlayCombatCue( "snd_plasma_fire" );
 		else PlasmaRifleFired();
 	}
 	TriggerWeaponEffects( muzzle );
@@ -8917,6 +8940,7 @@ static void WriteNpcPose(idBitMsgDelta &msg,idAnimator &model,idAnimator *face){
 			msg.WriteShort(blend->GetCycleCount());
 			msg.WriteFloat(blend->GetPlaybackRate());
 			msg.WriteInt(blend->GetPlaybackOffset());
+			msg.WriteShort(blend->GetFixedFrame());
 		}
 	}
 }
@@ -8933,11 +8957,18 @@ static void ReadNpcPose(const idBitMsgDelta &msg,idAnimator &model,idAnimator *f
 		const int start=msg.ReadInt(),cycles=msg.ReadShort();
 		const float rate=msg.ReadFloat();
 		const int playbackOffset=msg.ReadInt();
+		const int fixedFrame=msg.ReadShort();
 		if(!anim || !anim->GetAnim(index))continue;
 		if(i<3)bodyMotion=true;
 		if(i==0)allMotion=true;
 		idAnimBlend *blend=anim->CurrentAnim(channel);
-		if(blend->AnimNum()!=index || blend->GetStartTime()!=start || blend->GetCycleCount()!=cycles){
+		if ( fixedFrame > 0 ) {
+			if ( blend->AnimNum() != index || blend->GetFixedFrame() != fixedFrame ) {
+				anim->SetFrame( channel, index, fixedFrame, gameLocal.time, 0 );
+			}
+			continue;
+		}
+		if(blend->GetFixedFrame() || blend->AnimNum()!=index || blend->GetStartTime()!=start || blend->GetCycleCount()!=cycles){
 			if(cycles<0)anim->CycleAnim(channel,index,gameLocal.time,60);
 			else anim->PlayAnim(channel,index,gameLocal.time,60);
 			blend=anim->CurrentAnim(channel);
@@ -9067,6 +9098,16 @@ void idAI::WriteToSnapshot( idBitMsgDelta &msg ) const {
 		msg.WriteInt( focusTime );
 	}
 	const bool npcPose = health > 0;
+	for ( int i = 0; i < 2; ++i ) {
+		const combatCue_t &cue = combatCues[i];
+		const bool fresh = cue.decl >= 0 && gameLocal.time - cue.time <= 400 && health > 0;
+		msg.WriteBits( fresh, 1 );
+		if ( fresh ) {
+			msg.WriteUShort( cue.serial );
+			msg.WriteInt( cue.decl );
+			msg.WriteInt( cue.time );
+		}
+	}
 	msg.WriteBits(npcPose,1);
 	if(npcPose)WriteNpcPose(msg,const_cast<idAnimator&>(animator),head.GetEntity()?head.GetEntity()->GetAnimator():NULL);
 	// The root was sent above. Bound the extra payload to 120 bytes per corpse.
@@ -9233,6 +9274,20 @@ void idAI::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 		forceAlignHeadTime = msg.ReadInt();
 		blink_time = msg.ReadInt();
 		focusTime = msg.ReadInt();
+	}
+	for ( int i = 0; i < 2; ++i ) {
+		if ( !msg.ReadBits( 1 ) ) continue;
+		const unsigned short serial = msg.ReadUShort();
+		const int remoteIndex = msg.ReadInt();
+		const int time = msg.ReadInt();
+		combatCue_t &cue = combatCues[i];
+		if ( cue.time == time && cue.serial == serial ) continue;
+		cue.time = time;
+		cue.serial = serial;
+		const int index = gameLocal.ClientRemapDecl( DECL_SOUND, remoteIndex );
+		if ( health > 0 && gameLocal.time - time <= 400 && index >= 0 && index < declManager->GetNumDecls( DECL_SOUND ) ) {
+			StartSoundShader( declManager->SoundByIndex( index, false ), i ? SND_CHANNEL_VOICE : SND_CHANNEL_WEAPON, 0, false, NULL );
+		}
 	}
 	const bool npcPose=msg.ReadBits(1)!=0;
 	coopNpcPose=npcPose;

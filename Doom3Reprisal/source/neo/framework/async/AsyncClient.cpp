@@ -79,6 +79,7 @@ void idAsyncClient::Clear( void ) {
 	snapshotSequence = 0;
 	gameInitId = GAME_INIT_ID_INVALID;
 	gameFrame = 0;
+	presentationTime = -1.0;
 	gameTimeResidual = 0;
 	gameTime = 0;
 	memset( userCmds, 0, sizeof( userCmds ) );
@@ -766,6 +767,7 @@ idAsyncClient::InitGame
 void idAsyncClient::InitGame( int serverGameInitId, int serverGameFrame, int serverGameTime, const idDict &serverSI ) {
 	gameInitId = serverGameInitId;
 	gameFrame = snapshotGameFrame = serverGameFrame;
+	presentationTime = -1.0;
 	gameTime = snapshotGameTime = serverGameTime;
 	gameTimeResidual = 0;
 	memset( userCmds, 0, sizeof( userCmds ) );
@@ -1801,11 +1803,17 @@ int idAsyncClient::UpdateTime( int clamp ) {
 idAsyncClient::RunFrame
 ==================
 */
-float idAsyncClient::PresentationFraction() const {
+float idAsyncClient::PresentationFraction() {
 	if ( clientState != CS_INGAME ) {
+		presentationTime = -1.0;
 		return 1.0f;
 	}
-	return idMath::ClampFloat( 0.0f, 1.0f, float( gameTimeResidual + clientPredictTime ) / USERCMD_MSEC );
+	const double start = gameTime - USERCMD_MSEC;
+	const double subMillisecond = Sys_MillisecondsPrecise() - realTime;
+	const double desired = start + gameTimeResidual + clientPredictTime + subMillisecond;
+	// A snapshot can change prediction lead, but cannot rewind a pose already shown.
+	presentationTime = Min( double( gameTime ), Max( start, Max( presentationTime, desired ) ) );
+	return float( ( presentationTime - start ) / USERCMD_MSEC );
 }
 
 void idAsyncClient::RunFrame( bool independentPresent ) {

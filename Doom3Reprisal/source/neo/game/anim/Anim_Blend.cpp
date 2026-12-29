@@ -696,6 +696,19 @@ void idAnim::CallFrameCommands( idEntity *ent, int from, int to ) const {
 		end = index + frameLookup[ frame ].num;
 		while( index < end ) {
 			const frameCommand_t &command = frameCommands[ index++ ];
+			const bool coopAI = gameLocal.gameType == GAME_COOP && ent->IsType( idAI::Type );
+			if ( coopAI && gameLocal.isClient ) {
+				switch ( command.type ) {
+					case FC_SCRIPTFUNCTION: case FC_SCRIPTFUNCTIONOBJECT: case FC_EVENTFUNCTION:
+					case FC_TRIGGER: case FC_MELEE: case FC_DIRECTDAMAGE:
+					case FC_BEGINATTACK: case FC_ENDATTACK: case FC_CREATEMISSILE:
+					case FC_LAUNCHMISSILE: case FC_FIREMISSILEATTARGET:
+					case FC_DISABLE_GRAVITY: case FC_ENABLE_GRAVITY: case FC_JUMP:
+					case FC_ENABLE_CLIP: case FC_DISABLE_CLIP: case FC_SOUND_WEAPON:
+						continue;
+					default: break;
+				}
+			}
 			if ( ( command.type == FC_SOUND_WEAPON || command.type == FC_MUZZLEFLASH ) && ent->IsType( idAI::Type ) ) {
 				const char *key = NULL;
 				if ( command.type == FC_SOUND_WEAPON ) key = command.soundShader ? command.soundShader->GetName() : command.string->c_str();
@@ -811,6 +824,12 @@ void idAnim::CallFrameCommands( idEntity *ent, int from, int to ) const {
 					break;
 									 }
 				case FC_SOUND_WEAPON: {
+					if ( coopAI ) {
+						idAI *actor = static_cast<idAI *>( ent );
+						if ( command.soundShader ) actor->PlayCombatCue( command.soundShader );
+						else actor->PlayCombatCue( command.string->c_str() );
+						break;
+					}
 					// View and world plasma animations each have a firing cue. The Gauss
 					// discharge already played at launch. Keep other frame effects intact.
 					if ( ent->spawnArgs.GetBool( "reprisal_gauss_mute_plasma" ) ) {

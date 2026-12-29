@@ -1278,7 +1278,8 @@ bool idInventory::Give( idPlayer *owner, const idDict &spawnArgs, const char *st
 
 			if ( !gameLocal.world->spawnArgs.GetBool( "no_Weapons" ) || ( weaponName == "weapon_fists" ) || ( weaponName == "weapon_soulcube" ) ) {
 				if ( ( weapons & ( 1 << i ) ) == 0 || gameLocal.isMultiplayer ) {
-					if ( gameLocal.gameType != GAME_COOP && owner->GetUserInfo()->GetBool( "ui_autoSwitch" ) && idealWeapon &&
+					if ( ( gameLocal.gameType != GAME_COOP || ( weapons & ( 1 << i ) ) == 0 ) &&
+						 ( gameLocal.gameType == GAME_COOP || owner->GetUserInfo()->GetBool( "ui_autoSwitch" ) ) && idealWeapon &&
 						 ( gameLocal.isMultiplayer || weaponName != "weapon_soulcube" ) ) {
 						assert( !gameLocal.isClient );
 						*idealWeapon = i;
@@ -4884,7 +4885,7 @@ bool idPlayer::GiveItem( idItem *item ) {
 	numPickup = inventory.pickupItemNames.Num();
 	for( i = 0; i < attr.GetNumKeyVals(); i++ ) {
 		arg = attr.GetKeyVal( i );
-		if ( duplicateCoopWeapon && !arg->GetKey().Icmp( "weapon" ) ) {
+		if ( duplicateCoopWeapon && arg->GetKey().IcmpPrefix( "ammo_" ) ) {
 			continue;
 		}
 		const char *value = arg->GetValue();
@@ -4910,13 +4911,16 @@ bool idPlayer::GiveItem( idItem *item ) {
 		}
 	}
 
-	if ( (!gameLocal.isMultiplayer || (gameLocal.isServer && gameLocal.gameType==GAME_COOP)) && health > 0 && !firstWeapon && SupportsOffhandItem( slot ) &&
+	const bool coopFirstPair = gameLocal.isServer && gameLocal.gameType == GAME_COOP && firstWeapon && gave;
+	if ( ( ( !gameLocal.isMultiplayer && !firstWeapon ) || coopFirstPair ) && health > 0 && SupportsOffhandItem( slot ) &&
 	     (inventory.weapons & (1 << slot)) && !(dualOwned & (1 << slot)) &&
 	     !gameLocal.world->spawnArgs.GetBool( "no_Weapons" ) ) {
 		dualOwned |= 1 << slot;
 		spawnArgs.SetInt( "reprisal_dual_owned", dualOwned );
-		const idLangDict *lang = common->GetLanguageDict();
-		inventory.AddPickupName( va( lang->GetString( "#str_92909" ), lang->GetGuiString( item->spawnArgs.GetString( "inv_name", givenWeapon ) ) ), item->spawnArgs.GetString( "inv_icon" ) );
+		if ( !coopFirstPair ) {
+			const idLangDict *lang = common->GetLanguageDict();
+			inventory.AddPickupName( va( lang->GetString( "#str_92909" ), lang->GetGuiString( item->spawnArgs.GetString( "inv_name", givenWeapon ) ) ), item->spawnArgs.GetString( "inv_icon" ) );
+		}
 		gave = true;
 	}
 	arg = item->spawnArgs.MatchPrefix( "inv_weapon", NULL );
@@ -12699,7 +12703,7 @@ void idPlayer::SetLastHitTime( int time ) {
 		// level start and inits
 		return;
 	}
-	if ( gameLocal.isMultiplayer && ( time - lastSndHitTime ) > 10 ) {
+	if ( gameLocal.isMultiplayer && gameLocal.gameType != GAME_COOP && ( time - lastSndHitTime ) > 10 ) {
 		lastSndHitTime = time;
 		StartSound( "snd_hit_feedback", SND_CHANNEL_ANY, SSF_PRIVATE_SOUND, false, NULL );
 	}
@@ -13060,6 +13064,12 @@ idPlayer::ClientPredictionThink
 ================
 */
 void idPlayer::ClientPredictionThink( void ) {
+	if ( gameLocal.isNewFrame && entityNumber == gameLocal.localClientNum && pendingCoopPickupSounds.Num() ) {
+		for ( int i = 0; i < pendingCoopPickupSounds.Num(); ++i ) {
+			StartSoundShader( declManager->SoundByIndex( pendingCoopPickupSounds[i], false ), SND_CHANNEL_ITEM, 0, false, NULL );
+		}
+		pendingCoopPickupSounds.Clear();
+	}
 	renderEntity_t *headRenderEnt;
 
 	oldFlags = usercmd.flags;
@@ -17674,6 +17684,7 @@ void idPlayer::PresentMelee( const renderView_t& view )
 	float guardYaw = 0.0f;
 	const idVec3 rightOffset = alignGun ? RightHandViewOffset( poseTime, guardYaw ) : vec3_origin;
 	const bool offhandPose = quickStart >= 0 || cubeGrip > 0.0f || rightOffset != vec3_origin;
+	const bool renderCoopPose = gameLocal.gameType == GAME_COOP;
 	idWeapon *leftGun = dualWeapon.GetEntity();
 	const bool alignLeft = leftGun && leftGun->GetModelDefHandle() >= 0 && !leftGun->IsHidden() && renderView && view.viewID == entityNumber + 1;
 	const float simDraw = DualDrawFraction( gameLocal.time );
@@ -17763,11 +17774,11 @@ void idPlayer::PresentMelee( const renderView_t& view )
 	       PoseKickView( meleeAnimator, age, sprint, KickContactMix( spawnArgs, meleeStartTime, age, sprint ), leg )) )
 	{
 		FreeKickModel();
-		if ( alignGun && ( offhandPose || fraction < 1.0f || meleeGunPosed ) )
+		if ( alignGun && ( renderCoopPose || offhandPose || fraction < 1.0f || meleeGunPosed ) )
 		{
 			gameRenderWorld->UpdateEntityDef( gun->GetModelDefHandle(), &posedGun );
 		}
-		if ( alignLeft && ( fraction < 1.0f || meleeGunPosed ) )
+		if ( alignLeft && ( renderCoopPose || fraction < 1.0f || meleeGunPosed ) )
 			gameRenderWorld->UpdateEntityDef( leftGun->GetModelDefHandle(), &leftPose );
 		meleeGunPosed = ( alignGun || alignLeft ) && ( offhandPose || fraction < 1.0f );
 		return;

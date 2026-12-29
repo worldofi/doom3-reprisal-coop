@@ -100,7 +100,7 @@ public:
 	bool				IsPortInitialized() { return clientPort.GetPort() != 0; }
 
 	bool				IsActive( void ) const { return active; }
-	float PresentationFraction() const;
+	float PresentationFraction();
 	int					GetLocalClientNum( void ) const { return clientNum; }
 	int					GetPrediction( void ) const;
 	int					GetTimeSinceLastPacket( void ) const;
@@ -157,6 +157,7 @@ private:
 	int					gameInitId;					// game initialization identification
 	int					gameFrame;					// local game frame
 	int					gameTime;					// local game time
+	double				presentationTime = -1.0;
 	int					gameTimeResidual;			// left over time from previous frame
 
 	usercmd_t			userCmds[MAX_USERCMD_BACKUP][MAX_ASYNC_CLIENTS];

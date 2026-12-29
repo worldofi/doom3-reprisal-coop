@@ -293,6 +293,7 @@ private:
 	// the view weapon render entity parms
 	struct viewModelSample_t {
 		int tick = -1;
+		int time = 0;
 		const idRenderModel *model = NULL;
 		idVec3 origin = vec3_zero;
 		idQuat rotation = idQuat( 0, 0, 0, 1 );

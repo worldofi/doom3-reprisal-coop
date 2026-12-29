@@ -472,6 +472,7 @@ public:
 	renderView_t *			GetRenderView( void );
 	void					CalculateRenderView( void );
 	void InterpolateRenderView( renderView_t& view ) const;
+	void QueueCoopPickupSound( int index ) { pendingCoopPickupSounds.Append( index ); }
 	void ApplyKickCamera( renderView_t& view ) const;
 	void PresentMelee( const renderView_t& view );
 	void PresentSecurityShield( const renderView_t& view );
@@ -988,6 +989,7 @@ private:
 	void					ApplyKickHit( const trace_t &hit, const idMat3 &axis, const idVec3 &up, const idDict &damageDef );
 	void					FreeKickModel();
 	int lastViewTick = -1;
+	idList<int> pendingCoopPickupSounds;
 	int previousViewID = 0;
 	idVec3 previousViewOrigin;
 	idQuat previousViewOrientation;
