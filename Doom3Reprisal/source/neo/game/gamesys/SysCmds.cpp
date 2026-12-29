@@ -2410,8 +2410,69 @@ static void Cmd_CoopArchive_f( const idCmdArgs &args ) {
 
 #ifdef COOP_TEST
 #include "../Mover.h"
+#include "../Camera.h"
 // Only in test builds: give both players and the world a distinct state, and list it.
+// Stand a player in front of a panel and aim at one point of its screen.
+static bool CoopTestAim( idPlayer *player, idEntity *panel, float x, float y ) {
+	const idBounds &box = panel->GetPhysics()->GetAbsBounds();
+	const idVec3 middle = box.GetCenter();
+	for ( int turn = 0; turn < 360; turn += 45 ) {
+		for ( int away = 40; away <= 60; away += 10 ) {
+			idVec3 spot = middle - idAngles( 0, turn, 0 ).ToForward() * ( away + ( turn % 90 ? 0 : 0 ) );
+			trace_t floor;
+			gameLocal.clip.TracePoint( floor, spot, spot - idVec3( 0, 0, 140 ), MASK_SOLID, player );
+			if ( floor.fraction == 1.0f || floor.fraction == 0.0f ) continue;
+			spot = floor.endpos + idVec3( 0, 0, 0.5f );
+			trace_t body;
+			gameLocal.clip.Translation( body, spot, spot, player->GetPhysics()->GetClipModel(), mat3_identity, MASK_PLAYERSOLID, player );
+			if ( body.fraction < 1.0f ) continue;
+			const idVec3 eye = spot + idVec3( 0, 0, pm_normalviewheight.GetFloat() );
+			idAngles aim = ( middle - eye ).ToAngles();
+			float best = 1e9f, range = 40.0f;
+			for ( int pass = 0; pass < 5; ++pass, range *= 0.15f ) {
+				const idAngles from = aim;
+				for ( int i = -20; i <= 20; ++i ) for ( int j = -20; j <= 20; ++j ) {
+					const idAngles test( from.pitch + range * i / 20, from.yaw + range * j / 20, 0 );
+					const guiPoint_t pt = gameRenderWorld->GuiTrace( panel->GetModelDefHandle(), eye, eye + test.ToForward() * 80 );
+					if ( pt.x == -1 ) continue;
+					const float off = Square( pt.x * 640 - x ) + Square( pt.y * 480 - y );
+					if ( off < best ) { best = off; aim = test; }
+				}
+			}
+			if ( best > 200 ) continue;
+			player->Teleport( spot, aim );
+			gameLocal.Printf( "AIM %s off=%.1f at=%s angles=%.1f %.1f\n", panel->name.c_str(), idMath::Sqrt( best ), spot.ToString( 0 ), aim.pitch, aim.yaw );
+			return true;
+		}
+	}
+	gameLocal.Printf( "AIM %s failed box=%s\n", panel->name.c_str(), middle.ToString( 0 ) );
+	return false;
+}
+
 static void Cmd_CoopTestState_f( const idCmdArgs &args ) {
+	if ( !idStr::Icmp( args.Argv( 1 ), "aim" ) ) {
+		idPlayer *player = gameLocal.entities[atoi( args.Argv( 2 ) )] ? gameLocal.GetClientByNum( atoi( args.Argv( 2 ) ) ) : NULL;
+		idEntity *panel = gameLocal.FindEntity( args.Argv( 3 ) );
+		if ( player && panel ) CoopTestAim( player, panel, atof( args.Argv( 4 ) ), atof( args.Argv( 5 ) ) );
+		else gameLocal.Printf( "AIM missing player or panel\n" );
+		return;
+	}
+	if ( !idStr::Icmp( args.Argv( 1 ), "skip" ) ) {
+		idCamera *camera = gameLocal.GetCamera();
+		gameLocal.Printf( "SKIP camera=%s cinematic=%d\n", camera ? camera->name.c_str() : "-", gameLocal.inCinematic );
+		if ( camera ) camera->Stop();
+		return;
+	}
+	if ( !idStr::Icmp( args.Argv( 1 ), "entity" ) ) {
+		for ( int i = 2; i < args.Argc(); ++i ) {
+			idEntity *ent = gameLocal.FindEntity( args.Argv( i ) );
+			if ( !ent ) { gameLocal.Printf( "ENTITY %s missing\n", args.Argv( i ) ); continue; }
+			gameLocal.Printf( "ENTITY %s class=%s hid=%d org=%s contents=%d locked=%d open=%d anim=%s\n", ent->name.c_str(), ent->GetClassname(), ent->IsHidden(), ent->GetPhysics()->GetOrigin().ToString( 0 ), ent->GetPhysics()->GetContents(),
+				ent->IsType( idDoor::Type ) ? static_cast<idDoor *>( ent )->IsLocked() : -1, ent->IsType( idDoor::Type ) ? (int)static_cast<idDoor *>( ent )->IsOpen() : -1,
+				ent->GetAnimator() && ent->GetAnimator()->CurrentAnim( ANIMCHANNEL_ALL ) ? ent->GetAnimator()->CurrentAnim( ANIMCHANNEL_ALL )->AnimFullName() : "-" );
+		}
+		return;
+	}
 	if ( !idStr::Icmp( args.Argv( 1 ), "glory" ) ) {
 		// A wounded demon in front of each player.
 		for ( int i = 0; i < 2; ++i ) {

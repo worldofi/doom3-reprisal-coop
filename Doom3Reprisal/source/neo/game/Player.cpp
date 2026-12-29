@@ -6472,7 +6472,8 @@ void idPlayer::CoopGuiInput() {
 	idBitMsg msg;
 	msg.Init( buffer, sizeof( buffer ) );
 	msg.BeginWriting();
-	msg.WriteInt( panel->entityCoopNumber );
+	// Most wall panels are static map entities without a coop number. Their entity number is the same on every client.
+	msg.WriteInt( panel->entityCoopNumber < ENTITYNUM_MAX_NORMAL ? panel->entityCoopNumber : panel->isMapEntity ? MAX_GENTITIES + panel->entityNumber : -1 );
 	msg.WriteInt( coopPressedSlot );
 	msg.WriteFloat( x );
 	msg.WriteFloat( y );
@@ -14561,9 +14562,10 @@ bool idPlayer::ClientReceiveEvent( int event, int time, const idBitMsg &msg ) {
 			const int index=msg.ReadInt(), panel=msg.ReadInt();
 			const float x=msg.ReadFloat(), y=msg.ReadFloat();
 			const bool down=msg.ReadBits(1)!=0;
-			if (index<0 || index>=MAX_GENTITIES || panel<1 || panel>3 ||
+			if (index<0 || index>=2*MAX_GENTITIES || panel<1 || panel>3 ||
 			    !(x>=0 && x<=SCREEN_WIDTH && y>=0 && y<=SCREEN_HEIGHT)) return true;
-			idEntity *ent=gameLocal.coopentities[index];
+			idEntity *ent=index<MAX_GENTITIES?gameLocal.coopentities[index]:gameLocal.entities[index-MAX_GENTITIES];
+			if (index>=MAX_GENTITIES && ent && !ent->isMapEntity) return true;
 			renderEntity_t *model=ent?ent->GetRenderEntity():NULL;
 			idUserInterface *gui=model?model->gui[panel-1]:NULL;
 			if (!gui || !gui->IsInteractive()) return true;
@@ -14572,7 +14574,8 @@ bool idPlayer::ClientReceiveEvent( int event, int time, const idBitMsg &msg ) {
 			sysEvent_t ev=sys->GenerateMouseMoveEvent(0,0);
 			gui->HandleEvent(&ev,gameLocal.time);
 			ev=sys->GenerateMouseButtonEvent(1,down);
-			gui->HandleEvent(&ev,gameLocal.time);
+			const char *feedback=gui->HandleEvent(&ev,gameLocal.time);
+			if (getenv("COOP_CHECK")) gameLocal.Printf("COOP GUI mirror %s down=%d %s\n",ent->GetName(),down,feedback?feedback:"");
 			ent->UpdateVisuals();
 			return true;
 		}
