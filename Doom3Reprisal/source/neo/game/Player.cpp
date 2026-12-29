@@ -12053,6 +12053,7 @@ inflictor, attacker, dir, and point can be NULL for environmental effects
 void idPlayer::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir,
 					   const char *damageDefName, const float damageScale, const int location, const bool canBeClientDamage ) {
 	if ( gameLocal.isClient && gameLocal.mpGame.IsGametypeCoopBased() ) return;
+	if ( gameLocal.time < coopFinisherUntil ) return;
 	DamageWithOrigin( inflictor, attacker, dir, damageDefName, damageScale, location, NULL );
 }
 
@@ -14566,6 +14567,15 @@ bool idPlayer::ClientReceiveEvent( int event, int time, const idBitMsg &msg ) {
 			ev=sys->GenerateMouseButtonEvent(1,down);
 			gui->HandleEvent(&ev,gameLocal.time);
 			ent->UpdateVisuals();
+			return true;
+		}
+		case EVENT_COOP_FINISHER_KEY: {
+			char key[32], value[64];
+			msg.ReadString( key, sizeof( key ) );
+			msg.ReadString( value, sizeof( value ) );
+			if ( idStr::Icmpn( key, "glory_", 6 ) ) return true;
+			spawnArgs.Set( key, value );
+			if ( entityNumber == gameLocal.localClientNum ) CoopFinisherKey( key, value );
 			return true;
 		}
 		case EVENT_EXIT_TELEPORTER:
@@ -17748,6 +17758,39 @@ void idPlayer::StartKick( bool sprint, bool bash ) {
 	PostEventMS( bash ? &EV_Player_ShieldBashImpact : &EV_Player_MeleeImpact, idMath::Ftoi( (sprint ? POWER_IMPACT : 160) / rate + 0.5f ) );
 }
 
+
+// Scripted first-person finishers (optional addon) run on the server. Their
+// animation cues live in the player's keys, so forward the visible ones.
+void idPlayer::CoopFinisherKey( const char *key, const char *value ) {
+	const bool leg = !idStr::Icmp( key, "glory_leg" );
+	if ( leg ) {
+		// Damage comes from the script; show only the kick that has already landed.
+		parryUntil = 0;
+		meleeStartTime = gameLocal.time;
+		spawnArgs.SetInt( "melee_start_time", meleeStartTime );
+		spawnArgs.SetBool( "reprisal_bash", false );
+		spawnArgs.SetBool( "reprisal_sweep", false );
+		spawnArgs.SetFloat( "reprisal_kick_rate", 1.0f );
+		spawnArgs.SetBool( "reprisal_sprint_kick", !idStr::Icmp( value, SPRINT_KICK_VIEW_MODEL ) );
+		spawnArgs.Delete( "reprisal_kick_contact_time" );
+		spawnArgs.SetBool( "remake_kick_contact", true );
+		PlayMeleeAnimation();
+	}
+	if ( !gameLocal.isServer ) return;
+	if ( !idStr::Icmp( key, "glory_quick" ) ) {
+		// A lost script thread must never leave the player invulnerable.
+		coopFinisherUntil = atoi( value ) ? gameLocal.time + 6000 : 0;
+	} else if ( !leg && ( idStr::Icmp( key, "glory_punch" ) || !*value ) ) {
+		// The server's weapon clears its cue at once; the client's weapon clears its own.
+		return;
+	}
+	idBitMsg msg;
+	byte buffer[MAX_EVENT_PARAM_SIZE];
+	msg.Init( buffer, sizeof( buffer ) );
+	msg.WriteString( key );
+	msg.WriteString( value );
+	ServerSendEvent( EVENT_COOP_FINISHER_KEY, &msg, false, -1 );
+}
 
 void idPlayer::Event_ImpKickCheck() {
 	// Saves from the assisted version can still contain this queued event.

@@ -571,15 +571,16 @@ void idEntity::Spawn( void ) {
 	const idKeyValue	*networkSync, *coopNetworkSync;
 	const char			*classname;
 
-	networkSync = spawnArgs.FindKey( "networkSync" );
+	// RegisterEntity moves the pending arguments into this entity, so read them from the game here.
+	networkSync = gameLocal.PendingSpawnArgs().FindKey( "networkSync" );
 	if ( networkSync ) {
 		fl.networkSync = ( atoi( networkSync->GetValue() ) != 0 );
 		fl.coopNetworkSync = ( atoi( networkSync->GetValue() ) != 0 ); //FIXME LATER: not good idea, we should read the coopNetworkSync key
 	}
 
-	coopNetworkSync = spawnArgs.FindKey( "coopNetworkSync" ); //new KEY for specific coop entities
+	coopNetworkSync = gameLocal.PendingSpawnArgs().FindKey( "coopNetworkSync" ); //new KEY for specific coop entities
 	if ( coopNetworkSync ) {
-		fl.coopNetworkSync = ( atoi( networkSync->GetValue() ) != 0 );
+		fl.coopNetworkSync = ( atoi( coopNetworkSync->GetValue() ) != 0 );
 	}
 
 	if (spawnArgs.GetBool("clientside", "0")) { //if this entity is clientside then avoid any kind of sync
@@ -5526,6 +5527,9 @@ idEntity::Event_SetKey
 */
 void idEntity::Event_SetKey( const char *key, const char *value ) {
 	spawnArgs.Set( key, value );
+	if ( gameLocal.isServer && gameLocal.gameType == GAME_COOP && IsType( idPlayer::Type ) && !idStr::Icmpn( key, "glory_", 6 ) ) {
+		static_cast<idPlayer *>( this )->CoopFinisherKey( key, value );
+	}
 }
 
 /*

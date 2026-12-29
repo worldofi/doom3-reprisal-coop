@@ -2412,6 +2412,24 @@ static void Cmd_CoopArchive_f( const idCmdArgs &args ) {
 #include "../Mover.h"
 // Only in test builds: give both players and the world a distinct state, and list it.
 static void Cmd_CoopTestState_f( const idCmdArgs &args ) {
+	if ( !idStr::Icmp( args.Argv( 1 ), "glory" ) ) {
+		// A wounded demon in front of each player.
+		for ( int i = 0; i < 2; ++i ) {
+			idPlayer *player = gameLocal.entities[i] ? gameLocal.GetClientByNum( i ) : NULL;
+			if ( !player || ( args.Argc() > 2 && atoi( args.Argv( 2 ) ) != i ) ) continue;
+			idDict dict;
+			const float yaw = player->viewAngles.yaw;
+			dict.Set( "classname", args.Argc() > 3 ? args.Argv( 3 ) : "monster_zombie_maint" );
+			dict.Set( "name", va( "coop_test_demon%d_%d", i, gameLocal.time ) );
+			dict.SetFloat( "angle", yaw + 180 );
+			dict.SetVector( "origin", player->GetPhysics()->GetOrigin() + idAngles( 0, yaw, 0 ).ToForward() * 72 + idVec3( 0, 0, 1 ) );
+			idEntity *ent = NULL;
+			gameLocal.SpawnEntityDef( dict, &ent );
+			if ( ent && ent->IsType( idAI::Type ) ) ent->ProcessEvent( &EV_Activate, player );
+			if ( ent ) { ent->health = Max( 1, ent->health * 15 / 100 ); gameLocal.Printf( "GLORY spawned %s hp=%d\n", ent->name.c_str(), ent->health ); }
+		}
+		return;
+	}
 	if ( !idStr::Icmp( args.Argv( 1 ), "set" ) ) {
 		for ( int i = 0; i < 2; ++i ) {
 			idPlayer *player = gameLocal.entities[i] ? gameLocal.GetClientByNum( i ) : NULL;
@@ -2448,6 +2466,10 @@ static void Cmd_CoopTestState_f( const idCmdArgs &args ) {
 			idPlayer *player = gameLocal.entities[i] ? gameLocal.GetClientByNum( i ) : NULL;
 			if ( player ) { player->health = 90 + i; player->inventory.armor = 0; }
 		}
+	}
+	for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent; ent = ent->spawnNode.Next() ) {
+		if ( ent->spawnArgs.GetBool( "coop_live" ) ) gameLocal.Printf( "LIGHT %s org=%s sync=%d coop=%d hid=%d act=%d pvs=%d first=%d queue=%d cs=%d\n", ent->name.c_str(), ent->GetPhysics()->GetOrigin().ToString(0), ent->fl.coopNetworkSync, ent->entityCoopNumber, ent->IsHidden(), ent->IsActive(), ent->GetNumPVSAreas(), ent->firstTimeInClientPVS[0], ent->inSnapshotQueue[0], ent->clientsideNode.InList() );
+		if ( !idStr::Icmpn( ent->name, "coop_test_demon", 15 ) ) gameLocal.Printf( "DEMON %s hp=%d done=%s\n", ent->name.c_str(), ent->health, ent->spawnArgs.GetString( "glory_killed", "-" ) );
 	}
 	int ai = 0, wounded = 0, items = 0, doors = 0, claims = 0;
 	for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent; ent = ent->spawnNode.Next() ) {

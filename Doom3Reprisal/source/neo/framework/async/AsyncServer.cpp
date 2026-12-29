@@ -33,6 +33,8 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "framework/async/AsyncNetwork.h"
 
+static idCVar si_coopAddon( "si_coopAddon", "", CVAR_SYSTEM | CVAR_INIT | CVAR_SERVERINFO, "optional addon required from every client" );
+
 const int MIN_RECONNECT_TIME			= 2000;
 const int EMPTY_RESEND_TIME				= 500;
 const int PING_RESEND_TIME				= 500;

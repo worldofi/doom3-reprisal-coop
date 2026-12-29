@@ -363,6 +363,8 @@ void idLight::Spawn( void ) {
 	}
 
 	spawnArgs.GetBool( "start_off", "0", start_off );
+	// Scripted lights that move or pulse every frame stay in the coop snapshot.
+	if ( spawnArgs.GetBool( "coop_live" ) ) forceNetworkSync = true;
 	if ( start_off ) {
 		Off();
 	}
@@ -1366,6 +1368,8 @@ void idLight::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	ReadColorFromSnapshot( msg );
 
 	if ( msg.HasChanged() ) {
+		// A light moved by the server must also refresh its render origin.
+		if ( gameLocal.gameType == GAME_COOP ) UpdateVisuals();
 		if ( ( currentLevel != oldCurrentLevel ) || ( baseColor != oldBaseColor ) ) {
 			SetLightLevel();
 		} else {

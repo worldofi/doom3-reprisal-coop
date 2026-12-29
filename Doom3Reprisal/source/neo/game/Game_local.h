@@ -268,6 +268,8 @@ private:
 
 class idGameLocal : public idGame {
 public:
+	const idDict &			PendingSpawnArgs( void ) const { return spawnArgs; }	// arguments of the entity being spawned
+
 	idDict					serverInfo;				// all the tunable parameters, like numclients, etc
 	int						numClients;				// pulled from serverInfo and verified
 	idDict					userInfo[MAX_CLIENTS];	// client specific settings

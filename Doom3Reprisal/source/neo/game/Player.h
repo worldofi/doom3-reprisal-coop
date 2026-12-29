@@ -257,6 +257,7 @@ public:
 		EVENT_SENDDAMAGE, //addded by stradex
 		EVENT_GUI_CLICK, //addded by stradex (only click now: Ideally click and move)
 		EVENT_COOP_PDA_STATE,
+		EVENT_COOP_FINISHER_KEY,
 		EVENT_MAXEVENTS
 	};
 
@@ -979,6 +980,7 @@ private:
 	void                    UpdateFixture();
 	float                   FixtureDip(int now) const;
 	int						kickModelHandle = -1;
+	int						coopFinisherUntil = 0;	// transient, never saved
     int                     drinkModelHandle=-1,drinkTabHandle=-1;
     void                    FreeDrinkModels();
 	bool					meleeGunPosed = false;
@@ -1008,6 +1010,9 @@ private:
 	int						kickHoldStart = -1;
 	void					UpdateKickInput( bool pressed );
 	void					StartKick( bool power, bool bash = false );
+public:
+	void					CoopFinisherKey( const char *key, const char *value );
+private:
 	void					Event_MeleeImpact();
 	void					Event_ShieldBashImpact();
 	void					Event_ImpKickCheck();

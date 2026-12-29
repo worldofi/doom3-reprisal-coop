@@ -37,6 +37,8 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "framework/async/AsyncClient.h"
 
+static idCVar coop_addon( "coop_addon", "", CVAR_SYSTEM | CVAR_INIT, "optional addon mounted by the launcher; must match the server" );
+
 const int SETUP_CONNECTION_RESEND_TIME	= 1000;
 const int EMPTY_RESEND_TIME				= 500;
 const int PREDICTION_FAST_ADJUST		= 4;
@@ -813,6 +815,18 @@ void idAsyncClient::ProcessUnreliableServerMessage( const idBitMsg &msg ) {
 			serverGameTime = msg.ReadInt();
 			msg.ReadDeltaDict( serverSI, NULL );
 			pureWait = serverSI.GetBool( "si_pure" );
+			// Both players need the same optional gameplay data.
+			if ( idStr::Icmp( serverSI.GetString( "si_coopAddon" ), coop_addon.GetString() ) ) {
+				const idStr wanted = serverSI.GetString( "si_coopAddon" );
+				common->Printf( "Server addon '%s' differs from local '%s'\n", wanted.c_str(), coop_addon.GetString() );
+				DisconnectFromServer();
+				session->StopBox();
+				session->Stop();
+				session->StartMenu();
+				session->MessageBox( MSG_OK, wanted.Length() ? va( "Hostitel hraje s doplnkem %s. Zapni ho ve spoustecci.", wanted.c_str() )
+					: "Hostitel hraje bez doplnku. Vypni Hellraiser ve spoustecci.", "COOP", true );
+				return;
+			}
 
 			InitGame( serverGameInitId, serverGameFrame, serverGameTime, serverSI );
 
