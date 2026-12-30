@@ -11,7 +11,7 @@ Výchozí stav je Reprisal 2.0 a COOP 0.5.1-dev. Na větvi 0.6 je sloučen zdroj
 | Sběr výbavy, svítilna a PDA | Funkční v cílených testech | Individuální sběr, odezva HUD, paprsky obou svítilen, záznamy, e-maily, úkoly. |
 | PDA média a panely | Funkční v cílených testech | Video se přehraje. Skříňky, výtah, bezpečnostní panel a přechodová komora reagují na skutečné kliknutí. Zvuk nebyl poslechnut. |
 | Zbraně, alternativní režimy, dual wielding, štít a parry | Částečně ověřeno | Držení deseti zbraní zkontrolováno ze strany spoluhráče. Všechny alternativní režimy ne. |
-| Glory Kills, boj zblízka, moduly a upgrady | Částečně ověřeno | Dílčí testy z předchozích verzí nepokrývají všechny kombinace a fáze kampaně. |
+| Glory Kills, boj zblízka, moduly a upgrady | Částečně ověřeno | Naváděné rakety, dávka raket, paprsek BFG, Gauss, přísavný granát, granátomet reaperu, sekera a náraz štítem odzkoušeny po síti na jednom PC. Hák vyžaduje dvouhlavňovou brokovnici z datadisku, ta v balíčku není. |
 | Gore a trvalé ragdolly | Částečně ověřeno | Ověřen vznik ragdollu na obou klientech. Přetrvávají hlášení o levitujících předmětech. |
 | Animace NPC a viewmodelu | Částečně funkční | Vzorkování při 60 a 75 FPS bylo měřeno. Třes hlav a vizuální regrese vyžadují ruční kontrolu. |
 | Bossové, hordy, skriptované souboje | Neověřené v celé kampani | Zachovány stávající implementace. |
