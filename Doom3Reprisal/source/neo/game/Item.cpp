@@ -754,6 +754,7 @@ bool idItem::Pickup( idPlayer *player ) {
 		const int slot = player->entityNumber;
 		const idStr owner = player->CoopProfileKey();
 		const int spawn = gameLocal.GetSpawnId( player );
+		const int oldHealth = player->health, oldArmor = player->inventory.armor, oldWeapons = player->inventory.weapons;
 		if ( coopPickupSpawns[slot] == spawn || ( owner != "name:Player" && coopPickupOwners.FindIndex( owner ) >= 0 ) || !GiveToPlayer( player ) ) {
 			return false;
 		}
@@ -773,6 +774,12 @@ bool idItem::Pickup( idPlayer *player ) {
 			msg.WriteString( spawnArgs.GetString( "inv_name" ), 96, false );
 			msg.WriteString( spawnArgs.GetString( "inv_icon" ), 96, false );
 			msg.WriteInt( sound ? gameLocal.ServerRemapDecl( slot, DECL_SOUND, sound->Index() ) : -1 );
+			// What changed, so that the HUD of the client can show it.
+			msg.WriteInt( player->inventory.weapons & ~oldWeapons );
+			msg.WriteBits( player->health > oldHealth, 1 );
+			msg.WriteBits( player->inventory.armor > oldArmor, 1 );
+			msg.WriteBits( spawnArgs.MatchPrefix( "inv_ammo_" ) != NULL, 1 );
+			msg.WriteBits( *spawnArgs.GetString( "inv_weapon" ) != 0, 1 );
 			networkSystem->ServerSendReliableMessage( slot, msg );
 		}
 		if ( firstTimePicked ) {

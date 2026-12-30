@@ -1571,9 +1571,15 @@ void idGameLocal::ClientProcessReliableMessage( int clientNum, const idBitMsg &m
 			msg.ReadString( icon, sizeof( icon ) );
 			const int remoteIndex = msg.ReadInt();
 			const int index = remoteIndex >= 0 ? ClientRemapDecl( DECL_SOUND, remoteIndex ) : -1;
+			const int newWeapons = msg.ReadInt();
+			const bool health = msg.ReadBits( 1 ) != 0;
+			const bool armor = msg.ReadBits( 1 ) != 0;
+			const bool ammo = msg.ReadBits( 1 ) != 0;
+			const bool weapon = msg.ReadBits( 1 ) != 0;
 			idPlayer *local = GetLocalPlayer();
 			if ( local ) {
 				local->inventory.AddPickupName( label, icon );
+				local->ShowCoopPickup( newWeapons, health, armor, ammo, weapon );
 				if ( index >= 0 && index < declManager->GetNumDecls( DECL_SOUND ) ) {
 					local->QueueCoopPickupSound( index );
 				}

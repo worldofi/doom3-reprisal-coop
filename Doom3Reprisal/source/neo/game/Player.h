@@ -554,6 +554,10 @@ public:
 	void					GiveObjective( const char *title, const char *text, const char *screenshot );
 	void					CompleteObjective( const char *title );
 	void					ReceiveCoopRecords( const idDict &records );
+	void					ShowCoopPickup( int newWeapons, bool health, bool armor, bool ammo, bool weapon );
+#ifdef COOP_TEST
+	void					CoopTestPose( int slot, bool lamp ) { godmode = true; idealWeapon = slot; ownsArmorFlashlight = true; SetArmorFlashlight( lamp ); }
+#endif
 
 	bool					GivePowerUp( int powerup, int time );
 	void					ClearPowerUps( void );

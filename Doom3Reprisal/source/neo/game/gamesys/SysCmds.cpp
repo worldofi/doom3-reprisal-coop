@@ -2488,6 +2488,45 @@ static void Cmd_CoopTestState_f( const idCmdArgs &args ) {
 		}
 		return;
 	}
+	if ( !idStr::Icmp( args.Argv( 1 ), "drop" ) ) {
+		// Put an item under player one: drop <classname>
+		for ( int i = 0; i < 2; ++i ) {
+			idPlayer *player = gameLocal.entities[i] ? gameLocal.GetClientByNum( i ) : NULL;
+			if ( !player || idStr::Icmp( player->GetUserInfo()->GetString( "ui_name" ), "one" ) ) continue;
+			player->health = Min( player->health, 60 );
+			idDict item;
+			item.Set( "classname", args.Argv( 2 ) );
+			item.SetVector( "origin", player->GetPhysics()->GetOrigin() + idVec3( 0, 0, 8 ) );
+			idEntity *made = NULL;
+			gameLocal.Printf( "DROP %s ok=%d\n", args.Argv( 2 ), gameLocal.SpawnEntityDef( item, &made ) );
+		}
+		return;
+	}
+	if ( !idStr::Icmp( args.Argv( 1 ), "pose" ) ) {
+		// Face the two players and hand both the same weapon: pose <slot> <lamp> <distance>
+		idPlayer *who[2] = { NULL, NULL };
+		for ( int i = 0; i < 2; ++i ) {
+			idPlayer *player = gameLocal.entities[i] ? gameLocal.GetClientByNum( i ) : NULL;
+			if ( player ) who[idStr::Icmp( player->GetUserInfo()->GetString( "ui_name" ), "two" ) ? 0 : 1] = player;
+		}
+		if ( !who[0] || !who[1] ) return;
+		const int slot = atoi( args.Argv( 2 ) );
+		static idVec3 base = vec3_origin;
+		if ( base == vec3_origin ) base = who[0]->GetPhysics()->GetOrigin();
+		for ( int i = 0; i < 2; ++i ) {
+			idPlayer *player = who[i];
+			const idVec3 spot = base + idVec3( 0, i ? atof( args.Argv( 4 ) ) : 0, 1 );
+			if ( ( player->GetPhysics()->GetOrigin() - spot ).LengthSqr() > 100.0f ) player->Teleport( spot, idAngles( 0, i ? 270 : 90, 0 ), NULL );
+			const idDict *def = gameLocal.FindEntityDefDict( player->spawnArgs.GetString( va( "def_weapon%d", slot ) ), false );
+			if ( !def ) continue;
+			player->inventory.weapons |= 1 << slot;
+			player->inventory.ammo[player->inventory.AmmoIndexForAmmoClass( def->GetString( "ammoType" ) )] = 40;
+			if ( player->inventory.clip[slot] <= 0 ) player->inventory.clip[slot] = def->GetInt( "clipSize" );
+			player->CoopTestPose( slot, atoi( args.Argv( 3 ) ) != 0 );
+			gameLocal.Printf( "POSE %d slot=%d\n", i, slot );
+		}
+		return;
+	}
 	if ( !idStr::Icmp( args.Argv( 1 ), "skip" ) ) {
 		idCamera *camera = gameLocal.GetCamera();
 		gameLocal.Printf( "SKIP camera=%s cinematic=%d\n", camera ? camera->name.c_str() : "-", gameLocal.inCinematic );

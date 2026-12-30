@@ -5388,6 +5388,26 @@ void idPlayer::CompleteObjective( const char *title ) {
 
 /*
 ===============
+idPlayer::ShowCoopPickup
+
+Items are given on the server, which has no HUD. Repeat their HUD feedback for the local player.
+===============
+*/
+void idPlayer::ShowCoopPickup( int newWeapons, bool healthUp, bool armor, bool ammo, bool weaponItem ) {
+	healthPulse |= healthUp;
+	inventory.armorPulse |= armor;
+	inventory.ammoPulse |= ammo;
+	inventory.weaponPulse |= weaponItem;
+	for ( int i = 0; hud && i < MAX_WEAPONS; ++i ) {
+		if ( !( newWeapons & ( 1 << i ) ) ) continue;
+		hud->SetStateInt( "newWeapon", i );
+		hud->HandleNamedEvent( "newWeapon" );
+		break;
+	}
+}
+
+/*
+===============
 idPlayer::ReceiveCoopRecords
 
 The server repeats the shared PDA contents to everyone, including late joiners and restored games.
