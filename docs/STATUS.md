@@ -286,13 +286,14 @@ Tento oddíl nahrazuje body výše o funkcích jen pro singl. Protokol je nově 
 - Plechovka i kelímek jsou vidět v ruce spoluhráče, i když pije.
 - Ohoření od plazmy, kostra z popela, rozseknutí těla sekerou (i s Hellraiserem) a nepřátelé, kteří se po ztrátě nohy plazí.
 - Náraz se štítem: server zásah započítal a ubral výdrž.
-- Moduly: zámek a dávka raket, paprsek BFG (vidí ho i spoluhráč), nabitý výstřel Gauss, přísavný granát, granátomet na reaperu.
+- Moduly: zámek a dávka raket, paprsek BFG (vidí ho i spoluhráč), nabitý výstřel Gauss, granátomet na reaperu.
 - Moduly, reaper a sekera leží na mapách i v COOPu. Každý hráč si bere svůj kus.
 - Opraveno: reaper (slot 15) se nevešel do síťového stavu zbraní.
 
 ### Neověřené nebo známá omezení
 - Hák potřebuje dvouhlavňovou brokovnici z datadisku Resurrection of Evil. Ta v instalaci není, takže hák nejde získat ani odzkoušet.
 - Neodzkoušené: motor rotačního kulometu, silný úder sekerou, tříštivé a průrazné střely, odrazové plazmové střely, rozptyl BFG. Štít ve zbrojnici Mars City Underground nebyl v testu nalezen.
-- Dopad přísavného granátu na nepřítele a lana háku na straně spoluhráče nebyly kontrolovány.
+- Přísavný granát letěl a vybuchl, samotné přilnutí potvrzené není. Lano háku na straně spoluhráče nebylo kontrolováno.
+- Uložená pozice z předchozího sestavení obnovila svět, návrat hráče na původní místo v ní nebyl potvrzen.
 - Test ve dvou počítačích přes síť neproběhl. Dlouhé regresní testy všech map po této změně neběžely.
 - Jen v singlu zůstává: odštípnuté vesty, kombinace úderů a zásobník kulometu po přerušeném přebití.
