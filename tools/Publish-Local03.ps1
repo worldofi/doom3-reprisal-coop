@@ -16,7 +16,7 @@ Get-ChildItem package -File -Force | Copy-Item -Destination $dst -Force
 Copy-Item build/fps75/Release/dhewm3.exe "$dst/bin/ReprisalCoop.exe" -Force
 Copy-Item build/fps75/Release/dhewm3ded.exe "$dst/bin/ReprisalCoopServer.exe" -Force
 foreach($file in Get-ChildItem "$dst/bin/*.exe"){
- if([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($file.FullName)) -match 'SAMPLE t=|TEST_CP|PAIR map='){throw 'Test build detected'}
+ if([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($file.FullName)) -match 'SAMPLE t=|TEST_CP|PAIR map=|coop_test_state|coop_test_pda|COOP_ARCHIVE_RESTORE_PROBE'){throw 'Test build detected'}
 }
 git -C sources/reprisal-kit archive --format=zip --prefix=source/ -o "$PWD/$dst/source.zip" HEAD
 if($LASTEXITCODE){throw 'Source archive failed'}

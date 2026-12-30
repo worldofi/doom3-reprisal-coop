@@ -1,6 +1,6 @@
 ﻿# Doom 3 Reprisal COOP 0.6.0-dev — Windows x64
 
-Experimentální integrační build Reprisal 2.1 + LibreCoop. Není to dokončený kooperativní Reprisal. Krátká kontrola na jednom PC zaznamenala připojení dvou hráčů. Celou kampaň a speciální schopnosti zatím nelze považovat za funkční.
+Experimentální integrační build Reprisal 2.1 + LibreCoop. Cílené testy se dvěma klienty na jednom PC prošly, souvislý průchod kampaní a hra na dvou počítačích zatím ověřené nejsou.
 
 Každý hráč potřebuje vlastní Doom 3 (2004) 1.3.1 a archiv `Doom3Reprisal-2.1.0-Windows-x64.zip`. BFG Edition nenahrazuje klasickou hru. Použijte stejný vývojový balíček na obou počítačích. Vyžadován je Microsoft Visual C++ 2015–2022 Redistributable x64.
 
@@ -29,11 +29,11 @@ Výchozí mapa `game/mars_city2` slouží k bojovému testu. Pro úvod kampaně 
 
 Oba hráči musí mít verzi 0.6.0-dev s protokolem 1.1056. Rozbalujte vždy do nové složky. Pro začátek kampaně zadejte v nabídce hostitele 1. Enter zvolí bojovou mapu mars_city2. Výchozí přátelská palba je vypnutá a minimum při návratu po smrti je 100 HP. Volby serveru jsou si_coopFriendlyFire (0 nebo 1) a si_coopRespawnHealth (1 až 200). Volba minimálního zdraví nenahrazuje počáteční zdraví při vstupu do mapy. Příkaz checkpoint add ukládá pozici živého hráče na zemi pro aktuální mapu.
 
-Pouze pro důvěryhodnou privátní síť LAN/VPN. Nezpřístupňujte UDP 27676 na internetu. Síťový kód Doom 3 má známá rizika. Ponechte si zálohu 0.2-dev. Starší savy a profily nepřenášejte. Při chybě najdete logy a případné minidumpy v .local/profiles/host nebo .local/profiles/player1 či player2. Výpisy paměti mohou obsahovat soukromá data, nezveřejňujte je.
+Pouze pro důvěryhodnou privátní síť LAN/VPN. Nezpřístupňujte UDP 27676 na internetu. Síťový kód Doom 3 má známá rizika. Předchozí verzi si ponechte, dokud novou nevyzkoušíte. Při chybě najdete logy a případné minidumpy v .local/profiles/host nebo .local/profiles/player1 či player2. Výpisy paměti mohou obsahovat soukromá data, nezveřejňujte je.
 
 ## Omezení
 
-Úvodní přesun do hangáru byl ověřen v pracovní kompilaci. Průchod skenerem, výtahy, PDA, terminály, ukládání a celá kampaň nejsou ověřené. Úpravy druhé zbraně, štítu, parry, zakončení, zranění a vylepšování jsou experimentální. Příčina staršího pádu není definitivně potvrzena. Testy probíhaly bez zvuku. Balík neobsahuje herní data ani hudbu. Při distribuci přenášejte pouze původní čistý ZIP.
+Celá kampaň, bossové a hra na dvou počítačích nejsou ověřené. Testy probíhaly bez zvuku. Balík neobsahuje herní data ani hudbu. Při distribuci přenášejte pouze původní čistý ZIP, nikdy složku .local.
 
 ## Sestavení
 
@@ -58,4 +58,13 @@ Krátké testy proběhly na jedné stanici se dvěma klienty. Ověřené jsou st
 
 ## Pokračování kampaně
 Hostitel má dvě střídající se pozice uložené při přechodu kampaně na další mapu. V launcheru zvolte Nová hra, Pokračovat v poslední hře nebo přímo jednu ze dvou pozic a stiskněte Založit hru. Z příkazové řádky lze použít Launch.ps1 -Mode Host -ResumeSlot -2 pro nejnovější pozici nebo hodnotu 0 či 1 pro konkrétní slot.
-Pokračování začíná na začátku cílové mapy. Ponechte si adresář .local/profiles. Obsahuje identitu hráče i serverové pozice. Hráči se mohou připojit v opačném pořadí. Uložení uvnitř mapy, pozice na mapě a stav jednotlivých objektů v přerušené mapě toto vydání nepodporuje.
+Pokračování začíná na začátku cílové mapy. Ponechte si adresář .local/profiles. Obsahuje identitu hráče i serverové pozice. Hráči se mohou připojit v opačném pořadí.
+
+## Ukládání kdekoli v mapě
+F5 uloží a F9 načte rychlou pozici. Pojmenované pozice najdete v nabídce Esc. Ukládá a načítá hostitel, druhý hráč se po načtení připojí zpět sám. Uloží se celý svět i oba hráči: pozice, výbava, dveře, panely, nepřátelé a úkoly.
+V launcheru lze uloženou pozici vybrat i při založení hry. Z příkazové řádky slouží Launch.ps1 -Mode Host -WorldSave QuickSave. Soubory jsou v .local/profiles/host ve složce coop/saves. Předchozí uložení stejného jména zůstává s příponou .save.previous.
+
+## Hellraiser (volitelné)
+1. Oba hráči spustí Hellraiser.cmd a zadají cestu k vlastnímu archivu hellraiser_addon_v1.rar.
+2. V launcheru oba zaškrtnou Hellraiser.
+Bez shodné volby se hráč nepřipojí. Uloženou hru lze načíst jen se stejnou volbou, s jakou vznikla. Vytvořený soubor zz_coop_hellraiser.pk4 nikomu neposílejte.

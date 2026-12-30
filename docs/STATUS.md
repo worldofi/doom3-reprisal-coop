@@ -230,3 +230,27 @@ Izolovaná zkouška obnovy přečetla hlavičku formátu 13 a došla k načítá
 Commit enginu 5bdfeee obnovuje režim COOP před deserializací a ošetřuje chybějící kurzor u hráčů na dedikovaném serveru. Instrumentace odlišila dokončené načtení HD mapy od chyb při čtení objektů. Zkušební volání InitFromSaveGame navíc muselo po dobu obnovy nastavit Session::savegameVersion na SAVEGAME_VERSION (18). S implicitní nulou čte zvukový subsystém starší formát, přeskočí šest uložených bajtů a posune čtení kolizí a následných objektů.
 
 Izolovaná zkouška nad existujícím archivem mars_city2 dokončila obnovu světa a vrátila u obou uložených hráčů 100 HP a 4103 v bitové masce zbraní. Log je v logs/restore060-20261229-233450. Volání s nastavením verze je zachyceno v logs/Restore060-SessionProbe.patch. Diagnostické spuštění nebylo zapojeno do čistého buildu. Pro běžné načtení zbývá přidat obsluhu v Session a síťovou rezervaci slotů podle uložených identit. Opětovné připojení klientů ani ESC/F5/F9 zatím nebyly ověřeny. GUI, animace a Hellraiser čekají. Balíček 0.6.0-dev nebyl vydán.
+
+## 0.6.0-dev dokončení (30. 12. 2026)
+Tento oddíl nahrazuje starší poznámky výše, podle kterých ruční ukládání a Hellraiser chybí.
+
+### Hotové a ověřené se dvěma klienty na jednom PC
+- Ruční ukládání celého světa: F5/F9, launcher a příkazy coop_save a coop_load. Soubory jsou v coop/saves, předchozí generace zůstává jako .save.previous. Po načtení souhlasí pozice, zdraví, brnění, zbraně, dvojice pistolí, štít, moduly, PDA, přístupy, dveře, mrtvola a panel. Jediný rozdíl jsou tři dobíhající skriptová vlákna (world060-Live).
+- Starý vývojový archiv world.dat z 29. 12. se stále načte.
+- 37 z 37 map se načte, uloží a obnoví na serveru bez hráčů (maps060-20261230-012121). Nejde o průchod kampaní.
+- Uložený svět nově nese i archiv událostí pro klienty: skryté stěny, rozbitá světla, otevřené skříňky, parametry obrazovek. Po načtení byla skříňka 017 u obou klientů otevřená a panel odemčený (panels060-20261230-011912-33900).
+- Nástěnné panely skutečným kliknutím: skříňky 001 a 017, výtah v mars_city2, stroj, bezpečnostní panel a přechodová komora v mc_underground. Kliknutí vidí i spoluhráč.
+- PDA: úvodní hláška, záznamy, e-maily, tlačítko přehrání zvuku, video, hlavní a dílčí úkoly, stav po načtení. Klik v PDA už nestřílí ze zbraně, zásah PDA zavře.
+- HUD při sebrání: pulzy zdraví, brnění a munice a hologram nové zbraně. Reprisal 2.1 žádnou animaci ruky při sebrání nemá.
+- Držení deseti zbraní a obě svítilny ze strany spoluhráče (pose060). Displej samopalu svítil ve 24 snímcích střelby za sebou.
+- Hellraiser jako volitelný režim, viz HELLRAISER_COMPAT.md.
+
+### Neověřené nebo známá omezení
+- Souvislý průchod kampaní, bossové a hordy.
+- Hra na dvou počítačích po síti. Všechny testy běžely na jednom PC.
+- Uložení a načtení klikáním v nabídce Esc. Příkazy pod ním jsou ověřené.
+- Poslech zvuku. Testy běžely bez zvuku, u zvukových záznamů je ověřené jen tlačítko a stav v HUD.
+- Třes hlav v cutscénách a škubání NPC. Nasnímané úvodní záběry byly plynulé, ale hlavy zblízka v nich nebyly.
+- Security Checkpoint nebyl v této etapě znovu projitý. Jeho kód se nezměnil a poslední test je z 0.5.0.
+- Panel ve mc_underground func_static_5260 se nepodařilo v testu zaměřit.
+

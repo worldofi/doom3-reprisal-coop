@@ -12,4 +12,11 @@ PK4 obsahuje 185 položek. Porovnání s místními balíky Reprisalu 2.1 našlo
 | HUD a krev | Překrývá hlavní menu, HUD, ovládání a zobrazení druhé ruky. Krev a části HUD lze portovat odděleně jako místní efekty s kontrolou kolizí a bez přenosu po síti. |
 | Modely a upgrady | Obsahuje definice helmy, přepsané modely a závislost volitelného Doomsticku. Je třeba ověřit modelové spoje s 2.1 a dostupnost lokálních dat. |
 
-Kompatibilita je odložená do samostatné etapy. PK4 se automaticky nemontuje a nebude přibalen do distribuce. Budoucí opt-in musí použít konkrétní slučovací úpravy a ověřit na serveru stejný soubor herních změn u obou hráčů.
+## Stav v 0.6.0-dev
+Původní PK4 se nemontuje. Package/Install-Hellraiser.ps1 z vlastního archivu hráče sestaví místní zz_coop_hellraiser.pk4 s vybranými částmi, které nekolidují s COOP skripty. V launcheru se pak zpřístupní volba Hellraiser. Výsledný soubor se nesmí šířit a není v balíčku.
+
+- Oba hráči potřebují stejnou volbu. Klient bez addonu je odmítnut a uložená hra si addon pamatuje.
+- Ověřeno se dvěma klienty: dokončení na zombie a impovi, světla omráčení, údery, smrt a lékárnička. Také nová hra a F5/F9 z launcheru.
+- Neověřeno: pohled na nohu při kopu, míření u ostatních zbraní, celá kampaň s addonem.
+
+Tabulka výše popisuje rizika přímého zapnutí původního PK4, ne současný port.
