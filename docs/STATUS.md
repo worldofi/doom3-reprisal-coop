@@ -245,6 +245,9 @@ Tento oddíl nahrazuje starší poznámky výše, podle kterých ruční uklád�
 - Držení deseti zbraní a obě svítilny ze strany spoluhráče (pose060). Displej samopalu svítil ve 24 snímcích střelby za sebou.
 - Hellraiser jako volitelný režim, viz HELLRAISER_COMPAT.md.
 
+- Vydaný ZIP: Setup z originálních archivů, Host a Join, F5 a F9 v okně hostitele, návrat obou hráčů na místo.
+- Přechodová pozice z 0.5.0 (slot 1, game/alphalabs1) se v kopii profilu načetla a hostitel dostal svou výbavu. Druhý záznam patří profilu z jiného PC, jeho obnova tedy ověřená není.
+
 ### Neověřené nebo známá omezení
 - Souvislý průchod kampaní, bossové a hordy.
 - Hra na dvou počítačích po síti. Všechny testy běžely na jednom PC.

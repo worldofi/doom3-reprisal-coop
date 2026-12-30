@@ -60,6 +60,9 @@ Krátké testy proběhly na jedné stanici se dvěma klienty. Ověřené jsou st
 Hostitel má dvě střídající se pozice uložené při přechodu kampaně na další mapu. V launcheru zvolte Nová hra, Pokračovat v poslední hře nebo přímo jednu ze dvou pozic a stiskněte Založit hru. Z příkazové řádky lze použít Launch.ps1 -Mode Host -ResumeSlot -2 pro nejnovější pozici nebo hodnotu 0 či 1 pro konkrétní slot.
 Pokračování začíná na začátku cílové mapy. Ponechte si adresář .local/profiles. Obsahuje identitu hráče i serverové pozice. Hráči se mohou připojit v opačném pořadí.
 
+## Přenos pozic z 0.5.x
+Po Setup.cmd a před prvním spuštěním zkopírujte složku .local/profiles ze staré verze do nové. Totéž udělá na svém PC i druhý hráč, jinak se mu jeho výbava nepřiřadí. Starou složku ponechte jako zálohu. Pak v launcheru zvolte Pokračovat v poslední hře.
+
 ## Ukládání kdekoli v mapě
 F5 uloží a F9 načte rychlou pozici. Pojmenované pozice najdete v nabídce Esc. Ukládá a načítá hostitel, druhý hráč se po načtení připojí zpět sám. Uloží se celý svět i oba hráči: pozice, výbava, dveře, panely, nepřátelé a úkoly.
 V launcheru lze uloženou pozici vybrat i při založení hry. Z příkazové řádky slouží Launch.ps1 -Mode Host -WorldSave QuickSave. Soubory jsou v .local/profiles/host ve složce coop/saves. Předchozí uložení stejného jména zůstává s příponou .save.previous.
