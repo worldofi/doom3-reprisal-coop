@@ -258,6 +258,7 @@ public:
 		EVENT_GUI_CLICK, //addded by stradex (only click now: Ideally click and move)
 		EVENT_COOP_PDA_STATE,
 		EVENT_COOP_FINISHER_KEY,
+		EVENT_COOP_KICK,
 		EVENT_MAXEVENTS
 	};
 
@@ -989,6 +990,7 @@ private:
 	void                    TryFixture();
 	void                    FollowFixture();
 	int                     coopUseTime = -1000;
+	int                     coopLampTime = -1000;
 	void                    UpdateFixture();
 	float                   FixtureDip(int now) const;
 	int						kickModelHandle = -1;
@@ -1019,6 +1021,7 @@ private:
 	void                    ClearReelRequest();
 	void                    UpdateGloryStomp();
 	void                    ConfirmKickContact();
+	void                    SendCoopKick();
 	int						kickHoldStart = -1;
 	void					UpdateKickInput( bool pressed );
 	void					StartKick( bool power, bool bash = false );

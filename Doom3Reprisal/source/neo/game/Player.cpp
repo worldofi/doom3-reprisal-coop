@@ -3922,7 +3922,9 @@ static const char *const coopModules[] = {
 	"reprisal_rocket_feeder_owned",
 	"reprisal_reaper_launcher_owned",
 	"reprisal_cluster_owned",
-	"reprisal_pistol_lamp_owned","reprisal_smg_lamp_owned"
+	"reprisal_pistol_lamp_owned","reprisal_smg_lamp_owned",
+	// The switches travel with the modules.
+	"reprisal_pistol_lamp_on","reprisal_smg_lamp_on","reprisal_reaper_lamp_on"
 };
 static_assert(sizeof(coopModules)/sizeof(*coopModules)<=32,"module mask capacity");
 static unsigned CoopModuleMask(const idDict &args) {
@@ -10707,6 +10709,16 @@ void idPlayer::PerformImpulse( int impulse ) {
 			return;
 		}
 		if (impulse==IMPULSE_31) { ToggleSecurityShield(); return; }
+		if (impulse==IMPULSE_28) { UpdateKickInput( true ); return; }
+		if (impulse==IMPULSE_32) { StartQuickGrenade(); return; }
+		if (impulse==IMPULSE_34) {
+			// The press arrives in the user command and again as an event.
+			if ( gameLocal.time-coopLampTime<150 ) return;
+			coopLampTime=gameLocal.time;
+			if ( weapon.GetEntity() && weaponEnabled && !hiddenWeapon && !gameLocal.inCinematic && !privateCameraView )
+				weapon.GetEntity()->ToggleTacticalLamp();
+			return;
+		}
 		if (impulse==IMPULSE_33) { ToggleDualWield(); return; }
 		if (impulse==IMPULSE_35 && !spawnArgs.FindKey("reprisal_stomp_target")) { StartGloryStomp(); return; }
 	}
@@ -10867,6 +10879,8 @@ void idPlayer::PerformImpulse( int impulse ) {
 			break;
 		}
 		case IMPULSE_28: {
+			// The kick key. The server decides, votes stay on the console.
+			if ( gameLocal.gameType == GAME_COOP ) break;
 			if ( gameLocal.isClient || entityNumber == gameLocal.localClientNum ) {
 				gameLocal.mpGame.CastVote( gameLocal.localClientNum, true );
 			}
@@ -14327,6 +14341,7 @@ void idPlayer::WriteToSnapshot( idBitMsgDelta &msg ) const {
 		msg.WriteInt(dualDrawStart);
 		msg.WriteFloat(dualDrawFrom);
 		msg.WriteFloat(dualDrawTangent);
+		msg.WriteInt(quickStart);
 		msg.WriteInt(meleeStartTime);
 		msg.WriteInt(meleeEndTime);
 		msg.WriteShort(spawnArgs.GetInt(gloryStyle,"-1"));
@@ -14469,6 +14484,11 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 		dualDrawStart=msg.ReadInt();
 		dualDrawFrom=msg.ReadFloat();
 		dualDrawTangent=msg.ReadFloat();
+		const int throwStart=msg.ReadInt();
+		if(throwStart!=quickStart) {
+			if(throwStart<0) ClearQuickGrenade();
+			else { quickStart=throwStart; quickThrown=false; }
+		}
 		meleeStartTime=msg.ReadInt();
 		meleeEndTime=msg.ReadInt();
 		const int style=msg.ReadShort(), move=msg.ReadShort();
@@ -14750,6 +14770,29 @@ bool idPlayer::ClientReceiveEvent( int event, int time, const idBitMsg &msg ) {
 			const char *feedback=gui->HandleEvent(&ev,gameLocal.time);
 			if (getenv("COOP_CHECK")) gameLocal.Printf("COOP GUI mirror %s down=%d %s\n",ent->GetName(),down,feedback?feedback:"");
 			ent->UpdateVisuals();
+			return true;
+		}
+		case EVENT_COOP_KICK: {
+			const int start = msg.ReadInt();
+			const bool bash = msg.ReadBits( 1 ) != 0, sweep = msg.ReadBits( 1 ) != 0, sprint = msg.ReadBits( 1 ) != 0;
+			const bool mirror = msg.ReadBits( 1 ) != 0, contact = msg.ReadBits( 1 ) != 0;
+			const float rate = msg.ReadFloat();
+			const int touch = msg.ReadInt(), slot = msg.ReadByte();
+			if ( entityNumber != gameLocal.localClientNum ) return true;
+			if ( !contact && weapon.GetEntity() ) weapon.GetEntity()->CancelInspection();
+			parryUntil = 0;
+			meleeStartTime = start;
+			spawnArgs.SetInt( "melee_start_time", start );
+			spawnArgs.SetBool( "reprisal_bash", bash );
+			spawnArgs.SetInt( "reprisal_bash_slot", slot );
+			spawnArgs.SetBool( "reprisal_sweep", sweep );
+			spawnArgs.SetBool( "reprisal_sprint_kick", sprint );
+			spawnArgs.SetBool( "reprisal_mirror_kick", mirror );
+			spawnArgs.SetFloat( "reprisal_kick_rate", rate );
+			spawnArgs.SetBool( "remake_kick_contact", contact );
+			if ( contact ) spawnArgs.SetInt( "reprisal_kick_contact_time", touch );
+			else spawnArgs.Delete( "reprisal_kick_contact_time" );
+			PlayMeleeAnimation();
 			return true;
 		}
 		case EVENT_COOP_FINISHER_KEY: {
@@ -16034,12 +16077,17 @@ void idPlayer::StartQuickGrenade()
 	StopFiring();
 	quickStart = gameLocal.time;
 	spawnArgs.SetInt( "quick_throw_start", quickStart );
-	StartSoundShader( quickPrimeSound, SND_CHANNEL_BODY2, 0, false, NULL );
+	StartSoundShader( quickPrimeSound, SND_CHANNEL_BODY2, 0, CoopScenery::Host(), NULL );
 }
 
 void idPlayer::UpdateQuickGrenade()
 {
 	if ( quickStart < 0 ) return;
+	if ( gameLocal.isClient ) {
+		// The server throws and pays for the grenade. Show the hand let go of it.
+		quickThrown = gameLocal.time - quickStart >= QUICK_LAUNCH_MS;
+		return;
+	}
 	// A reload can also start automatically after the press, or be restored from an older save.
 	if ( QuickGrenadeBlocked() ) {
 		ClearQuickGrenade();
@@ -16916,6 +16964,25 @@ void idPlayer::ConfirmKickContact() {
 	spawnArgs.SetBool( "remake_kick_contact", true );
 	// Both clips have the same approach. Switch at the current time without restarting the kick.
 	PlayMeleeAnimation();
+	SendCoopKick();
+}
+
+// The server resolves a kick or shield bash, the kicking player's client draws it.
+void idPlayer::SendCoopKick() {
+	if ( !CoopScenery::Host() || spawnArgs.FindKey( "reprisal_stomp_target" ) ) return;
+	idBitMsg msg;
+	byte buffer[MAX_EVENT_PARAM_SIZE];
+	msg.Init( buffer, sizeof( buffer ) );
+	msg.WriteInt( meleeStartTime );
+	msg.WriteBits( spawnArgs.GetBool( "reprisal_bash" ), 1 );
+	msg.WriteBits( spawnArgs.GetBool( "reprisal_sweep" ), 1 );
+	msg.WriteBits( spawnArgs.GetBool( "reprisal_sprint_kick" ), 1 );
+	msg.WriteBits( spawnArgs.GetBool( "reprisal_mirror_kick" ), 1 );
+	msg.WriteBits( spawnArgs.GetBool( "remake_kick_contact" ), 1 );
+	msg.WriteFloat( spawnArgs.GetFloat( "reprisal_kick_rate", "1" ) );
+	msg.WriteInt( spawnArgs.GetInt( "reprisal_kick_contact_time" ) );
+	msg.WriteByte( currentWeapon );
+	ServerSendEvent( EVENT_COOP_KICK, &msg, false, -1 );
 }
 
 static float KickCameraPulse( float time, float start, float peak, float end ) {
@@ -17935,9 +18002,10 @@ void idPlayer::StartKick( bool sprint, bool bash ) {
 	spawnArgs.Delete( "reprisal_kick_contact_time" );
 	spawnArgs.SetInt( "melee_start_time", meleeStartTime );
 	PlayMeleeAnimation();
+	SendCoopKick();
 	// Check the remaining reserve once the active strike has its end time.
 	if ( shieldGuard ) CheckShieldStamina();
-	StartSoundShader( declManager->FindSound( "fist_whoosh" ), SND_CHANNEL_BODY2, 0, false, NULL );
+	StartSoundShader( declManager->FindSound( "fist_whoosh" ), SND_CHANNEL_BODY2, 0, CoopScenery::Host(), NULL );
 	// Resolve peaceful mirror kicks at full extension. The impact handler
 	// keeps damage disabled in non-combat zones.
 	PostEventMS( bash ? &EV_Player_ShieldBashImpact : &EV_Player_MeleeImpact, idMath::Ftoi( (sprint ? POWER_IMPACT : 160) / rate + 0.5f ) );
@@ -18044,7 +18112,7 @@ void idPlayer::UpdateShieldCharge() {
 		spawnArgs.SetInt("reprisal_ram_next",now+1400);
 		spawnArgs.SetBool("reprisal_ram_latched",true);
 		kickHoldStart=-1;
-		StartSoundShader(declManager->FindSound("fist_whoosh"),SND_CHANNEL_BODY2,0,false,NULL);
+		StartSoundShader(declManager->FindSound("fist_whoosh"),SND_CHANNEL_BODY2,0,CoopScenery::Host(), NULL);
 		if ( g_debugDamage.GetBool() ) gameLocal.Printf("Shield charge start %i stamina %.1f\n",now,stamina);
 	}
 	const int start=spawnArgs.GetInt("reprisal_ram_start");
@@ -18074,7 +18142,7 @@ void idPlayer::UpdateShieldCharge() {
 		}
 		if ( now>=spawnArgs.GetInt("reprisal_ram_sound") ) {
 			spawnArgs.SetInt("reprisal_ram_sound",now+104);
-			StartSoundShader(declManager->FindSound("reprisal_bash_enemy"),SND_CHANNEL_BODY2,0,false,NULL);
+			StartSoundShader(declManager->FindSound("reprisal_bash_enemy"),SND_CHANNEL_BODY2,0,CoopScenery::Host(), NULL);
 			AddShieldImpact(idVec3(1,0,0),.55f,idVec3(1,.72f,.33f),&point,false);
 		}
 	}
@@ -18137,9 +18205,9 @@ void idPlayer::Event_ShieldBashImpact() {
 			// over the swing channel even if the victim vanished on this frame.
 			if ( enemy && gameLocal.world ) gameLocal.world->StainGuard(*this);
 			const char *cue = enemy ? "reprisal_bash_enemy" : "remake_shield_melee";
-			StartSoundShader( declManager->FindSound( cue ), SND_CHANNEL_BODY2, 0, false, NULL );
+			StartSoundShader( declManager->FindSound( cue ), SND_CHANNEL_BODY2, 0, CoopScenery::Host(), NULL );
 			if ( enemy && HasWeaponModule(SHIELD_COIL_OWNER) ) {
-				StartSoundShader( declManager->FindSound( "reprisal_shield_coil_contact" ), SND_CHANNEL_ANY, 0, false, NULL );
+				StartSoundShader( declManager->FindSound( "reprisal_shield_coil_contact" ), SND_CHANNEL_ANY, 0, CoopScenery::Host(), NULL );
 			}
 			if ( g_debugDamage.GetBool() ) gameLocal.Printf( "Shield contact %s\n", cue );
 			AddShieldImpact( idVec3(1,0,0), .8f, idVec3(1,.72f,.33f), &hit.c.point, false );
@@ -18164,7 +18232,7 @@ void idPlayer::Event_MeleeImpact()
 		const idVec3 aim=idAngles(0,viewAngles.yaw,0).ToForward()*physicsObj.GetGravityAxis();
 		grenade->BootGrenade(*this,aim*(heavy ? 910.f : 660.f)+up*(heavy ? 284.f : 207.f));
 		ConfirmKickContact();
-		StartSoundShader(declManager->FindSound("remake_shield_melee"),SND_CHANNEL_BODY,0,false,NULL);
+		StartSoundShader(declManager->FindSound("remake_shield_melee"),SND_CHANNEL_BODY,0,CoopScenery::Host(), NULL);
 		return;
 	}
 	const bool low=spawnArgs.GetBool("reprisal_sweep");
@@ -18235,7 +18303,7 @@ void idPlayer::Event_MeleeImpact()
 		if ( SpentCasings::KickFleshFragments( toe, forward, up, clearReach, KickImpulseScale( *this ), this ) &&
 		     ( hit.fraction == 1.0f || hit.c.entityNum == ENTITYNUM_WORLD ) ) {
 			ConfirmKickContact();
-			StartSoundShader( declManager->FindSound( damageDef->GetString( "snd_hit", "fist_impact" ) ), SND_CHANNEL_BODY, 0, false, NULL );
+			StartSoundShader( declManager->FindSound( damageDef->GetString( "snd_hit", "fist_impact" ) ), SND_CHANNEL_BODY, 0, CoopScenery::Host(), NULL );
 			return;
 		}
 	}
@@ -18284,7 +18352,7 @@ void idPlayer::ApplyKickHit( const trace_t &hit, const idMat3 &axis, const idVec
 		const idVec3 impulse = axis[0] * ( 1800.0f * strength );
 		const int damage = idMath::Ftoi( damageDef.GetInt( "damage" ) * damageScale );
 		if ( pane->KickGlass( *this, hit, axis[0], impulse, KICK_DAMAGE, damage ) ) {
-			if ( !pane->IsBroken() ) StartSoundShader( declManager->FindSound( damageDef.GetString( "snd_glass", "solid_impact" ) ), SND_CHANNEL_BODY, 0, false, NULL );
+			if ( !pane->IsBroken() ) StartSoundShader( declManager->FindSound( damageDef.GetString( "snd_glass", "solid_impact" ) ), SND_CHANNEL_BODY, 0, CoopScenery::Host(), NULL );
 			ConfirmKickContact();
 			return;
 		}
@@ -18307,7 +18375,7 @@ void idPlayer::ApplyKickHit( const trace_t &hit, const idMat3 &axis, const idVec
 		if ( !spawnArgs.GetBool("reprisal_bash") && (looseLimb || berserkCorpse || (fallen && fallen->spawnArgs.GetBool("bleed"))) )
 			spawnArgs.SetInt("rp_boot_until",gameLocal.time+24000);
 		ConfirmKickContact();
-		StartSoundShader( declManager->FindSound( damageDef.GetString("snd_hit","fist_impact") ), SND_CHANNEL_BODY, 0, false, NULL );
+		StartSoundShader( declManager->FindSound( damageDef.GetString("snd_hit","fist_impact") ), SND_CHANNEL_BODY, 0, CoopScenery::Host(), NULL );
 		return;
 	}
 	idEntity *surface = target;

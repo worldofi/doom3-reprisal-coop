@@ -9534,12 +9534,15 @@ static void WriteNpcPose(idBitMsgDelta &msg,idAnimator &model,idAnimator *face){
 }
 static void ReadNpcPose(const idBitMsgDelta &msg,idAnimator &model,idAnimator *face,bool scriptedActor){
 	bool bodyMotion=false,allMotion=false;
+	// Camera cuts swap poses at once, and an actor keeps the last pose until its next cue.
+	const bool staged=gameLocal.inCinematic || gameLocal.GetCamera();
+	const int blendTime=staged?0:60;
 	for(int i=0;i<5;i++){
 		const int channel=i==4?ANIMCHANNEL_ALL:npcChannels[i];
 		idAnimator *anim=i==4?face:&model;
 		const int index=msg.ReadShort();
 		if(index<=0){
-			if(anim && i!=0 && anim->CurrentAnim(channel)->AnimNum())anim->Clear(channel,gameLocal.time,60);
+			if(anim && i!=0 && !staged && anim->CurrentAnim(channel)->AnimNum())anim->Clear(channel,gameLocal.time,60);
 			continue;
 		}
 		const int start=msg.ReadInt(),cycles=msg.ReadShort();
@@ -9557,8 +9560,8 @@ static void ReadNpcPose(const idBitMsgDelta &msg,idAnimator &model,idAnimator *f
 			continue;
 		}
 		if(blend->GetFixedFrame() || blend->AnimNum()!=index || blend->GetStartTime()!=start || blend->GetCycleCount()!=cycles){
-			if(cycles<0)anim->CycleAnim(channel,index,gameLocal.time,60);
-			else anim->PlayAnim(channel,index,gameLocal.time,60);
+			if(cycles<0)anim->CycleAnim(channel,index,gameLocal.time,blendTime);
+			else anim->PlayAnim(channel,index,gameLocal.time,blendTime);
 			blend=anim->CurrentAnim(channel);
 			blend->SetCycleCount(cycles);
 			blend->SetStartTime(start);
@@ -9567,6 +9570,7 @@ static void ReadNpcPose(const idBitMsgDelta &msg,idAnimator &model,idAnimator *f
 		if ( scriptedActor ) anim->SetAllowFrameCommands(channel,false);
 	}
 	if(!bodyMotion){
+		if(staged)return;
 		int idle=model.GetAnim("idle");
 		if(idle>0 && model.CurrentAnim(ANIMCHANNEL_ALL)->AnimNum()!=idle)model.CycleAnim(ANIMCHANNEL_ALL,idle,gameLocal.time,0);
 	}else if(!allMotion && model.CurrentAnim(ANIMCHANNEL_ALL)->AnimNum()){

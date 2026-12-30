@@ -2581,6 +2581,7 @@ static void Cmd_CoopTestState_f( const idCmdArgs &args ) {
 			player->inventory.weapons |= 1 << slot;
 			player->inventory.ammo[player->inventory.AmmoIndexForAmmoClass( def->GetString( "ammoType" ) )] = 60;
 			player->inventory.clip[slot] = def->GetInt( "clipSize" );
+			if ( args.Argc() > 3 ) player->spawnArgs.SetBool( args.Argv( 3 ), true );
 			player->CoopTestPose( slot, true );
 		} else if ( !idStr::Icmp( args.Argv( 1 ), "mob" ) ) {
 			idDict dict;

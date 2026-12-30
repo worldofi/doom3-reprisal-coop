@@ -6,6 +6,8 @@
 #include "Player.h"
 #include "Camera.h"
 #include "Light.h"
+#include "Mover.h"
+#include "Misc.h"
 #include "Weapon.h"
 #include "ai/AI.h"
 #include "CoopPresentation.h"
@@ -20,12 +22,16 @@ struct sample_t {
 	int time;
 	idVec3 origin;
 	idMat3 axis;
+	// Cinematic poses are kept, because a cut or the end of a cue replaces the animations before the old shot has been shown to its end.
+	idJointMat *joints;
+	int numJoints;
+	int anims[ANIM_NumAnimChannels];
 };
 
 struct track_t {
 	int spawnId = -1;
 	int count = 0;
-	sample_t samples[HISTORY];
+	sample_t samples[HISTORY] = {};
 	idJointMat *joints = NULL;
 	int numJoints = 0;
 	bool dirty = false;
@@ -73,6 +79,18 @@ static bool Drawable( idEntity *ent ) {
 	return ent->GetModelDefHandle() >= 0 || ent->IsType( idLight::Type );
 }
 
+static void Animations( idEntity *ent, int *anims ) {
+	idAnimator *animator = ent->GetAnimator();
+	for ( int i = 0; i < ANIM_NumAnimChannels; ++i ) anims[i] = animator ? animator->CurrentAnim( i )->AnimNum() ^ ( animator->CurrentAnim( i )->GetStartTime() << 10 ) : 0;
+}
+
+static void Resize( idJointMat *&joints, int &count, int wanted ) {
+	if ( count == wanted ) return;
+	Mem_Free16( joints );
+	joints = wanted ? static_cast<idJointMat *>( Mem_Alloc16( wanted * sizeof( idJointMat ) ) ) : NULL;
+	count = wanted;
+}
+
 static void Remember( idEntity *ent ) {
 	const renderEntity_t &pose = *ent->GetRenderEntity();
 	track_t &track = Track( ent );
@@ -80,12 +98,21 @@ static void Remember( idEntity *ent ) {
 	while ( track.count && track.samples[track.count - 1].time >= gameLocal.time ) --track.count;
 	if ( track.count && gameLocal.time - track.samples[track.count - 1].time > 160 ) track.count = 0;
 	if ( track.count == HISTORY ) {
+		const sample_t oldest = track.samples[0];
 		memmove( track.samples, track.samples + 1, sizeof( sample_t ) * ( HISTORY - 1 ) );
+		track.samples[HISTORY - 1] = oldest;	// hands its joint buffer over
 		--track.count;
 	}
-	track.samples[track.count].time = gameLocal.time;
-	track.samples[track.count].origin = pose.origin;
-	track.samples[track.count].axis = pose.axis;
+	sample_t &now = track.samples[track.count];
+	now.time = gameLocal.time;
+	now.origin = pose.origin;
+	now.axis = pose.axis;
+	const bool animated = ( gameLocal.inCinematic || gameLocal.GetCamera() ) && ent->GetAnimator() && pose.joints;
+	Resize( now.joints, now.numJoints, animated ? pose.numJoints : 0 );
+	if ( animated ) {
+		memcpy( now.joints, pose.joints, pose.numJoints * sizeof( idJointMat ) );
+		Animations( ent, now.anims );
+	}
 	++track.count;
 }
 
@@ -106,6 +133,12 @@ void Record() {
 		track.listed = gameLocal.framenum;
 		roots.Append( root->entityNumber );
 		for ( idEntity *part = root; part; part = part->GetNextTeamEntity() ) {
+			// Carried props only move when a snapshot rebinds them. Put them into the hand on every tick.
+			if ( part != root && part->IsType( idAnimated::Type ) && part->GetBindJoint() != INVALID_JOINT &&
+			     part->GetPhysics()->IsType( idPhysics_Static::Type ) && part->GetPhysics()->Evaluate( gameLocal.msec, gameLocal.time ) ) {
+				part->UpdateVisuals();
+				part->Present();
+			}
 			if ( Drawable( part ) ) Remember( part );
 		}
 	};
@@ -165,6 +198,24 @@ static bool Sample( const track_t &track, double time, idVec3 &origin, idMat3 &a
 	return true;
 }
 
+// The pose recorded around the moment on display.
+static bool FormerPose( const track_t &track, double time, int numJoints, idJointMat *output ) {
+	if ( track.count < 2 ) return false;
+	int next = 1;
+	while ( next < track.count - 1 && track.samples[next].time < time ) ++next;
+	const sample_t &from = track.samples[next - 1], &to = track.samples[next];
+	if ( from.numJoints != numJoints || time < from.time || time >= to.time ) return false;
+	if ( to.numJoints != numJoints || memcmp( from.anims, to.anims, sizeof( from.anims ) ) ) {
+		memcpy( output, from.joints, numJoints * sizeof( idJointMat ) );
+		return true;
+	}
+	const float f = float( ( time - from.time ) / ( to.time - from.time ) );
+	const float *a = from.joints->ToFloatPtr(), *b = to.joints->ToFloatPtr();
+	float *mixed = output->ToFloatPtr();
+	for ( int i = 0; i < numJoints * 12; ++i ) mixed[i] = a[i] + ( b[i] - a[i] ) * f;
+	return true;
+}
+
 static void DrawTeam( idEntity *root, bool cinematic ) {
 	idAI *actor = root->IsType( idAI::Type ) ? static_cast<idAI *>( root ) : NULL;
 	bool serverPose = false;
@@ -214,13 +265,10 @@ static void DrawTeam( idEntity *root, bool cinematic ) {
 
 		const idJointMat *joints = tick.joints;
 		idAnimator *animator = part->GetAnimator();
-		if ( !ragdoll && animator && tick.joints && tick.numJoints > 0 && animator->IsAnimating( gameLocal.time ) ) {
-			if ( track.numJoints != tick.numJoints ) {
-				Mem_Free16( track.joints );
-				track.joints = static_cast<idJointMat *>( Mem_Alloc16( tick.numJoints * sizeof( idJointMat ) ) );
-				track.numJoints = tick.numJoints;
-			}
-			if ( animator->SamplePresentationJoints( idMath::Ftoi( float( time - gameLocal.time ) ) + gameLocal.time, track.joints ) ) joints = track.joints;
+		if ( !ragdoll && animator && tick.joints && tick.numJoints > 0 && ( cinematic || animator->IsAnimating( gameLocal.time ) ) ) {
+			Resize( track.joints, track.numJoints, tick.numJoints );
+			if ( cinematic && FormerPose( track, time, tick.numJoints, track.joints ) ) joints = track.joints;
+			else if ( animator->IsAnimating( gameLocal.time ) && animator->SamplePresentationJoints( idMath::Ftoi( float( time - gameLocal.time ) ) + gameLocal.time, track.joints ) ) joints = track.joints;
 		}
 		track.drawn = drawCount;
 		track.origin = origin;
@@ -251,19 +299,22 @@ static void DrawTeam( idEntity *root, bool cinematic ) {
 }
 
 #ifdef COOP_TEST
-static void Report( const renderView_t &shown, const renderView_t &tick ) {
+static void Report( const renderView_t &shown, const renderView_t &tick, int camera ) {
 	static const char *wanted = getenv( "COOP_JITTER" );
 	if ( !wanted ) return;
 	for ( int i = 0; i < roots.Num(); ++i ) {
 		for ( idEntity *part = gameLocal.entities[roots[i]]; part; part = part->GetNextTeamEntity() ) {
-		if ( part->IsHidden() || !part->GetAnimator() ) continue;
+		if ( part->IsHidden() || ( !part->GetAnimator() && !part->IsType( idMover::Type ) ) ) continue;
 		const track_t &track = Track( part );
 		if ( track.drawn != drawCount ) continue;
-		const idVec3 now = ( track.origin - shown.vieworg ) * shown.viewaxis.Transpose();
-		if ( now.x < 8 || now.x > 2500 || fabs( now.y ) > now.x || fabs( now.z ) > now.x ) continue;
-		const idVec3 old = ( track.origin - tick.vieworg ) * tick.viewaxis.Transpose();
-		gameLocal.Printf( "JIT %s %.3f %.2f %.4f %.4f %.4f %.4f %d\n", part->GetName(), Sys_MillisecondsPrecise(), pastTime,
-			960 * now.y / now.x, 960 * now.z / now.x, 960 * old.y / old.x, 960 * old.z / old.x, gameLocal.GetCamera() ? gameLocal.GetCamera()->entityNumber : -1 );
+		// Ships fly by their skeleton, far away from their origin.
+		const bool ship = idStr::FindText( part->GetName(), "ship", false ) >= 0 && track.drawnJoints && part->GetRenderEntity()->numJoints > 1;
+		const int bone = ship ? part->GetRenderEntity()->numJoints - 1 : 0;
+		const idVec3 now = ( track.origin + ( ship ? track.drawnJoints[bone].ToVec3() * track.axis : vec3_origin ) - shown.vieworg ) * shown.viewaxis.Transpose();
+		if ( now.x < 8 || now.x > ( ship ? 200000 : 2500 ) || fabs( now.y ) > now.x || fabs( now.z ) > now.x ) continue;
+		const idVec3 old = ( track.origin + ( ship ? part->GetRenderEntity()->joints[bone].ToVec3() * track.axis : vec3_origin ) - tick.vieworg ) * tick.viewaxis.Transpose();
+		gameLocal.Printf( "JIT %s %.3f %.2f %.4f %.4f %.4f %.4f %d %.1f %s %d\n", part->GetName(), Sys_MillisecondsPrecise(), pastTime,
+			960 * now.y / now.x, 960 * now.z / now.x, 960 * old.y / old.x, 960 * old.z / old.x, camera, now.x, part->GetBindMaster() ? part->GetBindMaster()->GetName() : "-", part->GetBindJoint() );
 		}
 	}
 }
@@ -326,7 +377,7 @@ bool Camera( renderView_t &view ) {
 		idCamera::presentTime = -1;
 	}
 #ifdef COOP_TEST
-	Report( view, tick );
+	Report( view, tick, camera->entityNumber );
 #endif
 	return true;
 }
@@ -335,6 +386,7 @@ void Clear() {
 	for ( int i = 0; i < MAX_GENTITIES; ++i ) {
 		if ( !tracks[i] ) continue;
 		Mem_Free16( tracks[i]->joints );
+		for ( sample_t &sample : tracks[i]->samples ) Mem_Free16( sample.joints );
 		delete tracks[i];
 		tracks[i] = NULL;
 	}

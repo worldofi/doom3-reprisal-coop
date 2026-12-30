@@ -1081,7 +1081,7 @@ void idWeapon::LoadMuzzleKick() {
 }
 
 const idDict *idWeapon::InstalledTacticalLamp() const {
-	if ( !weaponDef || !owner || gameLocal.isMultiplayer ) return NULL;
+	if ( !weaponDef || !owner || ( gameLocal.isMultiplayer && gameLocal.gameType != GAME_COOP ) ) return NULL;
 	const char *name = weaponDef->GetName();
 	if ( !IsLeftGun() && !idStr::Icmp(name, "weapon_pistol") && owner->HasWeaponModule("reprisal_pistol_lamp_owned") )
 		return gameLocal.FindEntityDefDict( "item_reprisal_pistol_lamp", false );
@@ -1106,7 +1106,7 @@ void idWeapon::ToggleTacticalLamp() {
 	const char *key = lamp->GetString( "lamp_switch" );
 	const bool on = !owner->spawnArgs.GetBool(key);
 	owner->spawnArgs.SetBool( key, on );
-	owner->StartSoundShader( declManager->FindSound(on ? "remake_lamp_on" : "remake_lamp_off"), SND_CHANNEL_ITEM, 0, false, NULL );
+	owner->StartSoundShader( declManager->FindSound(on ? "remake_lamp_on" : "remake_lamp_off"), SND_CHANNEL_ITEM, 0, gameLocal.isServer, NULL );
 	owner->playerView.InvalidateTemporalHistory();
 }
 
