@@ -394,6 +394,8 @@ idItem::Spawn
 void idItem::Spawn( void ) {
 	if ( IsPersonalCoopPickup() ) {
 		fl.coopNetworkSync = true;
+		// Registration ran before the flag was known. The client needs an entry for what the campaign places at run time.
+		if ( gameLocal.isServer && !isMapEntity && !coopNode.InList() ) gameLocal.RegisterCoopEntity( this );
 	}
 	idStr		giveTo;
 	idEntity *	ent;
@@ -766,6 +768,8 @@ bool idItem::Pickup( idPlayer *player ) {
 		}
 		coopPickupSpawns[slot] = spawn;
 		RememberCoopClaim( player );
+		// A resting item is sent only once. Send the claim too, so that it leaves the shelf of this marine.
+		firstTimeInClientPVS[slot] = true;
 		if ( getenv( "COOP_CHECK" ) ) gameLocal.Printf( "COOP pickup %s p=%d\n", name.c_str(), slot );
 		const char *cue = spawnArgs.GetString( "snd_acquire" );
 		const idSoundShader *sound = *cue ? declManager->FindSound( cue, false ) : NULL;
@@ -919,6 +923,16 @@ idItem::WriteFromSnapshot
 void idItem::WriteToSnapshot( idBitMsgDelta &msg ) const {
 	msg.WriteBits( IsHidden(), 1 );
 	if ( gameLocal.gameType == GAME_COOP ) {
+		// The client knows only the class of an item that the campaign placed at run time.
+		const bool placed = !isMapEntity && !IsType( idMoveableItem::Type );
+		msg.WriteBits( placed, 1 );
+		if ( placed ) {
+			const idVec3 &at = GetPhysics()->GetOrigin();
+			const idCQuat turn = GetPhysics()->GetAxis().ToCQuat();
+			for ( int i = 0; i < 3; ++i ) msg.WriteFloat( at[i] );
+			for ( int i = 0; i < 3; ++i ) msg.WriteFloat( turn[i] );
+			msg.WriteBits( name == "reprisal_mars_armory_shield", 1 );
+		}
 		const bool personal = IsPersonalCoopPickup();
 		msg.WriteBits( personal, 1 );
 		if ( personal ) {
@@ -943,6 +957,23 @@ idItem::ReadFromSnapshot
 */
 void idItem::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	bool hidden = msg.ReadBits( 1 ) != 0;
+	if ( gameLocal.gameType == GAME_COOP && msg.ReadBits( 1 ) ) {
+		idVec3 at;
+		idCQuat turn;
+		for ( int i = 0; i < 3; ++i ) at[i] = msg.ReadFloat();
+		for ( int i = 0; i < 3; ++i ) turn[i] = msg.ReadFloat();
+		if ( msg.ReadBits( 1 ) && !spawnArgs.GetBool( "coop_bench_model" ) ) {
+			spawnArgs.SetBool( "coop_bench_model", true );
+			SetModel( "models/action/zsec_shield/assembly.ase" );
+		}
+		const idMat3 axis = turn.ToMat3();
+		if ( at != GetPhysics()->GetOrigin() || !axis.Compare( GetPhysics()->GetAxis(), 0.001f ) ) {
+			orgOrigin = at;
+			SetOrigin( at );
+			SetAxis( axis );
+			UpdateVisuals();
+		}
+	}
 	if ( gameLocal.gameType == GAME_COOP && msg.ReadBits( 1 ) ) {
 		const unsigned int claims = msg.ReadInt();
 		const bool picked = gameLocal.localClientNum >= 0 && ( claims & ( 1U << gameLocal.localClientNum ) ) != 0;

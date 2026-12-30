@@ -2514,7 +2514,7 @@ static void PlaceArmoryShield() {
 		args.SetVector( "origin", site );
 		args.SetMatrix( "rotation", axis );
 		// Reach the shield over the workbench, even with its chair in the aisle.
-		args.SetInt( "triggersize", 34 );
+		args.SetInt( "triggersize", gameLocal.isMultiplayer ? 60 : 34 );
 		args.Set( "snd_acquire", "sound_vest_acquire" );
 		if ( gameLocal.SpawnEntityDef( args ) ) {
 			gameLocal.world->spawnArgs.SetBool( "reprisal_mars_armory_shield_placed", true );

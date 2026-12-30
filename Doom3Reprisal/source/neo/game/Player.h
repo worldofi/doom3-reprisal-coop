@@ -259,6 +259,7 @@ public:
 		EVENT_COOP_PDA_STATE,
 		EVENT_COOP_FINISHER_KEY,
 		EVENT_COOP_KICK,
+		EVENT_COOP_SHIELD,
 		EVENT_MAXEVENTS
 	};
 
@@ -444,6 +445,7 @@ public:
 	void UnpackFixture();
 	void UnpackModules();
 	void PresentPartnerCan();
+	void PresentPartnerShield();
 	bool TakeCoopWorldSpot( idVec3 &origin, idAngles &angles );
 	bool coopProfileChecked = false;
 	bool					BalanceTDM( void );
@@ -510,6 +512,8 @@ public:
 	bool GloryKillsUnlocked() const;
 	const char *SprintFootstepSound() const;
 	bool GuardingWithShield() const { return shieldGuard; }
+	// The marine's own shadow would fall in shards across the plate held before the eyes.
+	bool ShieldInView() const { return shieldViewHandle >= 0; }
 	bool ExposedReload() const;
 	void					CalculateFirstPersonView( void );
 
@@ -945,6 +949,7 @@ private:
 	void					SplitArmorDamage( idEntity *attacker, const idDict *damageDef, int &damage, int &armorSave );
 	shieldHit_t				AbsorbShieldHit( const idVec3 &towardSource, int &damage, float force, const idDict *projectile, const idVec3 *contact, bool perfect, bool ballistic, bool melee, bool cyber, bool debris );
 	void					AddShieldImpact( const idVec3 &ray, float force, const idVec3 &color, const idVec3 *contact, bool ballistic );
+	void					SendCoopShield( const shieldImpact_t *impact );
 	void					ApplyShieldVibration( float fraction, idVec3 &localOrigin, idMat3 &localAxis ) const;
 	void					ClearShieldImpacts();
 	void					PresentShieldImpacts( const idVec3 &worldOrigin, const idMat3 &worldAxis, const renderEntity_t *viewShield );

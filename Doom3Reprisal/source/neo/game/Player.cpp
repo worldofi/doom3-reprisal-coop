@@ -12433,7 +12433,7 @@ idPlayer::shieldHit_t idPlayer::DamageWithOrigin( idEntity *inflictor, idEntity 
 				if ( reacted && !pounce ) {
 					shieldCoilFlashUntil = HasWeaponModule(SHIELD_COIL_OWNER) ? gameLocal.time+SHIELD_COIL_FLASH_MS : shieldCoilFlashUntil;
 					if ( !CombatSteroid(*this,MED_COUNTERSTRIKE) )
-						StartSoundShader(declManager->FindSound("remake_shield_melee"),SND_CHANNEL_BODY3,0,false,NULL);
+						StartSoundShader(declManager->FindSound("remake_shield_melee"),SND_CHANNEL_BODY3,0,CoopScenery::Host(),NULL);
 				}
 				const bool counter = CombatSteroid( *this, MED_COUNTERSTRIKE );
 				if ( reacted || counter ) parryUntil = 0;
@@ -12447,6 +12447,7 @@ idPlayer::shieldHit_t idPlayer::DamageWithOrigin( idEntity *inflictor, idEntity 
 		     damage < beforeBlock && HasWeaponModule( SHIELD_COIL_OWNER ) ) {
 			shieldCoilFlashUntil = gameLocal.time + SHIELD_COIL_FLASH_MS;
 			shieldCoilNextLightUpdate = 0;
+			SendCoopShield( NULL );
 			towardSource.Normalize();
 			striker->Damage( this, this, towardSource, "damage_reprisal_shield_coil", 1.0f, INVALID_JOINT );
 		}
@@ -13928,7 +13929,11 @@ void idPlayer::ClientPredictionThink( void ) {
 	}
 	if ( CoopScenery::Coop() && weapon.GetEntity() ) weapon.GetEntity()->FinishPhaseFrame();
 
-	if ( gameLocal.gameType == GAME_COOP && gameLocal.isNewFrame ) UpdateArmorFlashlight();
+	if ( gameLocal.gameType == GAME_COOP && gameLocal.isNewFrame ) {
+		// The server owns the guard and the holster. The pose of the plate is worked out here.
+		UpdateShieldPose();
+		UpdateArmorFlashlight();
+	}
 	if (gameLocal.mpGame.IsGametypeCoopBased() && gameLocal.isNewFrame) {
 
 		if (g_clientsideDamage.GetBool() && playerDamageReceived > 0 && gameLocal.localClientNum == this->entityNumber  ) {
@@ -13974,7 +13979,7 @@ void idPlayer::ClientPredictionThink( void ) {
 		}
 	}
 
-	if ( gameLocal.isMultiplayer || g_showPlayerShadow.GetBool() ) {
+	if ( ( gameLocal.isMultiplayer && !ShieldInView() ) || g_showPlayerShadow.GetBool() ) {
 		renderEntity.suppressShadowInViewID	= 0;
 		if ( headRenderEnt ) {
 			headRenderEnt->suppressShadowInViewID = 0;
@@ -14817,6 +14822,24 @@ bool idPlayer::ClientReceiveEvent( int event, int time, const idBitMsg &msg ) {
 			if ( contact ) spawnArgs.SetInt( "reprisal_kick_contact_time", touch );
 			else spawnArgs.Delete( "reprisal_kick_contact_time" );
 			PlayMeleeAnimation();
+			return true;
+		}
+		case EVENT_COOP_SHIELD: {
+			if ( msg.ReadBits( 1 ) ) {
+				shieldCoilFlashUntil = gameLocal.time + SHIELD_COIL_FLASH_MS;
+				shieldCoilNextLightUpdate = 0;
+				return true;
+			}
+			shieldImpact_t &impact = shieldImpacts[nextShieldImpact];
+			nextShieldImpact = ( nextShieldImpact + 1 ) % MAX_SHIELD_IMPACTS;
+			for ( int i = 0; i < 3; ++i ) impact.contact[i] = msg.ReadFloat();
+			for ( int i = 0; i < 3; ++i ) impact.spray[i] = msg.ReadFloat();
+			for ( int i = 0; i < 3; ++i ) impact.color[i] = msg.ReadFloat();
+			impact.force = msg.ReadFloat();
+			impact.ballistic = msg.ReadBits( 1 ) != 0;
+			if ( msg.ReadBits( 1 ) ) shieldFireFlashUntil = gameLocal.time + SHIELD_FIRE_FLASH_MS;
+			impact.diversity = gameLocal.random.RandomFloat();
+			impact.time = shieldLastImpact = gameLocal.time;
 			return true;
 		}
 		case EVENT_COOP_FINISHER_KEY: {
@@ -15937,6 +15960,31 @@ void idPlayer::AddShieldImpact( const idVec3 &ray, float force, const idVec3 &co
 	}
 	impact.color = color;
 	impact.diversity = random.RandomFloat();
+	SendCoopShield( &impact );
+}
+
+// A blow against the plate, or without one the discharge of its coil.
+void idPlayer::SendCoopShield( const shieldImpact_t *impact ) {
+	if ( !CoopScenery::Host() ) return;
+	idBitMsg msg;
+	byte buffer[MAX_EVENT_PARAM_SIZE];
+	msg.Init( buffer, sizeof( buffer ) );
+	msg.WriteBits( !impact, 1 );
+	if ( impact ) {
+		for ( int i = 0; i < 3; ++i ) msg.WriteFloat( impact->contact[i] );
+		for ( int i = 0; i < 3; ++i ) msg.WriteFloat( impact->spray[i] );
+		for ( int i = 0; i < 3; ++i ) msg.WriteFloat( impact->color[i] );
+		msg.WriteFloat( impact->force );
+		msg.WriteBits( impact->ballistic, 1 );
+		msg.WriteBits( shieldFireFlashUntil > gameLocal.time, 1 );
+	}
+	ServerSendEvent( EVENT_COOP_SHIELD, &msg, false, -1 );
+}
+
+void idPlayer::PresentPartnerShield() {
+	renderView_t outside = {};
+	outside.viewID = -1;
+	PresentSecurityShield( outside );
 }
 
 idPlayer::shieldHit_t idPlayer::AbsorbShieldHit( const idVec3 &towardSource, int &damage, float force, const idDict *projectile, const idVec3 *contact, bool perfect, bool ballistic, bool melee, bool cyber, bool debris )
@@ -15999,9 +16047,9 @@ idPlayer::shieldHit_t idPlayer::AbsorbShieldHit( const idVec3 &towardSource, int
 	shieldLastImpact = gameLocal.time;
 	spawnArgs.SetInt( "shield_last_impact", shieldLastImpact );
 	// Keep the confirmation ring audible through the next regular impact in a burst.
-	StartSoundShader( declManager->FindSound( sound ), perfect ? SND_CHANNEL_SHIELD_PARRY : SND_CHANNEL_SHIELD, 0, false, NULL );
+	StartSoundShader( declManager->FindSound( sound ), perfect ? SND_CHANNEL_SHIELD_PARRY : SND_CHANNEL_SHIELD, 0, CoopScenery::Host(), NULL );
 	if ( melee && damage < incoming && HasWeaponModule(SHIELD_COIL_OWNER) ) {
-		StartSoundShader( declManager->FindSound( "reprisal_shield_coil_contact" ), SND_CHANNEL_ANY, 0, false, NULL );
+		StartSoundShader( declManager->FindSound( "reprisal_shield_coil_contact" ), SND_CHANNEL_ANY, 0, CoopScenery::Host(), NULL );
 	}
 	if ( !CheckShieldStamina() && spent > 0.f && !gameLocal.isMultiplayer ) {
 		handling.broken = gameLocal.time;

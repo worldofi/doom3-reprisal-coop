@@ -217,6 +217,7 @@ void PresentHeads() {
 		idPlayer *p = i < gameLocal.numClients && gameLocal.entities[i] ? gameLocal.GetClientByNum( i ) : NULL;
 		if ( !p || !PresentHead( *p, bareHeads[i] ) ) Free( bareHeads[i].handle );
 		if ( p && i != gameLocal.localClientNum ) p->PresentPartnerCan();
+		if ( p && i != gameLocal.localClientNum ) p->PresentPartnerShield();
 	}
 }
 

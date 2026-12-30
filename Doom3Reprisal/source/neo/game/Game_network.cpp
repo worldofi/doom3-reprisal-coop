@@ -2437,6 +2437,10 @@ void idGameLocal::ClientReadSnapshotCoop( int clientNum, int sequence, const int
 				}
 				classname = declManager->DeclByIndex( DECL_ENTITYDEF, entityDefNumber, false )->GetName();
 				args.Set( "classname", classname );
+				// The server may have placed it as another class than its definition says.
+				const idDict *definition = FindEntityDefDict( classname, false );
+				const char *usual = definition ? definition->GetString( "spawnclass" ) : "";
+				if ( *usual && idStr::Icmp( usual, typeInfo->classname ) ) args.Set( "spawnclass", typeInfo->classname );
 				if ( !SpawnEntityDef( args, &ent, true, true ) || !coopentities[i] || coopentities[i]->GetType()->typeNum != typeNum ) {
 					Error( "Failed to spawn entity with classname '%s' of type '%s'", classname, typeInfo->classname );
 				}

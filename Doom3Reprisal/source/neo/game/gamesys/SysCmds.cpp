@@ -2541,6 +2541,19 @@ static void Cmd_CoopTestState_f( const idCmdArgs &args ) {
 			if ( p && !idStr::Icmp( p->GetUserInfo()->GetString( "ui_name" ), "one" ) ) player = p;
 		}
 		if ( !player ) return;
+		if ( !idStr::Icmp( args.Argv( 1 ), "look" ) && args.Argc() > 3 ) {
+			// The newest test monster strikes the marine: look <height> <damage def>
+			for ( idEntity *e = gameLocal.spawnedEntities.Next(); e; e = e->spawnNode.Next() ) {
+				if ( idStr::Icmpn( e->name, "coop_test_mob", 13 ) || !e->IsType( idAI::Type ) ) continue;
+				idVec3 way = player->GetPhysics()->GetOrigin() - e->GetPhysics()->GetOrigin();
+				way.Normalize();
+				const int before = e->health;
+				player->godmode = false;
+				player->Damage( e, e, way, args.Argv( 3 ), 1.0f, INVALID_JOINT );
+				gameLocal.Printf( "STRIKE player=%d armor=%d mob=%d->%d\n", player->health, player->inventory.armor, before, e->health );
+				return;
+			}
+		}
 		if ( !idStr::Icmp( args.Argv( 1 ), "look" ) ) {
 			// Turn to the newest test monster: look <height above its origin>
 			idEntity *mob = NULL;
@@ -2645,8 +2658,8 @@ static void Cmd_CoopTestState_f( const idCmdArgs &args ) {
 			const idDict *def = gameLocal.FindEntityDefDict( player->spawnArgs.GetString( va( "def_weapon%d", slot ) ), false );
 			if ( !def ) return;
 			player->inventory.weapons |= 1 << slot;
-			player->inventory.ammo[player->inventory.AmmoIndexForAmmoClass( def->GetString( "ammoType" ) )] = 60;
-			player->inventory.clip[slot] = def->GetInt( "clipSize" );
+			player->inventory.ammo[player->inventory.AmmoIndexForAmmoClass( def->GetString( "ammoType" ) )] = 200;
+			player->inventory.clip[slot] = def->GetInt( "clipSize" ) ? def->GetInt( "clipSize" ) : -1;
 			for ( int i = 3; i < args.Argc(); ++i ) {
 				const idStr pair = args.Argv( i );
 				const int split = pair.Find( '-' );
@@ -2659,11 +2672,12 @@ static void Cmd_CoopTestState_f( const idCmdArgs &args ) {
 			dict.Set( "classname", args.Argv( 2 ) );
 			dict.Set( "name", va( "coop_test_mob%d", gameLocal.time ) );
 			dict.SetFloat( "angle", player->viewAngles.yaw + 180 );
-			dict.SetBool( "ambush", true );
+			dict.SetBool( "ambush", args.Argc() < 6 );
 			dict.SetVector( "origin", player->GetPhysics()->GetOrigin() + idAngles( 0, player->viewAngles.yaw, 0 ).ToForward() * atof( args.Argv( 3 ) ) + idVec3( 0, 0, 2 ) );
 			idEntity *ent = NULL;
 			gameLocal.SpawnEntityDef( dict, &ent );
 			if ( ent && args.Argc() > 4 ) ent->health = atoi( args.Argv( 4 ) );
+			if ( ent && args.Argc() > 5 ) ent->PostEventMS( &EV_Activate, 100, player );
 			gameLocal.Printf( "MOB %s %d\n", args.Argv( 2 ), ent ? ent->health : -1 );
 		} else {
 			gameLocal.Printf( "KEYS at=%s suit=%s helmet=%s hint=%s kind=%s armor=%d\n", player->GetPhysics()->GetOrigin().ToString( 0 ), player->spawnArgs.GetString( "coop_suit" ), player->spawnArgs.GetString( "reprisal_helmet_owned" ),
@@ -2679,6 +2693,8 @@ static void Cmd_CoopTestState_f( const idCmdArgs &args ) {
 			for ( int i = 0; i < state.GetNumKeyVals(); ++i ) text += va( " %s=%s", state.GetKeyVal( i )->GetKey().c_str(), state.GetKeyVal( i )->GetValue().c_str() );
 			gameLocal.Printf( "KEYS t=%d%s\n", gameLocal.time, text.c_str() );
 			idWeapon *gun = player->weapon.GetEntity();
+			gameLocal.Printf( "KEYS gear shield=%s ammo=%d cap=%d equipped=%d hp=%d mag=%s dual=%x guard=%d\n", player->spawnArgs.GetString( "has_zsec_shield" ), gun ? gun->AmmoAvailable() : -1,
+				gun ? gun->ClipSize() : -1, player->HasSecurityShieldEquipped(), player->health, player->spawnArgs.GetString( "reprisal_smg_magazine_owned" ), player->dualOwned, player->GuardingWithShield() );
 			gameLocal.Printf( "KEYS mods weapons=%x clip=%d gauss=%s epd=%s lock=%s feed=%s hook=%s latched=%s power=%s tube=%s ram=%s stam=%.0f\n", player->inventory.weapons, gun ? gun->AmmoInClip() : -1,
 				player->spawnArgs.GetString( "reprisal_gauss_shots" ), player->spawnArgs.GetString( "reprisal_epd_ms" ), player->spawnArgs.GetString( "coop_rocket_target" ),
 				gun ? gun->spawnArgs.GetString( "reprisal_feed_count" ) : "", gun ? gun->spawnArgs.GetString( "reprisal_hook_start" ) : "", gun ? gun->spawnArgs.GetString( "reprisal_hook_latched" ) : "",
