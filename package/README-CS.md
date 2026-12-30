@@ -27,7 +27,7 @@ Výchozí mapa `game/mars_city2` slouží k bojovému testu. Pro úvod kampaně 
 
 ## Nastavení 0.6.0-dev
 
-Oba hráči musí mít verzi 0.6.0-dev s protokolem 1.1058. Rozbalujte vždy do nové složky. Pro začátek kampaně zadejte v nabídce hostitele 1. Enter zvolí bojovou mapu mars_city2. Výchozí přátelská palba je vypnutá a minimum při návratu po smrti je 100 HP. Volby serveru jsou si_coopFriendlyFire (0 nebo 1) a si_coopRespawnHealth (1 až 200). Volba minimálního zdraví nenahrazuje počáteční zdraví při vstupu do mapy. Příkaz checkpoint add ukládá pozici živého hráče na zemi pro aktuální mapu.
+Oba hráči musí mít verzi 0.6.0-dev s protokolem 1.1059. Rozbalujte vždy do nové složky. Pro začátek kampaně zadejte v nabídce hostitele 1. Enter zvolí bojovou mapu mars_city2. Výchozí přátelská palba je vypnutá a minimum při návratu po smrti je 100 HP. Volby serveru jsou si_coopFriendlyFire (0 nebo 1) a si_coopRespawnHealth (1 až 200). Volba minimálního zdraví nenahrazuje počáteční zdraví při vstupu do mapy. Příkaz checkpoint add ukládá pozici živého hráče na zemi pro aktuální mapu.
 
 Pouze pro důvěryhodnou privátní síť LAN/VPN. Nezpřístupňujte UDP 27676 na internetu. Síťový kód Doom 3 má známá rizika. Předchozí verzi si ponechte, dokud novou nevyzkoušíte. Při chybě najdete logy a případné minidumpy v .local/profiles/host nebo .local/profiles/player1 či player2. Výpisy paměti mohou obsahovat soukromá data, nezveřejňujte je.
 
@@ -52,9 +52,9 @@ Společná nabídka je samostatný spouštěč před startem enginu. Dávkové s
 
 Esc otevírá nabídku Reprisalu. Je-li otevřené PDA, první Esc ho zavře. V nastavení obrazu vyberte 1920 × 1080 nebo jiné rozlišení. Při dalším spuštění má přednost volba ve spouštěči. Původní síťové menu je dostupné podržením Tab a stisknutím Esc. Hra na serveru během nastavení pokračuje.
 
-Krátké testy proběhly na jedné stanici se dvěma klienty. Ověřené jsou stavy v síti a seznam rozlišení, ruční kontrola vzhledu animací a nabídek zbývá. Používejte pouze soukromou LAN nebo VPN. Protokol 1.1058 není kompatibilní se staršími buildy.
+Krátké testy proběhly na jedné stanici se dvěma klienty. Ověřené jsou stavy v síti a seznam rozlišení, ruční kontrola vzhledu animací a nabídek zbývá. Používejte pouze soukromou LAN nebo VPN. Protokol 1.1059 není kompatibilní se staršími buildy.
 
-0.6.0-dev: Setup načte místní D3HDP z base/zzz_pak004–006.pk4, pokud jsou přítomny. Obrazová data zůstanou v .local. Limity serveru g_coopCorpseLimit 32 a g_coopPieceLimit 96. Pro úvod bez pistole zvolte mars_city1. Oba hráči potřebují protokol 1.1058.
+0.6.0-dev: Setup načte místní D3HDP z base/zzz_pak004–006.pk4, pokud jsou přítomny. Obrazová data zůstanou v .local. Limity serveru g_coopCorpseLimit 32 a g_coopPieceLimit 96. Pro úvod bez pistole zvolte mars_city1. Oba hráči potřebují protokol 1.1059.
 
 ## Pokračování kampaně
 Hostitel má dvě střídající se pozice uložené při přechodu kampaně na další mapu. V launcheru zvolte Nová hra, Pokračovat v poslední hře nebo přímo jednu ze dvou pozic a stiskněte Založit hru. Z příkazové řádky lze použít Launch.ps1 -Mode Host -ResumeSlot -2 pro nejnovější pozici nebo hodnotu 0 či 1 pro konkrétní slot.
@@ -86,6 +86,7 @@ Na počítače a panely se kliká zaměřovačem a levým tlačítkem jako v pů
 
 ## Helma a výstroj
 V Mars City nosí hráči jen triko, bez helmy a bez HUD. Helmu a brnění dostane každý hráč zvlášť ve zbrojnici v Mars City Underground. Od dalších map je výstroj samozřejmá. Podzemí uložené starší verzí nechává hráčům výstroj, kterou už měli.
+Balistický štít leží na pracovním stole ve zbrojnici v Mars City (mars_city1 i mars_city2). Každý hráč si bere svůj. E ho vytáhne nebo schová, pravé tlačítko ho zvedne.
 
 ## Ukládání kdekoli v mapě
 F5 uloží a F9 načte rychlou pozici. Pojmenované pozice najdete v nabídce Esc. Ukládá a načítá hostitel, druhý hráč se po načtení připojí zpět sám. Uloží se celý svět i oba hráči: pozice, výbava, dveře, panely, nepřátelé a úkoly.

@@ -287,13 +287,36 @@ Tento oddíl nahrazuje body výše o funkcích jen pro singl. Protokol je nově 
 - Ohoření od plazmy, kostra z popela, rozseknutí těla sekerou (i s Hellraiserem) a nepřátelé, kteří se po ztrátě nohy plazí.
 - Náraz se štítem: server zásah započítal a ubral výdrž.
 - Moduly: zámek a dávka raket, paprsek BFG (vidí ho i spoluhráč), nabitý výstřel Gauss, granátomet na reaperu.
-- Moduly, reaper a sekera leží na mapách i v COOPu. Každý hráč si bere svůj kus.
+- Moduly, reaper a sekera leží na mapách i v COOPu (klient je vidí až od 1.1059). Každý hráč si bere svůj kus.
 - Opraveno: reaper (slot 15) se nevešel do síťového stavu zbraní.
 
 ### Neověřené nebo známá omezení
 - Hák potřebuje dvouhlavňovou brokovnici z datadisku Resurrection of Evil. Ta v instalaci není, takže hák nejde získat ani odzkoušet.
-- Neodzkoušené: motor rotačního kulometu, silný úder sekerou, tříštivé a průrazné střely, odrazové plazmové střely, rozptyl BFG. Štít ve zbrojnici Mars City Underground nebyl v testu nalezen.
+- Zbývající moduly a štít ověřuje následující oddíl.
 - Přísavný granát letěl a vybuchl, samotné přilnutí potvrzené není. Lano háku na straně spoluhráče nebylo kontrolováno.
 - Uložená pozice z předchozího sestavení obnovila svět, návrat hráče na původní místo v ní nebyl potvrzen.
 - Test ve dvou počítačích přes síť neproběhl. Dlouhé regresní testy všech map po této změně neběžely.
 - Jen v singlu zůstává: odštípnuté vesty, kombinace úderů a zásobník kulometu po přerušeném přebití.
+
+## 0.6.0-dev, štít ve zbrojnici a zbývající moduly (30. 12. 2026)
+Protokol je nově 1.1059, oba hráči potřebují stejný balíček. Tento oddíl opravuje předchozí tvrzení: moduly, reaper a sekera sice na mapách ležely na serveru, ale klient je neviděl.
+
+### Opraveno
+- Předměty umístěné až za běhu mapy (štít, moduly, reaper, sekera) se posílají klientům. Po sebrání zmizí tomu, kdo je sebral.
+- Štít leží ve zbrojnici v Mars City (mapy mars_city1 a mars_city2). V Mars City Underground podle návrhu Reprisalu není. V COOPu má větší dosah, protože v cestě ke stolu stojí židle.
+- Klient nepočítal polohu štítu, takže nebyl vidět v ruce, i když na serveru blokoval. Teď ho vidí majitel i spoluhráč, včetně nabité cívky. Klientům se posílají také údery, výboj a zvuky.
+- Vlastní stín hráče už nepadá v ostrých klínech přes štít před očima.
+
+### Ověřeno krátkými testy (jeden PC)
+- Štít: vidět na stole, sebrání při chůzi na obou mapách, sklopený i zvednutý, blokování úderu, i s Hellraiserem.
+- Cívka štítu: blokovaný úder zraní útočníka za 25.
+- Kulomet: motor (roztočení bez střelby, pak hned palba), dvojitá hlaveň.
+- Brokovnice: jednotná střela a optika na zbrani. Modul reprisal_shotgun_piercing je zúžení hlavně, ne průstřel. Kód rozptyl zužuje, měření na pohyblivém cíli ale rozdíl průkazně neukázalo.
+- Odrazové plazmové střely, rozptyl BFG, silný úder sekerou, dvojitý řetěz pily (600 místo 50 zranění při stejně dlouhém řezu), zásobník SMG na 80 ran.
+- Přísavný granát zůstal přilepený na zdi.
+
+### Neověřené nebo známá omezení
+- Hák a průrazná střela patří dvouhlavňové brokovnici z Resurrection of Evil. Ta v instalaci není.
+- Zvuky štítu nebyly poslechnuty, testy běží bez zvuku. Jiskry při zásahu nebyly zachyceny na snímku.
+- Moduly ve skříňkách nebyly prohlédnuty na každé mapě, zkouška použila moduly položené na zem.
+- Test na dvou počítačích, průchod kampaní a dlouhé regresní testy map neproběhly.

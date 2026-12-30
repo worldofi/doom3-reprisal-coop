@@ -5,7 +5,7 @@ $rev=git -C sources/reprisal-kit rev-parse HEAD
 if(!$rev -or (git -C sources/reprisal-kit status --porcelain -uno)){throw 'Commit source changes first'}
 $meta=Get-Content SOURCES.json -Raw | ConvertFrom-Json
 $meta.reprisal.integrationCommit=$rev
-$meta.protocol="1.1058"
+$meta.protocol="1.1059"
 $meta.created=Get-Date -Format o
 $meta | ConvertTo-Json -Depth 10 | Set-Content SOURCES.json
 & C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe /nologo /target:winexe /platform:x64 /out:build\Reprisal.exe /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll package\Reprisal.cs package\MapCatalog.cs

@@ -12,7 +12,7 @@ index cec7909..2ca3170 100644
  	game/Actor.cpp
  	game/Camera.cpp
 diff --git a/Doom3Reprisal/source/neo/framework/BuildDefines.h b/Doom3Reprisal/source/neo/framework/BuildDefines.h
-index 691dc5c..7b098e6 100644
+index 691dc5c..405431f 100644
 --- a/Doom3Reprisal/source/neo/framework/BuildDefines.h
 +++ b/Doom3Reprisal/source/neo/framework/BuildDefines.h
 @@ -106,7 +106,7 @@ DOOM III gold:	33
@@ -20,7 +20,7 @@ index 691dc5c..7b098e6 100644
  Doom 3 Reprisal	43 (larger magazine snapshots)
  */
 -#define ASYNC_PROTOCOL_MINOR	(43)
-+#define ASYNC_PROTOCOL_MINOR	(1058) // Private Reprisal COOP snapshot format; reject incompatible clients.
++#define ASYNC_PROTOCOL_MINOR	(1059) // Private Reprisal COOP snapshot format; reject incompatible clients.
  #define ASYNC_PROTOCOL_VERSION	(( ASYNC_PROTOCOL_MAJOR << 16 ) + ASYNC_PROTOCOL_MINOR)
  
  #define MAX_ASYNC_CLIENTS		(32)
@@ -44291,7 +44291,7 @@ index 5269b67..c9d00dd 100644
  
  #endif
 diff --git a/Doom3Reprisal/source/neo/game/Game_local.cpp b/Doom3Reprisal/source/neo/game/Game_local.cpp
-index 0aa0e82..b1bf59b 100644
+index 0aa0e82..557442c 100644
 --- a/Doom3Reprisal/source/neo/game/Game_local.cpp
 +++ b/Doom3Reprisal/source/neo/game/Game_local.cpp
 @@ -40,6 +40,7 @@ If you have questions concerning this license or the applicable additional terms
@@ -45369,6 +45369,15 @@ index 0aa0e82..b1bf59b 100644
  
  	const char *const modelName = "models/action/zsec_shield/assembly.ase";
  	idRenderModel *model = renderModelManager->CheckModel( modelName );
+@@ -1722,7 +2514,7 @@ static void PlaceArmoryShield() {
+ 		args.SetVector( "origin", site );
+ 		args.SetMatrix( "rotation", axis );
+ 		// Reach the shield over the workbench, even with its chair in the aisle.
+-		args.SetInt( "triggersize", 34 );
++		args.SetInt( "triggersize", gameLocal.isMultiplayer ? 60 : 34 );
+ 		args.Set( "snd_acquire", "sound_vest_acquire" );
+ 		if ( gameLocal.SpawnEntityDef( args ) ) {
+ 			gameLocal.world->spawnArgs.SetBool( "reprisal_mars_armory_shield_placed", true );
 @@ -1741,6 +2533,11 @@ void idGameLocal::MapPopulate( void ) {
  	if ( isMultiplayer ) {
  		cvarSystem->SetCVarBool( "r_skipSpecular", false );
@@ -47455,7 +47464,7 @@ index 5f25347..486a3bc 100644
  
  //
 diff --git a/Doom3Reprisal/source/neo/game/Game_network.cpp b/Doom3Reprisal/source/neo/game/Game_network.cpp
-index 5e24df7..9fbeae8 100644
+index 5e24df7..ea861ff 100644
 --- a/Doom3Reprisal/source/neo/game/Game_network.cpp
 +++ b/Doom3Reprisal/source/neo/game/Game_network.cpp
 @@ -35,6 +35,19 @@ If you have questions concerning this license or the applicable additional terms
@@ -48351,7 +48360,7 @@ index 5e24df7..9fbeae8 100644
  /*
  ===============
  idEventQueue::Alloc
-@@ -1756,3 +2195,1048 @@ void idEventQueue::Enqueue( entityNetEvent_t *event, outOfOrderBehaviour_t behav
+@@ -1756,3 +2195,1052 @@ void idEventQueue::Enqueue( entityNetEvent_t *event, outOfOrderBehaviour_t behav
  	}
  	end = event;
  }
@@ -48597,6 +48606,10 @@ index 5e24df7..9fbeae8 100644
 +				}
 +				classname = declManager->DeclByIndex( DECL_ENTITYDEF, entityDefNumber, false )->GetName();
 +				args.Set( "classname", classname );
++				// The server may have placed it as another class than its definition says.
++				const idDict *definition = FindEntityDefDict( classname, false );
++				const char *usual = definition ? definition->GetString( "spawnclass" ) : "";
++				if ( *usual && idStr::Icmp( usual, typeInfo->classname ) ) args.Set( "spawnclass", typeInfo->classname );
 +				if ( !SpawnEntityDef( args, &ent, true, true ) || !coopentities[i] || coopentities[i]->GetType()->typeNum != typeNum ) {
 +					Error( "Failed to spawn entity with classname '%s' of type '%s'", classname, typeInfo->classname );
 +				}
@@ -49434,7 +49447,7 @@ index 44ea67e..4d5e87a 100644
  /*
  ===============================================================================
 diff --git a/Doom3Reprisal/source/neo/game/Item.cpp b/Doom3Reprisal/source/neo/game/Item.cpp
-index 79c2227..6e5ea16 100644
+index 79c2227..b0f1908 100644
 --- a/Doom3Reprisal/source/neo/game/Item.cpp
 +++ b/Doom3Reprisal/source/neo/game/Item.cpp
 @@ -30,6 +30,7 @@ If you have questions concerning this license or the applicable additional terms
@@ -49505,17 +49518,19 @@ index 79c2227..6e5ea16 100644
  	if ( thinkFlags & TH_THINK ) {
  		if ( spin ) {
  			idAngles	ang;
-@@ -366,6 +392,9 @@ idItem::Spawn
+@@ -366,6 +392,11 @@ idItem::Spawn
  ================
  */
  void idItem::Spawn( void ) {
 +	if ( IsPersonalCoopPickup() ) {
 +		fl.coopNetworkSync = true;
++		// Registration ran before the flag was known. The client needs an entry for what the campaign places at run time.
++		if ( gameLocal.isServer && !isMapEntity && !coopNode.InList() ) gameLocal.RegisterCoopEntity( this );
 +	}
  	idStr		giveTo;
  	idEntity *	ent;
  	float		tsize;
-@@ -396,7 +425,7 @@ void idItem::Spawn( void ) {
+@@ -396,7 +427,7 @@ void idItem::Spawn( void ) {
  		PostEventMS( &EV_Touch, 0, ent, 0 );
  	}
  
@@ -49524,7 +49539,7 @@ index 79c2227..6e5ea16 100644
  		spin = true;
  		BecomeActive( TH_THINK );
  	}
-@@ -440,6 +469,9 @@ bool idItem::GiveToPlayer( idPlayer *player ) {
+@@ -440,6 +471,9 @@ bool idItem::GiveToPlayer( idPlayer *player ) {
  	if ( player == NULL ) {
  		return false;
  	}
@@ -49534,7 +49549,7 @@ index 79c2227..6e5ea16 100644
  
  	if(!gameLocal.isMultiplayer && player->spawnArgs.FindKey("rp_packing") &&
  	   player->spawnArgs.GetInt("rp_packing")==gameLocal.GetSpawnId(this)) {
-@@ -451,6 +483,23 @@ bool idItem::GiveToPlayer( idPlayer *player ) {
+@@ -451,6 +485,23 @@ bool idItem::GiveToPlayer( idPlayer *player ) {
  	}
  	if ( spawnArgs.GetBool( "reprisal_helmet" ) ) return MarineHelmet::PickUp( *player );
  	if ( spawnArgs.GetBool( "inv_carry" ) ) {
@@ -49558,7 +49573,7 @@ index 79c2227..6e5ea16 100644
  		return player->GiveInventoryItem( &spawnArgs );
  	}
  
-@@ -479,7 +528,9 @@ bool idItem::RelocateMapPickup( const idVec3 &previous, const idVec3 &site ) {
+@@ -479,7 +530,9 @@ bool idItem::RelocateMapPickup( const idVec3 &previous, const idVec3 &site ) {
  }
  
  void idItem::PlaceWeaponModules() {
@@ -49569,7 +49584,7 @@ index 79c2227..6e5ea16 100644
  	idStr map = gameLocal.GetMapName();
  	map.StripFileExtension();
  
-@@ -502,7 +553,7 @@ void idItem::PlaceWeaponModules() {
+@@ -502,7 +555,7 @@ void idItem::PlaceWeaponModules() {
  	     !gameLocal.world->spawnArgs.GetBool("rp_pit_cluster_placed") &&
  	     gameLocal.FindEntity("drop_floor") && !gameLocal.FindEntity("rp_pit_cluster") ) {
  		const idPlayer *player=gameLocal.GetLocalPlayer();
@@ -49578,7 +49593,7 @@ index 79c2227..6e5ea16 100644
  		        gameLocal.persistentPlayerInfo[0].GetBool("reprisal_cluster_owned")) ) {
  			idDict args;
  			args.Set("classname","item_reprisal_barrel_cluster");
-@@ -534,7 +585,7 @@ void idItem::PlaceWeaponModules() {
+@@ -534,7 +587,7 @@ void idItem::PlaceWeaponModules() {
  		const idPlayer *player = gameLocal.GetLocalPlayer();
  		for ( const auto &pickup : bench ) {
  			const idStr name = va( "range_%s", pickup.item );
@@ -49587,7 +49602,7 @@ index 79c2227..6e5ea16 100644
  			if ( owned || gameLocal.FindEntity( name ) ) continue;
  			const idDict *definition = gameLocal.FindEntityDefDict( pickup.item, false );
  			if ( !definition || MissingModuleWeapon( *definition ) ) continue;
-@@ -640,7 +691,7 @@ void idItem::PlaceWeaponModules() {
+@@ -640,7 +693,7 @@ void idItem::PlaceWeaponModules() {
  			continue;
  		}
  		if ( relay->spawnArgs.GetBool(locker.placed) || gameLocal.FindEntity(locker.name) ||
@@ -49596,7 +49611,7 @@ index 79c2227..6e5ea16 100644
  		// Stock supplies and the new pickup unlock on the same delayed keypad relay.
  		idEntity *stock = gameLocal.FindEntity( locker.stock );
  		const bool locked = stock && stock->IsType(idItem::Type) && !static_cast<idItem *>(stock)->canPickUp;
-@@ -659,12 +710,131 @@ void idItem::PlaceWeaponModules() {
+@@ -659,12 +712,133 @@ void idItem::PlaceWeaponModules() {
  	}
  }
  
@@ -49656,6 +49671,8 @@ index 79c2227..6e5ea16 100644
 +		}
 +		coopPickupSpawns[slot] = spawn;
 +		RememberCoopClaim( player );
++		// A resting item is sent only once. Send the claim too, so that it leaves the shelf of this marine.
++		firstTimeInClientPVS[slot] = true;
 +		if ( getenv( "COOP_CHECK" ) ) gameLocal.Printf( "COOP pickup %s p=%d\n", name.c_str(), slot );
 +		const char *cue = spawnArgs.GetString( "snd_acquire" );
 +		const idSoundShader *sound = *cue ? declManager->FindSound( cue, false ) : NULL;
@@ -49728,7 +49745,7 @@ index 79c2227..6e5ea16 100644
  
  	if ( !GiveToPlayer( player ) ) {
  		// These Hell pickups arm trigger_once entities. A carried weapon and
-@@ -682,7 +852,7 @@ bool idItem::Pickup( idPlayer *player ) {
+@@ -682,7 +856,7 @@ bool idItem::Pickup( idPlayer *player ) {
  		return false;
  	}
  
@@ -49737,7 +49754,7 @@ index 79c2227..6e5ea16 100644
  		ServerSendEvent( EVENT_PICKUP, NULL, false, -1 );
  	}
  
-@@ -700,29 +870,16 @@ bool idItem::Pickup( idPlayer *player ) {
+@@ -700,29 +874,16 @@ bool idItem::Pickup( idPlayer *player ) {
  	// play pickup sound
  	StartSound( "snd_acquire", SND_CHANNEL_ITEM, 0, false, NULL );
  
@@ -49768,11 +49785,21 @@ index 79c2227..6e5ea16 100644
  	if ( respawn && !dropped && !no_respawn ) {
  		const char *sfx = spawnArgs.GetString( "fxRespawn" );
  		if ( sfx && *sfx ) {
-@@ -761,6 +918,22 @@ idItem::WriteFromSnapshot
+@@ -761,6 +922,32 @@ idItem::WriteFromSnapshot
  */
  void idItem::WriteToSnapshot( idBitMsgDelta &msg ) const {
  	msg.WriteBits( IsHidden(), 1 );
 +	if ( gameLocal.gameType == GAME_COOP ) {
++		// The client knows only the class of an item that the campaign placed at run time.
++		const bool placed = !isMapEntity && !IsType( idMoveableItem::Type );
++		msg.WriteBits( placed, 1 );
++		if ( placed ) {
++			const idVec3 &at = GetPhysics()->GetOrigin();
++			const idCQuat turn = GetPhysics()->GetAxis().ToCQuat();
++			for ( int i = 0; i < 3; ++i ) msg.WriteFloat( at[i] );
++			for ( int i = 0; i < 3; ++i ) msg.WriteFloat( turn[i] );
++			msg.WriteBits( name == "reprisal_mars_armory_shield", 1 );
++		}
 +		const bool personal = IsPersonalCoopPickup();
 +		msg.WriteBits( personal, 1 );
 +		if ( personal ) {
@@ -49791,12 +49818,29 @@ index 79c2227..6e5ea16 100644
  }
  
  /*
-@@ -769,7 +942,21 @@ idItem::ReadFromSnapshot
+@@ -769,7 +956,38 @@ idItem::ReadFromSnapshot
  ================
  */
  void idItem::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 -	if ( msg.ReadBits( 1 ) ) {
 +	bool hidden = msg.ReadBits( 1 ) != 0;
++	if ( gameLocal.gameType == GAME_COOP && msg.ReadBits( 1 ) ) {
++		idVec3 at;
++		idCQuat turn;
++		for ( int i = 0; i < 3; ++i ) at[i] = msg.ReadFloat();
++		for ( int i = 0; i < 3; ++i ) turn[i] = msg.ReadFloat();
++		if ( msg.ReadBits( 1 ) && !spawnArgs.GetBool( "coop_bench_model" ) ) {
++			spawnArgs.SetBool( "coop_bench_model", true );
++			SetModel( "models/action/zsec_shield/assembly.ase" );
++		}
++		const idMat3 axis = turn.ToMat3();
++		if ( at != GetPhysics()->GetOrigin() || !axis.Compare( GetPhysics()->GetAxis(), 0.001f ) ) {
++			orgOrigin = at;
++			SetOrigin( at );
++			SetAxis( axis );
++			UpdateVisuals();
++		}
++	}
 +	if ( gameLocal.gameType == GAME_COOP && msg.ReadBits( 1 ) ) {
 +		const unsigned int claims = msg.ReadInt();
 +		const bool picked = gameLocal.localClientNum >= 0 && ( claims & ( 1U << gameLocal.localClientNum ) ) != 0;
@@ -49814,7 +49858,7 @@ index 79c2227..6e5ea16 100644
  		Hide();
  	} else {
  		Show();
-@@ -784,6 +971,14 @@ idItem::ClientReceiveEvent
+@@ -784,6 +1002,14 @@ idItem::ClientReceiveEvent
  bool idItem::ClientReceiveEvent( int event, int time, const idBitMsg &msg ) {
  
  	switch( event ) {
@@ -49829,7 +49873,7 @@ index 79c2227..6e5ea16 100644
  		case EVENT_PICKUP: {
  
  			// play pickup sound
-@@ -837,7 +1032,8 @@ idItem::Event_Touch
+@@ -837,7 +1063,8 @@ idItem::Event_Touch
  ================
  */
  void idItem::Event_Touch( idEntity *other, trace_t *trace ) {
@@ -49839,7 +49883,7 @@ index 79c2227..6e5ea16 100644
  		return;
  	}
  
-@@ -854,6 +1050,20 @@ idItem::Event_Trigger
+@@ -854,6 +1081,20 @@ idItem::Event_Trigger
  ================
  */
  void idItem::Event_Trigger( idEntity *activator ) {
@@ -49860,7 +49904,7 @@ index 79c2227..6e5ea16 100644
  
  	// A story relay reveals the cabinet for a normal touch pickup. It must
  	// never award the weapon remotely or respawn it on a repeat activation.
-@@ -870,9 +1080,32 @@ void idItem::Event_Trigger( idEntity *activator ) {
+@@ -870,9 +1111,32 @@ void idItem::Event_Trigger( idEntity *activator ) {
  
  	if ( !canPickUp && spawnArgs.GetBool( "triggerFirst" ) ) {
  		canPickUp = true;
@@ -49893,7 +49937,7 @@ index 79c2227..6e5ea16 100644
  	if ( activator && activator->IsType( idPlayer::Type ) ) {
  		Pickup( static_cast<idPlayer *>( activator ) );
  	}
-@@ -884,7 +1117,7 @@ idItem::Event_Respawn
+@@ -884,7 +1148,7 @@ idItem::Event_Respawn
  ================
  */
  void idItem::Event_Respawn( void ) {
@@ -49902,7 +49946,7 @@ index 79c2227..6e5ea16 100644
  		ServerSendEvent( EVENT_RESPAWN, NULL, false, -1 );
  	}
  	BecomeActive( TH_THINK );
-@@ -903,7 +1136,7 @@ idItem::Event_RespawnFx
+@@ -903,7 +1167,7 @@ idItem::Event_RespawnFx
  ================
  */
  void idItem::Event_RespawnFx( void ) {
@@ -49911,7 +49955,7 @@ index 79c2227..6e5ea16 100644
  		ServerSendEvent( EVENT_RESPAWNFX, NULL, false, -1 );
  	}
  	const char *sfx = spawnArgs.GetString( "fxRespawn" );
-@@ -978,6 +1211,11 @@ bool idItemPowerup::GiveToPlayer( idPlayer *player ) {
+@@ -978,6 +1242,11 @@ bool idItemPowerup::GiveToPlayer( idPlayer *player ) {
  	if ( player->spectating ) {
  		return false;
  	}
@@ -49923,7 +49967,7 @@ index 79c2227..6e5ea16 100644
  	player->GivePowerUp( type, time * 1000 );
  	if ( type == BERSERK ) CampaignHordes::BerserkPickup( name, player );
  	return true;
-@@ -1033,6 +1271,7 @@ idObjective::Spawn
+@@ -1033,6 +1302,7 @@ idObjective::Spawn
  */
  void idObjective::Spawn( void ) {
  	Hide();
@@ -49931,7 +49975,7 @@ index 79c2227..6e5ea16 100644
  	PostEventMS( &EV_CamShot, 250 );
  }
  
-@@ -1077,8 +1316,17 @@ static bool OwnsObjectiveNotice( idPlayer *player, const idDict &args, int kind
+@@ -1077,8 +1347,17 @@ static bool OwnsObjectiveNotice( idPlayer *player, const idDict &args, int kind
  }
  
  void idObjective::Event_Trigger( idEntity *activator ) {
@@ -49950,7 +49994,7 @@ index 79c2227..6e5ea16 100644
  
  		//Pickup( player );
  
-@@ -1113,7 +1361,6 @@ void idObjective::Event_Trigger( idEntity *activator ) {
+@@ -1113,7 +1392,6 @@ void idObjective::Event_Trigger( idEntity *activator ) {
  						}
  					}
  				}
@@ -49958,7 +50002,7 @@ index 79c2227..6e5ea16 100644
  				PostEventMS( &EV_GetPlayerPos, 2000 );
  			}
  		}
-@@ -1129,7 +1376,11 @@ void idObjective::Event_GetPlayerPos() {
+@@ -1129,7 +1407,11 @@ void idObjective::Event_GetPlayerPos() {
  	idPlayer *player = gameLocal.GetLocalPlayer();
  	if ( player ) {
  		playerPos = player->GetPhysics()->GetOrigin();
@@ -49971,7 +50015,7 @@ index 79c2227..6e5ea16 100644
  	}
  }
  
-@@ -1157,11 +1408,83 @@ void idObjective::Event_HideObjective(idEntity *e) {
+@@ -1157,13 +1439,85 @@ void idObjective::Event_HideObjective(idEntity *e) {
  		idVec3 v = player->GetPhysics()->GetOrigin() - playerPos;
  		if ( v.Length() > 64.0f ) {
  			player->HideObjective();
@@ -50033,10 +50077,10 @@ index 79c2227..6e5ea16 100644
 +				}
 +				CS_PostEventMS( &EV_GetPlayerPos, 2000 );
 +			}
-+		}
-+	}
-+}
-+
+ 		}
+ 	}
+ }
+ 
 +/*
 +================
 +idObjective::ClientReceiveEvent
@@ -50048,16 +50092,18 @@ index 79c2227..6e5ea16 100644
 +		case EVENT_TRIGGER: {
 +			CS_Event_Trigger(NULL);
 +			return true;
- 		}
++		}
 +		default:
 +			break;
- 	}
++	}
 +
 +	return idItem::ClientReceiveEvent( event, time, msg );
- }
- 
++}
++
  /*
-@@ -1196,6 +1519,16 @@ bool idVideoCDItem::GiveToPlayer( idPlayer *player ) {
+ ===============================================================================
+ 
+@@ -1196,6 +1550,16 @@ bool idVideoCDItem::GiveToPlayer( idPlayer *player ) {
  	return true;
  }
  
@@ -50074,7 +50120,7 @@ index 79c2227..6e5ea16 100644
  /*
  ===============================================================================
  
-@@ -1213,9 +1546,28 @@ idPDAItem::GiveToPlayer
+@@ -1213,9 +1577,28 @@ idPDAItem::GiveToPlayer
  ================
  */
  bool idPDAItem::GiveToPlayer(idPlayer *player) {
@@ -50104,7 +50150,7 @@ index 79c2227..6e5ea16 100644
  	}
  	return true;
  }
-@@ -1242,6 +1594,7 @@ idMoveableItem::idMoveableItem() {
+@@ -1242,6 +1625,7 @@ idMoveableItem::idMoveableItem() {
  	trigger = NULL;
  	smoke = NULL;
  	smokeTime = 0;
@@ -50112,7 +50158,7 @@ index 79c2227..6e5ea16 100644
  }
  
  /*
-@@ -1389,8 +1742,9 @@ idMoveableItem::Pickup
+@@ -1389,8 +1773,9 @@ idMoveableItem::Pickup
  ================
  */
  bool idMoveableItem::Pickup( idPlayer *player ) {
@@ -50123,7 +50169,7 @@ index 79c2227..6e5ea16 100644
  		trigger->SetContents( 0 );
  	}
  	return ret;
-@@ -1529,6 +1883,7 @@ idMoveableItem::WriteToSnapshot
+@@ -1529,6 +1914,7 @@ idMoveableItem::WriteToSnapshot
  */
  void idMoveableItem::WriteToSnapshot( idBitMsgDelta &msg ) const {
  	physicsObj.WriteToSnapshot( msg );
@@ -50131,7 +50177,7 @@ index 79c2227..6e5ea16 100644
  }
  
  /*
-@@ -1538,6 +1893,7 @@ idMoveableItem::ReadFromSnapshot
+@@ -1538,6 +1924,7 @@ idMoveableItem::ReadFromSnapshot
  */
  void idMoveableItem::ReadFromSnapshot( const idBitMsgDelta &msg ) {
  	physicsObj.ReadFromSnapshot( msg );
@@ -50139,7 +50185,7 @@ index 79c2227..6e5ea16 100644
  	if ( msg.HasChanged() ) {
  		UpdateVisuals();
  	}
-@@ -1594,9 +1950,28 @@ idMoveablePDAItem::GiveToPlayer
+@@ -1594,9 +1981,28 @@ idMoveablePDAItem::GiveToPlayer
  ================
  */
  bool idMoveablePDAItem::GiveToPlayer(idPlayer *player) {
@@ -50169,7 +50215,7 @@ index 79c2227..6e5ea16 100644
  	}
  	return true;
  }
-@@ -1639,6 +2014,11 @@ idItemRemover::Event_Trigger
+@@ -1639,6 +2045,11 @@ idItemRemover::Event_Trigger
  ================
  */
  void idItemRemover::Event_Trigger( idEntity *activator ) {
@@ -50181,7 +50227,7 @@ index 79c2227..6e5ea16 100644
  	if ( activator->IsType( idPlayer::Type ) ) {
  		RemoveItem( static_cast<idPlayer *>(activator) );
  	}
-@@ -1692,6 +2072,7 @@ idObjectiveComplete::Spawn
+@@ -1692,6 +2103,7 @@ idObjectiveComplete::Spawn
  */
  void idObjectiveComplete::Spawn( void ) {
  	spawnArgs.SetBool( "objEnabled", false );
@@ -50189,7 +50235,7 @@ index 79c2227..6e5ea16 100644
  	Hide();
  }
  
-@@ -1701,11 +2082,27 @@ idObjectiveComplete::Event_Trigger
+@@ -1701,11 +2113,27 @@ idObjectiveComplete::Event_Trigger
  ================
  */
  void idObjectiveComplete::Event_Trigger( idEntity *activator ) {
@@ -50218,7 +50264,7 @@ index 79c2227..6e5ea16 100644
  		RemoveItem( player );
  
  		if ( spawnArgs.GetString( "inv_objective", NULL ) ) {
-@@ -1729,7 +2126,11 @@ void idObjectiveComplete::Event_GetPlayerPos() {
+@@ -1729,7 +2157,11 @@ void idObjectiveComplete::Event_GetPlayerPos() {
  	idPlayer *player = gameLocal.GetLocalPlayer();
  	if ( player ) {
  		playerPos = player->GetPhysics()->GetOrigin();
@@ -50231,7 +50277,7 @@ index 79c2227..6e5ea16 100644
  	}
  }
  
-@@ -1751,7 +2152,59 @@ void idObjectiveComplete::Event_HideObjective( idEntity *e ) {
+@@ -1751,7 +2183,59 @@ void idObjectiveComplete::Event_HideObjective( idEntity *e ) {
  			player->HideObjective();
  			PostEventMS( &EV_Remove, 0 );
  		} else {
@@ -50241,9 +50287,9 @@ index 79c2227..6e5ea16 100644
 +			} else {
 +				PostEventMS( &EV_HideObjective, 100, player );
 +			}
-+		}
-+	}
-+}
+ 		}
+ 	}
+ }
 +
 +/*
 +================
@@ -50285,13 +50331,13 @@ index 79c2227..6e5ea16 100644
 +		case EVENT_TRIGGER: {
 +			CS_Event_Trigger(NULL);
 +			return true;
- 		}
++		}
 +		default:
 +			break;
- 	}
++	}
 +
 +	return idEntity::ClientReceiveEvent( event, time, msg );
- }
++}
 diff --git a/Doom3Reprisal/source/neo/game/Item.h b/Doom3Reprisal/source/neo/game/Item.h
 index 98c80a8..c8fd0b7 100644
 --- a/Doom3Reprisal/source/neo/game/Item.h
@@ -50617,7 +50663,7 @@ index c627fec..634302e 100644
  	};
  
 diff --git a/Doom3Reprisal/source/neo/game/MarineHelmet.cpp b/Doom3Reprisal/source/neo/game/MarineHelmet.cpp
-index fd9cd45..fc337cc 100644
+index fd9cd45..75af63d 100644
 --- a/Doom3Reprisal/source/neo/game/MarineHelmet.cpp
 +++ b/Doom3Reprisal/source/neo/game/MarineHelmet.cpp
 @@ -4,7 +4,11 @@
@@ -50658,7 +50704,7 @@ index fd9cd45..fc337cc 100644
  idAnimator hands;
  idRenderModel *shell;
  const idDeclSkin *skin;
-@@ -144,7 +160,73 @@ void WeatherShell( const idPlayer &player, const renderEntity_t &hat, Wearer &w
+@@ -144,7 +160,74 @@ void WeatherShell( const idPlayer &player, const renderEntity_t &hat, Wearer &w
  	}
  }
  
@@ -50720,6 +50766,7 @@ index fd9cd45..fc337cc 100644
 +		idPlayer *p = i < gameLocal.numClients && gameLocal.entities[i] ? gameLocal.GetClientByNum( i ) : NULL;
 +		if ( !p || !PresentHead( *p, bareHeads[i] ) ) Free( bareHeads[i].handle );
 +		if ( p && i != gameLocal.localClientNum ) p->PresentPartnerCan();
++		if ( p && i != gameLocal.localClientNum ) p->PresentPartnerShield();
 +	}
 +}
 +
@@ -50733,7 +50780,7 @@ index fd9cd45..fc337cc 100644
  	for ( int i = wearers.Num() - 1; i >= 0; --i ) {
  		Wearer &w = wearers[i];
  		idAnimatedEntity *e = w.entity.GetEntity();
-@@ -153,9 +235,10 @@ void PresentWearers( idPlayer &player ) {
+@@ -153,9 +236,10 @@ void PresentWearers( idPlayer &player ) {
  			wearers.RemoveIndex( i );
  			continue;
  		}
@@ -50745,7 +50792,7 @@ index fd9cd45..fc337cc 100644
  			e->GetRenderEntity()->handSkin = player.GetRenderEntity()->handSkin;
  			e->BecomeActive( TH_UPDATEVISUALS );
  		}
-@@ -190,12 +273,12 @@ void PresentWearers( idPlayer &player ) {
+@@ -190,12 +274,12 @@ void PresentWearers( idPlayer &player ) {
  }
  
  bool MarineHelmet::Busy( const idPlayer &player ) {
@@ -50760,7 +50807,7 @@ index fd9cd45..fc337cc 100644
  }
  
  void MarineHelmet::InitPlayer( idPlayer &player, bool fromSave ) {
-@@ -253,8 +336,13 @@ void MarineHelmet::Store( const idPlayer &player, idDict &info ) {
+@@ -253,8 +337,13 @@ void MarineHelmet::Store( const idPlayer &player, idDict &info ) {
  	info.SetInt( wearKey, player.spawnArgs.GetInt(wearKey) );
  }
  
@@ -50776,7 +50823,7 @@ index fd9cd45..fc337cc 100644
  	     gameLocal.FindEntity( pickupName ) ) return;
  	idPlayer *player = gameLocal.GetLocalPlayer();
  	if ( player && player->spawnArgs.GetBool( collected ) ) return;
-@@ -281,25 +369,55 @@ void MarineHelmet::PlacePickup() {
+@@ -281,25 +370,55 @@ void MarineHelmet::PlacePickup() {
  }
  
  bool MarineHelmet::PickUp( idPlayer &player ) {
@@ -50836,7 +50883,7 @@ index fd9cd45..fc337cc 100644
  	}
  	if ( elapsed >= finishTime || player->health <= 0 ) {
  		player->spawnArgs.SetBool( owned, true );
-@@ -309,7 +427,7 @@ void MarineHelmet::Update( idPlayer *player ) {
+@@ -309,7 +428,7 @@ void MarineHelmet::Update( idPlayer *player ) {
  }
  
  void MarineHelmet::Track( idAnimatedEntity &entity ) {
@@ -50845,7 +50892,7 @@ index fd9cd45..fc337cc 100644
  	const idRenderModel *model = entity.GetRenderEntity()->hModel;
  	const char *name = model ? model->Name() : "";
  	const bool separate = !idStr::Icmp( name, "models/md5/heads/player/player.md5mesh" );
-@@ -336,8 +454,9 @@ void MarineHelmet::Track( idAnimatedEntity &entity ) {
+@@ -336,8 +455,9 @@ void MarineHelmet::Track( idAnimatedEntity &entity ) {
  }
  
  void MarineHelmet::Present( idPlayer &player, const renderView_t &view ) {
@@ -50856,7 +50903,7 @@ index fd9cd45..fc337cc 100644
  	if ( !Busy( player ) || view.viewID != player.entityNumber + 1 || pm_thirdPerson.GetBool() ||
  	     player.GetPrivateCameraView() || gameLocal.GetCamera() || !player.CanShowWeaponViewmodel() ) {
  		Free( handsHandle );
-@@ -390,6 +509,11 @@ float MarineHelmet::VisorShade( const idPlayer &player ) {
+@@ -390,6 +510,11 @@ float MarineHelmet::VisorShade( const idPlayer &player ) {
  void MarineHelmet::Clear() {
  	for ( int i = 0; i < wearers.Num(); ++i ) Free( wearers[i].handle );
  	wearers.Clear();
@@ -53791,7 +53838,7 @@ index 15fc2eb..baa2f8d 100644
  
  ID_INLINE idMultiplayerGame::gameState_t idMultiplayerGame::GetGameState( void ) const {
 diff --git a/Doom3Reprisal/source/neo/game/Player.cpp b/Doom3Reprisal/source/neo/game/Player.cpp
-index 998e625..e1d8931 100644
+index 998e625..7c67ff5 100644
 --- a/Doom3Reprisal/source/neo/game/Player.cpp
 +++ b/Doom3Reprisal/source/neo/game/Player.cpp
 @@ -2,7 +2,7 @@
@@ -56183,7 +56230,24 @@ index 998e625..e1d8931 100644
  	if ( !fl.takedamage || noclip || spectating || gameLocal.inCinematic ) {
  		return SHIELD_MISS;
  	}
-@@ -12357,7 +13432,7 @@ void idPlayer::SetLastHitTime( int time ) {
+@@ -11358,7 +12433,7 @@ idPlayer::shieldHit_t idPlayer::DamageWithOrigin( idEntity *inflictor, idEntity
+ 				if ( reacted && !pounce ) {
+ 					shieldCoilFlashUntil = HasWeaponModule(SHIELD_COIL_OWNER) ? gameLocal.time+SHIELD_COIL_FLASH_MS : shieldCoilFlashUntil;
+ 					if ( !CombatSteroid(*this,MED_COUNTERSTRIKE) )
+-						StartSoundShader(declManager->FindSound("remake_shield_melee"),SND_CHANNEL_BODY3,0,false,NULL);
++						StartSoundShader(declManager->FindSound("remake_shield_melee"),SND_CHANNEL_BODY3,0,CoopScenery::Host(),NULL);
+ 				}
+ 				const bool counter = CombatSteroid( *this, MED_COUNTERSTRIKE );
+ 				if ( reacted || counter ) parryUntil = 0;
+@@ -11372,6 +12447,7 @@ idPlayer::shieldHit_t idPlayer::DamageWithOrigin( idEntity *inflictor, idEntity
+ 		     damage < beforeBlock && HasWeaponModule( SHIELD_COIL_OWNER ) ) {
+ 			shieldCoilFlashUntil = gameLocal.time + SHIELD_COIL_FLASH_MS;
+ 			shieldCoilNextLightUpdate = 0;
++			SendCoopShield( NULL );
+ 			towardSource.Normalize();
+ 			striker->Damage( this, this, towardSource, "damage_reprisal_shield_coil", 1.0f, INVALID_JOINT );
+ 		}
+@@ -12357,7 +13433,7 @@ void idPlayer::SetLastHitTime( int time ) {
  		// level start and inits
  		return;
  	}
@@ -56192,7 +56256,7 @@ index 998e625..e1d8931 100644
  		lastSndHitTime = time;
  		StartSound( "snd_hit_feedback", SND_CHANNEL_ANY, SSF_PRIVATE_SOUND, false, NULL );
  	}
-@@ -12718,6 +13793,12 @@ idPlayer::ClientPredictionThink
+@@ -12718,6 +13794,12 @@ idPlayer::ClientPredictionThink
  ================
  */
  void idPlayer::ClientPredictionThink( void ) {
@@ -56205,7 +56269,7 @@ index 998e625..e1d8931 100644
  	renderEntity_t *headRenderEnt;
  
  	oldFlags = usercmd.flags;
-@@ -12730,17 +13811,35 @@ void idPlayer::ClientPredictionThink( void ) {
+@@ -12730,17 +13812,35 @@ void idPlayer::ClientPredictionThink( void ) {
  		usercmd.buttons &= ~BUTTON_ATTACK;
  	}
  
@@ -56244,7 +56308,7 @@ index 998e625..e1d8931 100644
  
  	if ( gameLocal.isNewFrame ) {
  		if ( ( usercmd.flags & UCF_IMPULSE_SEQUENCE ) != ( oldFlags & UCF_IMPULSE_SEQUENCE ) ) {
-@@ -12748,11 +13847,17 @@ void idPlayer::ClientPredictionThink( void ) {
+@@ -12748,11 +13848,17 @@ void idPlayer::ClientPredictionThink( void ) {
  		}
  	}
  
@@ -56264,7 +56328,7 @@ index 998e625..e1d8931 100644
  
  	// update the smoothed view angles
  	if ( gameLocal.framenum >= smoothedFrame && entityNumber != gameLocal.localClientNum ) {
-@@ -12765,22 +13870,37 @@ void idPlayer::ClientPredictionThink( void ) {
+@@ -12765,22 +13871,37 @@ void idPlayer::ClientPredictionThink( void ) {
  		}
  		smoothedAngles = viewAngles;
  	}
@@ -56306,7 +56370,7 @@ index 998e625..e1d8931 100644
  		UpdateConditions();
  		UpdateAnimState();
  		CheckBlink();
-@@ -12789,17 +13909,49 @@ void idPlayer::ClientPredictionThink( void ) {
+@@ -12789,17 +13910,53 @@ void idPlayer::ClientPredictionThink( void ) {
  	// clear out our pain flag so we can tell if we recieve any damage between now and the next time we think
  	AI_PAIN = false;
  
@@ -56335,7 +56399,11 @@ index 998e625..e1d8931 100644
 -
 +	if ( CoopScenery::Coop() && weapon.GetEntity() ) weapon.GetEntity()->FinishPhaseFrame();
 +
-+	if ( gameLocal.gameType == GAME_COOP && gameLocal.isNewFrame ) UpdateArmorFlashlight();
++	if ( gameLocal.gameType == GAME_COOP && gameLocal.isNewFrame ) {
++		// The server owns the guard and the holster. The pose of the plate is worked out here.
++		UpdateShieldPose();
++		UpdateArmorFlashlight();
++	}
 +	if (gameLocal.mpGame.IsGametypeCoopBased() && gameLocal.isNewFrame) {
 +
 +		if (g_clientsideDamage.GetBool() && playerDamageReceived > 0 && gameLocal.localClientNum == this->entityNumber  ) {
@@ -56362,7 +56430,16 @@ index 998e625..e1d8931 100644
  	UpdateHud();
  
  	if ( gameLocal.isNewFrame ) {
-@@ -12839,7 +13991,7 @@ void idPlayer::ClientPredictionThink( void ) {
+@@ -12822,7 +13979,7 @@ void idPlayer::ClientPredictionThink( void ) {
+ 		}
+ 	}
+ 
+-	if ( gameLocal.isMultiplayer || g_showPlayerShadow.GetBool() ) {
++	if ( ( gameLocal.isMultiplayer && !ShieldInView() ) || g_showPlayerShadow.GetBool() ) {
+ 		renderEntity.suppressShadowInViewID	= 0;
+ 		if ( headRenderEnt ) {
+ 			headRenderEnt->suppressShadowInViewID = 0;
+@@ -12839,7 +13996,7 @@ void idPlayer::ClientPredictionThink( void ) {
  		headRenderEnt->suppressShadowInLightID = LIGHTID_VIEW_MUZZLE_FLASH + entityNumber;
  	}
  
@@ -56371,7 +56448,7 @@ index 998e625..e1d8931 100644
  		UpdateAnimation();
  	}
  
-@@ -12847,7 +13999,14 @@ void idPlayer::ClientPredictionThink( void ) {
+@@ -12847,7 +14004,14 @@ void idPlayer::ClientPredictionThink( void ) {
  		DrawPlayerIcons();
  	}
  
@@ -56387,7 +56464,7 @@ index 998e625..e1d8931 100644
  
  	UpdateDamageEffects();
  
-@@ -12896,6 +14055,7 @@ bool idPlayer::GetPhysicsToVisualTransform( idVec3 &origin, idMat3 &axis ) {
+@@ -12896,6 +14060,7 @@ bool idPlayer::GetPhysicsToVisualTransform( idVec3 &origin, idMat3 &axis ) {
  
  		axis = idAngles( 0.0f, smoothedAngles.yaw, 0.0f ).ToMat3();
  		origin = ( smoothedOrigin - GetPhysics()->GetOrigin() ) * axis.Transpose();
@@ -56395,7 +56472,7 @@ index 998e625..e1d8931 100644
  
  	} else {
  
-@@ -12938,6 +14098,213 @@ bool idPlayer::GetPhysicsToSoundTransform( idVec3 &origin, idMat3 &axis ) {
+@@ -12938,6 +14103,213 @@ bool idPlayer::GetPhysicsToSoundTransform( idVec3 &origin, idMat3 &axis ) {
  idPlayer::WriteToSnapshot
  ================
  */
@@ -56609,7 +56686,7 @@ index 998e625..e1d8931 100644
  void idPlayer::WriteToSnapshot( idBitMsgDelta &msg ) const {
  	physicsObj.WriteToSnapshot( msg );
  	WriteBindToSnapshot( msg );
-@@ -12950,12 +14317,75 @@ void idPlayer::WriteToSnapshot( idBitMsgDelta &msg ) const {
+@@ -12950,12 +14322,75 @@ void idPlayer::WriteToSnapshot( idBitMsgDelta &msg ) const {
  	msg.WriteShort( lastDamageLocation );
  	msg.WriteBits( idealWeapon, idMath::BitsForInteger( MAX_WEAPONS ) );
  	msg.WriteBits( inventory.weapons, MAX_WEAPONS );
@@ -56686,7 +56763,7 @@ index 998e625..e1d8931 100644
  }
  
  /*
-@@ -12964,8 +14394,9 @@ idPlayer::ReadFromSnapshot
+@@ -12964,8 +14399,9 @@ idPlayer::ReadFromSnapshot
  ================
  */
  void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
@@ -56698,7 +56775,7 @@ index 998e625..e1d8931 100644
  
  	if ( snapshotSequence - lastSnapshotSequence > 1 ) {
  		stateHitch = true;
-@@ -12978,31 +14409,183 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
+@@ -12978,31 +14414,183 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
  
  	physicsObj.ReadFromSnapshot( msg );
  	ReadBindFromSnapshot( msg );
@@ -56891,7 +56968,7 @@ index 998e625..e1d8931 100644
  	// if not a local client assume the client has all ammo types
  	if ( entityNumber != gameLocal.localClientNum ) {
  		for( i = 0; i < AMMO_NUMTYPES; i++ ) {
-@@ -13016,6 +14599,7 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
+@@ -13016,6 +14604,7 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
  			UpdateDeathSkin( true );
  		}
  		// die
@@ -56899,7 +56976,7 @@ index 998e625..e1d8931 100644
  		AI_DEAD = true;
  		ClearPowerUps();
  		SetAnimState( ANIMCHANNEL_LEGS, "Legs_Death", 4 );
-@@ -13034,8 +14618,11 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
+@@ -13034,8 +14623,11 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
  			weapon.GetEntity()->OwnerDied();
  		}
  	} else if ( oldHealth <= 0 && health > 0 ) {
@@ -56912,7 +56989,7 @@ index 998e625..e1d8931 100644
  		StopRagdoll();
  		SetPhysics( &physicsObj );
  		physicsObj.EnableClip();
-@@ -13044,8 +14631,18 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
+@@ -13044,8 +14636,18 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
  		if ( stateHitch ) {
  			lastDmgTime = gameLocal.time;
  		} else {
@@ -56933,7 +57010,7 @@ index 998e625..e1d8931 100644
  			if ( def ) {
  				playerView.DamageImpulse( lastDamageDir * viewAxis.Transpose(), &def->dict );
  				AI_PAIN = Pain( NULL, NULL, oldHealth - health, lastDamageDir, lastDamageLocation );
-@@ -13066,11 +14663,14 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
+@@ -13066,11 +14668,14 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
  		physicsObj.EnableClip();
  		SetCombatContents( true );
  	}
@@ -56949,7 +57026,7 @@ index 998e625..e1d8931 100644
  		idealWeapon = newIdealWeapon;
  		UpdateHudWeapon();
  	}
-@@ -13095,7 +14695,7 @@ void idPlayer::WritePlayerStateToSnapshot( idBitMsgDelta &msg ) const {
+@@ -13095,7 +14700,7 @@ void idPlayer::WritePlayerStateToSnapshot( idBitMsgDelta &msg ) const {
  	msg.WriteByte( bobCycle );
  	msg.WriteInt( stepUpTime );
  	msg.WriteFloat( stepUpDelta );
@@ -56958,7 +57035,7 @@ index 998e625..e1d8931 100644
  	msg.WriteByte( inventory.armor );
  
  	for( i = 0; i < AMMO_NUMTYPES; i++ ) {
-@@ -13114,10 +14714,16 @@ idPlayer::ReadPlayerStateFromSnapshot
+@@ -13114,10 +14719,16 @@ idPlayer::ReadPlayerStateFromSnapshot
  void idPlayer::ReadPlayerStateFromSnapshot( const idBitMsgDelta &msg ) {
  	int i, ammo;
  
@@ -56979,7 +57056,7 @@ index 998e625..e1d8931 100644
  	inventory.armor = msg.ReadByte();
  
  	for( i = 0; i < AMMO_NUMTYPES; i++ ) {
-@@ -13144,8 +14750,13 @@ bool idPlayer::ServerReceiveEvent( int event, int time, const idBitMsg &msg ) {
+@@ -13144,8 +14755,13 @@ bool idPlayer::ServerReceiveEvent( int event, int time, const idBitMsg &msg ) {
  
  	// client->server events
  	switch( event ) {
@@ -56994,7 +57071,7 @@ index 998e625..e1d8931 100644
  			return true;
  		}
  		default: {
-@@ -13164,6 +14775,59 @@ bool idPlayer::ClientReceiveEvent( int event, int time, const idBitMsg &msg ) {
+@@ -13164,6 +14780,77 @@ bool idPlayer::ClientReceiveEvent( int event, int time, const idBitMsg &msg ) {
  	bool start;
  
  	switch ( event ) {
@@ -57042,6 +57119,24 @@ index 998e625..e1d8931 100644
 +			PlayMeleeAnimation();
 +			return true;
 +		}
++		case EVENT_COOP_SHIELD: {
++			if ( msg.ReadBits( 1 ) ) {
++				shieldCoilFlashUntil = gameLocal.time + SHIELD_COIL_FLASH_MS;
++				shieldCoilNextLightUpdate = 0;
++				return true;
++			}
++			shieldImpact_t &impact = shieldImpacts[nextShieldImpact];
++			nextShieldImpact = ( nextShieldImpact + 1 ) % MAX_SHIELD_IMPACTS;
++			for ( int i = 0; i < 3; ++i ) impact.contact[i] = msg.ReadFloat();
++			for ( int i = 0; i < 3; ++i ) impact.spray[i] = msg.ReadFloat();
++			for ( int i = 0; i < 3; ++i ) impact.color[i] = msg.ReadFloat();
++			impact.force = msg.ReadFloat();
++			impact.ballistic = msg.ReadBits( 1 ) != 0;
++			if ( msg.ReadBits( 1 ) ) shieldFireFlashUntil = gameLocal.time + SHIELD_FIRE_FLASH_MS;
++			impact.diversity = gameLocal.random.RandomFloat();
++			impact.time = shieldLastImpact = gameLocal.time;
++			return true;
++		}
 +		case EVENT_COOP_FINISHER_KEY: {
 +			char key[32], value[64];
 +			msg.ReadString( key, sizeof( key ) );
@@ -57054,7 +57149,7 @@ index 998e625..e1d8931 100644
  		case EVENT_EXIT_TELEPORTER:
  			Event_ExitTeleporter();
  			return true;
-@@ -13261,6 +14925,7 @@ idPlayer::ShowTip
+@@ -13261,6 +14948,7 @@ idPlayer::ShowTip
  ===============
  */
  void idPlayer::ShowTip( const char *title, const char *tip, bool autoHide ) {
@@ -57062,7 +57157,7 @@ index 998e625..e1d8931 100644
  	if ( tipUp ) {
  		return;
  	}
-@@ -13474,7 +15139,21 @@ bool idPlayer::NeedsIcon( void ) {
+@@ -13474,7 +15162,21 @@ bool idPlayer::NeedsIcon( void ) {
  
  void idPlayer::InterpolateRenderView( renderView_t& view ) const
  {
@@ -57084,7 +57179,7 @@ index 998e625..e1d8931 100644
  	if( fraction >= 1.0f || view.viewID != entityNumber + 1 || view.viewID != previousViewID )
  	{
  		return;
-@@ -13494,11 +15173,13 @@ void idPlayer::InterpolateRenderView( renderView_t& view ) const
+@@ -13494,11 +15196,13 @@ void idPlayer::InterpolateRenderView( renderView_t& view ) const
  
  
  bool idPlayer::HasMeleeControl() const {
@@ -57100,7 +57195,7 @@ index 998e625..e1d8931 100644
  	       !gameLocal.inCinematic && !privateCameraView && !gameLocal.GetCamera() && influenceActive == INFLUENCE_NONE;
  }
  
-@@ -13549,14 +15230,14 @@ bool idPlayer::SupportsOffhandItem( int slot ) const {
+@@ -13549,14 +15253,14 @@ bool idPlayer::SupportsOffhandItem( int slot ) const {
  // pickups, and dual wield continue to use their original, narrower allowlist.
  bool idPlayer::ShieldShotgun( int slot ) const {
  	if(!(cvarSystem->GetCVarBool("g_allowBreach") && cvarSystem->GetCVarInteger("g_campaignStyle")!=2)) return false;
@@ -57117,7 +57212,7 @@ index 998e625..e1d8931 100644
  }
  
  bool idPlayer::HasSecurityShieldEquipped() const {
-@@ -13653,7 +15334,7 @@ void idPlayer::UpdateShieldGuard()
+@@ -13653,7 +15357,7 @@ void idPlayer::UpdateShieldGuard()
  	const bool togglePressed = usercmd.impulse == IMPULSE_31 && ( ( usercmd.flags ^ oldFlags ) & UCF_IMPULSE_SEQUENCE );
  	// Guard evaluation precedes the weapon script by one tick. Cover both
  	// the initial trigger and the entire Fire state, including recovery.
@@ -57126,7 +57221,7 @@ index 998e625..e1d8931 100644
  	const bool swinging = axe && weapon.GetEntity() &&
  		(weapon.GetEntity()->AxeSwingActive() || ((usercmd.buttons & BUTTON_ATTACK) && !ShieldBashActive() &&
  		 weapon.GetEntity()->IsReady() && !ActiveGui() && !focusCharacter && !hiddenWeapon && quickStart<0));
-@@ -13663,7 +15344,7 @@ void idPlayer::UpdateShieldGuard()
+@@ -13663,7 +15367,7 @@ void idPlayer::UpdateShieldGuard()
  		// An equipped shield still uses the same button to guard.
  		// With the plate stowed, reserve the offhand input for the launcher,
  		// including on an empty chamber. The shield key still equips it.
@@ -57135,7 +57230,7 @@ index 998e625..e1d8931 100644
  			HasWeaponModule( "reprisal_reaper_launcher_owned" );
  		if ( shieldStowed && !axe && !launcher && !CanUseGauss() && !ShieldShotgun(currentWeapon) ) ToggleSecurityShield();
  		// Check the press even if the shield is still drawing and stamina is regenerating.
-@@ -13692,6 +15373,18 @@ void idPlayer::UpdateShieldGuard()
+@@ -13692,6 +15396,18 @@ void idPlayer::UpdateShieldGuard()
  		parryUntil = 0;
  	} else if ( pressed ) {
  		parryUntil = gameLocal.time + SHIELD_PARRY_MS;
@@ -57154,7 +57249,51 @@ index 998e625..e1d8931 100644
  	}
  	const float dt = Max( 0, gameLocal.time - gameLocal.previousTime );
  	const bool committed = bashing && (gameLocal.time - meleeStartTime) * KickRate( spawnArgs ) <
-@@ -14331,6 +16024,47 @@ static void SubmitHeldModel( renderEntity_t& model, int& handle )
+@@ -14244,6 +15960,31 @@ void idPlayer::AddShieldImpact( const idVec3 &ray, float force, const idVec3 &co
+ 	}
+ 	impact.color = color;
+ 	impact.diversity = random.RandomFloat();
++	SendCoopShield( &impact );
++}
++
++// A blow against the plate, or without one the discharge of its coil.
++void idPlayer::SendCoopShield( const shieldImpact_t *impact ) {
++	if ( !CoopScenery::Host() ) return;
++	idBitMsg msg;
++	byte buffer[MAX_EVENT_PARAM_SIZE];
++	msg.Init( buffer, sizeof( buffer ) );
++	msg.WriteBits( !impact, 1 );
++	if ( impact ) {
++		for ( int i = 0; i < 3; ++i ) msg.WriteFloat( impact->contact[i] );
++		for ( int i = 0; i < 3; ++i ) msg.WriteFloat( impact->spray[i] );
++		for ( int i = 0; i < 3; ++i ) msg.WriteFloat( impact->color[i] );
++		msg.WriteFloat( impact->force );
++		msg.WriteBits( impact->ballistic, 1 );
++		msg.WriteBits( shieldFireFlashUntil > gameLocal.time, 1 );
++	}
++	ServerSendEvent( EVENT_COOP_SHIELD, &msg, false, -1 );
++}
++
++void idPlayer::PresentPartnerShield() {
++	renderView_t outside = {};
++	outside.viewID = -1;
++	PresentSecurityShield( outside );
+ }
+ 
+ idPlayer::shieldHit_t idPlayer::AbsorbShieldHit( const idVec3 &towardSource, int &damage, float force, const idDict *projectile, const idVec3 *contact, bool perfect, bool ballistic, bool melee, bool cyber, bool debris )
+@@ -14306,9 +16047,9 @@ idPlayer::shieldHit_t idPlayer::AbsorbShieldHit( const idVec3 &towardSource, int
+ 	shieldLastImpact = gameLocal.time;
+ 	spawnArgs.SetInt( "shield_last_impact", shieldLastImpact );
+ 	// Keep the confirmation ring audible through the next regular impact in a burst.
+-	StartSoundShader( declManager->FindSound( sound ), perfect ? SND_CHANNEL_SHIELD_PARRY : SND_CHANNEL_SHIELD, 0, false, NULL );
++	StartSoundShader( declManager->FindSound( sound ), perfect ? SND_CHANNEL_SHIELD_PARRY : SND_CHANNEL_SHIELD, 0, CoopScenery::Host(), NULL );
+ 	if ( melee && damage < incoming && HasWeaponModule(SHIELD_COIL_OWNER) ) {
+-		StartSoundShader( declManager->FindSound( "reprisal_shield_coil_contact" ), SND_CHANNEL_ANY, 0, false, NULL );
++		StartSoundShader( declManager->FindSound( "reprisal_shield_coil_contact" ), SND_CHANNEL_ANY, 0, CoopScenery::Host(), NULL );
+ 	}
+ 	if ( !CheckShieldStamina() && spent > 0.f && !gameLocal.isMultiplayer ) {
+ 		handling.broken = gameLocal.time;
+@@ -14331,6 +16072,47 @@ static void SubmitHeldModel( renderEntity_t& model, int& handle )
  	}
  }
  
@@ -57202,7 +57341,7 @@ index 998e625..e1d8931 100644
  void idPlayer::ClearQuickGrenade()
  {
  	// Interrupting the offhand pose after release must not make another grenade ready early.
-@@ -14408,12 +16142,17 @@ void idPlayer::StartQuickGrenade()
+@@ -14408,12 +16190,17 @@ void idPlayer::StartQuickGrenade()
  	StopFiring();
  	quickStart = gameLocal.time;
  	spawnArgs.SetInt( "quick_throw_start", quickStart );
@@ -57221,7 +57360,7 @@ index 998e625..e1d8931 100644
  	// A reload can also start automatically after the press, or be restored from an older save.
  	if ( QuickGrenadeBlocked() ) {
  		ClearQuickGrenade();
-@@ -15060,6 +16799,9 @@ void idPlayer::SetArmorFlashlight( bool enabled, bool audible ) {
+@@ -15060,6 +16847,9 @@ void idPlayer::SetArmorFlashlight( bool enabled, bool audible ) {
  	armorLightOn = ownsArmorFlashlight && mountedFlashlight && enabled;
  	spawnArgs.SetBool( "remake_armor_light", armorLightOn );
  	if ( previous != armorLightOn ) playerView.InvalidateTemporalHistory();
@@ -57231,7 +57370,7 @@ index 998e625..e1d8931 100644
  	if ( audible && previous != armorLightOn ) {
  		StartSoundShader( declManager->FindSound( armorLightOn ? "remake_lamp_on" : "remake_lamp_off" ), SND_CHANNEL_ITEM, 0, false, NULL );
  	}
-@@ -15074,11 +16816,11 @@ void idPlayer::InterruptArmorFlashlight() {
+@@ -15074,11 +16864,11 @@ void idPlayer::InterruptArmorFlashlight() {
  }
  
  void idPlayer::RestoreArmorFlashlight( bool olderSave ) {
@@ -57245,7 +57384,7 @@ index 998e625..e1d8931 100644
  		( inventory.weapons & ( 1 << flashlightSlot ) );
  	ownsArmorFlashlight = spawnArgs.GetBool( "remake_armor_flashlight_owned", legacyOwner ? "1" : "0" );
  	spawnArgs.SetBool( "remake_armor_flashlight_owned", ownsArmorFlashlight );
-@@ -15287,6 +17029,25 @@ void idPlayer::ConfirmKickContact() {
+@@ -15287,6 +17077,25 @@ void idPlayer::ConfirmKickContact() {
  	spawnArgs.SetBool( "remake_kick_contact", true );
  	// Both clips have the same approach. Switch at the current time without restarting the kick.
  	PlayMeleeAnimation();
@@ -57271,7 +57410,7 @@ index 998e625..e1d8931 100644
  }
  
  static float KickCameraPulse( float time, float start, float peak, float end ) {
-@@ -15539,7 +17300,7 @@ static void PoseReaperTrigger( idAnimator &body ) {
+@@ -15539,7 +17348,7 @@ static void PoseReaperTrigger( idAnimator &body ) {
  // using the player's own three aim poses before solving the support arm.
  int idPlayer::ReaperSwitchPose( const idAnimBlend &clip, int now, float &pitch ) const {
  	const bool rifle = currentWeapon == REAPER_SLOT;
@@ -57280,7 +57419,7 @@ index 998e625..e1d8931 100644
  	     health <= 0 || gameLocal.inCinematic || !weapon.GetEntity() ) return 0;
  	const char *name = clip.AnimName();
  	const bool raising = rifle && !idStr::Icmp( name, "machinegun_raise" );
-@@ -15649,10 +17410,10 @@ bool idPlayer::PoseWorldOffhand() {
+@@ -15649,10 +17458,10 @@ bool idPlayer::PoseWorldOffhand() {
  	const float shield = CanPoseShield() ? 1.0f - shieldHolster : 0.0f;
  	idWeapon *dual = dualWeapon.GetEntity();
  	const float blend = dual ? DualDrawFraction( now ) : Max( cube, shield );
@@ -57293,7 +57432,7 @@ index 998e625..e1d8931 100644
  		health>0 && !gameLocal.inCinematic && weapon.GetEntity() && !spawnArgs.FindKey(gloryStyle) &&
  		!idStr::Icmp(spawnArgs.GetString("def_weapon15"),"weapon_reaper");
  	const bool reaching=fixtureKind && abs(fixtureKind)!=Station::DryPalms && abs(fixtureKind)!=Station::Salute && abs(fixtureKind)!=Station::Lean && abs(fixtureKind)!=Station::Stretch && !dual && blend<=0 && HasFixtureControl();
-@@ -16306,15 +18067,49 @@ void idPlayer::StartKick( bool sprint, bool bash ) {
+@@ -16306,15 +18115,49 @@ void idPlayer::StartKick( bool sprint, bool bash ) {
  	spawnArgs.Delete( "reprisal_kick_contact_time" );
  	spawnArgs.SetInt( "melee_start_time", meleeStartTime );
  	PlayMeleeAnimation();
@@ -57344,7 +57483,7 @@ index 998e625..e1d8931 100644
  void idPlayer::Event_ImpKickCheck() {
  	// Saves from the assisted version can still contain this queued event.
  }
-@@ -16327,7 +18122,7 @@ static float KickImpulseScale( const idPlayer &player ) {
+@@ -16327,7 +18170,7 @@ static float KickImpulseScale( const idPlayer &player ) {
  // Tune knockback separately from damage. Use the combat class, not the
  // ragdoll mass, which can change during the killing blow.
  static bool LightKickTarget( const idEntity &actor ) {
@@ -57353,7 +57492,7 @@ index 998e625..e1d8931 100644
  	     actor.spawnArgs.GetBool("reprisal_portal_baron") ) return false;
  	const char *def=actor.GetEntityDefName();
  	const char *script=actor.spawnArgs.GetString("scriptobject");
-@@ -16344,7 +18139,7 @@ void idPlayer::UpdateShieldCharge() {
+@@ -16344,7 +18187,7 @@ void idPlayer::UpdateShieldCharge() {
  	const bool input=(usercmd.buttons & BUTTON_RUN) && (usercmd.buttons & BUTTON_6) && usercmd.forwardmove>80;
  	if ( !input && !spawnArgs.FindKey("reprisal_ram_latched") && !spawnArgs.FindKey("reprisal_ram_start") ) return;
  	if ( !input ) spawnArgs.Delete("reprisal_ram_latched");
@@ -57362,7 +57501,7 @@ index 998e625..e1d8931 100644
  		CanMelee() && !weapon.GetEntity()->IsReloading() && quickStart<0 && !physicsObj.OnLadder() &&
  		physicsObj.HasGroundContacts() && !physicsObj.IsCrouching() && usercmd.upmove==0 && !spawnArgs.FindKey(stompKey);
  	if ( !valid ) {
-@@ -16382,7 +18177,7 @@ void idPlayer::UpdateShieldCharge() {
+@@ -16382,7 +18225,7 @@ void idPlayer::UpdateShieldCharge() {
  		spawnArgs.SetInt("reprisal_ram_next",now+1400);
  		spawnArgs.SetBool("reprisal_ram_latched",true);
  		kickHoldStart=-1;
@@ -57371,7 +57510,7 @@ index 998e625..e1d8931 100644
  		if ( g_debugDamage.GetBool() ) gameLocal.Printf("Shield charge start %i stamina %.1f\n",now,stamina);
  	}
  	const int start=spawnArgs.GetInt("reprisal_ram_start");
-@@ -16412,7 +18207,7 @@ void idPlayer::UpdateShieldCharge() {
+@@ -16412,7 +18255,7 @@ void idPlayer::UpdateShieldCharge() {
  		}
  		if ( now>=spawnArgs.GetInt("reprisal_ram_sound") ) {
  			spawnArgs.SetInt("reprisal_ram_sound",now+104);
@@ -57380,7 +57519,7 @@ index 998e625..e1d8931 100644
  			AddShieldImpact(idVec3(1,0,0),.55f,idVec3(1,.72f,.33f),&point,false);
  		}
  	}
-@@ -16475,9 +18270,9 @@ void idPlayer::Event_ShieldBashImpact() {
+@@ -16475,9 +18318,9 @@ void idPlayer::Event_ShieldBashImpact() {
  			// over the swing channel even if the victim vanished on this frame.
  			if ( enemy && gameLocal.world ) gameLocal.world->StainGuard(*this);
  			const char *cue = enemy ? "reprisal_bash_enemy" : "remake_shield_melee";
@@ -57392,7 +57531,7 @@ index 998e625..e1d8931 100644
  			}
  			if ( g_debugDamage.GetBool() ) gameLocal.Printf( "Shield contact %s\n", cue );
  			AddShieldImpact( idVec3(1,0,0), .8f, idVec3(1,.72f,.33f), &hit.c.point, false );
-@@ -16502,7 +18297,7 @@ void idPlayer::Event_MeleeImpact()
+@@ -16502,7 +18345,7 @@ void idPlayer::Event_MeleeImpact()
  		const idVec3 aim=idAngles(0,viewAngles.yaw,0).ToForward()*physicsObj.GetGravityAxis();
  		grenade->BootGrenade(*this,aim*(heavy ? 910.f : 660.f)+up*(heavy ? 284.f : 207.f));
  		ConfirmKickContact();
@@ -57401,7 +57540,7 @@ index 998e625..e1d8931 100644
  		return;
  	}
  	const bool low=spawnArgs.GetBool("reprisal_sweep");
-@@ -16573,7 +18368,7 @@ void idPlayer::Event_MeleeImpact()
+@@ -16573,7 +18416,7 @@ void idPlayer::Event_MeleeImpact()
  		if ( SpentCasings::KickFleshFragments( toe, forward, up, clearReach, KickImpulseScale( *this ), this ) &&
  		     ( hit.fraction == 1.0f || hit.c.entityNum == ENTITYNUM_WORLD ) ) {
  			ConfirmKickContact();
@@ -57410,7 +57549,7 @@ index 998e625..e1d8931 100644
  			return;
  		}
  	}
-@@ -16622,7 +18417,7 @@ void idPlayer::ApplyKickHit( const trace_t &hit, const idMat3 &axis, const idVec
+@@ -16622,7 +18465,7 @@ void idPlayer::ApplyKickHit( const trace_t &hit, const idMat3 &axis, const idVec
  		const idVec3 impulse = axis[0] * ( 1800.0f * strength );
  		const int damage = idMath::Ftoi( damageDef.GetInt( "damage" ) * damageScale );
  		if ( pane->KickGlass( *this, hit, axis[0], impulse, KICK_DAMAGE, damage ) ) {
@@ -57419,7 +57558,7 @@ index 998e625..e1d8931 100644
  			ConfirmKickContact();
  			return;
  		}
-@@ -16645,7 +18440,7 @@ void idPlayer::ApplyKickHit( const trace_t &hit, const idMat3 &axis, const idVec
+@@ -16645,7 +18488,7 @@ void idPlayer::ApplyKickHit( const trace_t &hit, const idMat3 &axis, const idVec
  		if ( !spawnArgs.GetBool("reprisal_bash") && (looseLimb || berserkCorpse || (fallen && fallen->spawnArgs.GetBool("bleed"))) )
  			spawnArgs.SetInt("rp_boot_until",gameLocal.time+24000);
  		ConfirmKickContact();
@@ -57428,7 +57567,7 @@ index 998e625..e1d8931 100644
  		return;
  	}
  	idEntity *surface = target;
-@@ -16945,6 +18740,7 @@ void idPlayer::PresentMelee( const renderView_t& view )
+@@ -16945,6 +18788,7 @@ void idPlayer::PresentMelee( const renderView_t& view )
  	float guardYaw = 0.0f;
  	const idVec3 rightOffset = alignGun ? RightHandViewOffset( poseTime, guardYaw ) : vec3_origin;
  	const bool offhandPose = quickStart >= 0 || cubeGrip > 0.0f || rightOffset != vec3_origin;
@@ -57436,7 +57575,7 @@ index 998e625..e1d8931 100644
  	idWeapon *leftGun = dualWeapon.GetEntity();
  	const bool alignLeft = leftGun && leftGun->GetModelDefHandle() >= 0 && !leftGun->IsHidden() && renderView && view.viewID == entityNumber + 1;
  	const float simDraw = DualDrawFraction( gameLocal.time );
-@@ -16955,7 +18751,7 @@ void idPlayer::PresentMelee( const renderView_t& view )
+@@ -16955,7 +18799,7 @@ void idPlayer::PresentMelee( const renderView_t& view )
  		const idMat3 offset = renderView->viewaxis.Transpose() * view.viewaxis;
  		leftPose.origin = view.vieworg + ( leftPose.origin - renderView->vieworg ) * offset;
  		leftPose.axis *= offset;
@@ -57445,7 +57584,7 @@ index 998e625..e1d8931 100644
  			leftPose.origin += ( leftGun->DualDrawOffset( renderDraw ) - leftGun->DualDrawOffset( simDraw ) ) * view.viewaxis;
  			leftPose.axis = leftGun->DualDrawTilt( renderDraw ) * leftGun->DualDrawTilt( simDraw ).Transpose() * leftPose.axis;
  		}
-@@ -16965,9 +18761,11 @@ void idPlayer::PresentMelee( const renderView_t& view )
+@@ -16965,9 +18809,11 @@ void idPlayer::PresentMelee( const renderView_t& view )
  		posedGun = *gun->GetRenderEntity();
  		const idMat3 offset = renderView->viewaxis.Transpose() * view.viewaxis;
  		posedGun.origin = view.vieworg + ( posedGun.origin - renderView->vieworg ) * offset;
@@ -57459,7 +57598,7 @@ index 998e625..e1d8931 100644
  		if ( guardYaw != 0.0f ) {
  			posedGun.axis *= view.viewaxis.Transpose() * idAngles( 0, guardYaw, 0 ).ToMat3() * view.viewaxis;
  		}
-@@ -17041,7 +18839,7 @@ void idPlayer::PresentMelee( const renderView_t& view )
+@@ -17041,7 +18887,7 @@ void idPlayer::PresentMelee( const renderView_t& view )
  	}
  	renderEntity_t leg = {};
  	const bool sprint = active && spawnArgs.GetBool( "reprisal_sprint_kick" );
@@ -57468,7 +57607,7 @@ index 998e625..e1d8931 100644
  	idMat3 stance = mat3_identity;
  	if ( stomp ) {
  		const idVec3 line = spawnArgs.GetVector(stompPoint)-physicsObj.GetOrigin();
-@@ -17053,11 +18851,11 @@ void idPlayer::PresentMelee( const renderView_t& view )
+@@ -17053,11 +18899,11 @@ void idPlayer::PresentMelee( const renderView_t& view )
  	       PoseKickView( meleeAnimator, age, sprint, KickContactMix( spawnArgs, meleeStartTime, age, sprint ), leg )) )
  	{
  		FreeKickModel();
@@ -57482,7 +57621,7 @@ index 998e625..e1d8931 100644
  			gameRenderWorld->UpdateEntityDef( leftGun->GetModelDefHandle(), &leftPose );
  		meleeGunPosed = ( alignGun || alignLeft ) && ( offhandPose || fraction < 1.0f );
  		return;
-@@ -17119,3 +18917,350 @@ void idPlayer::PresentMelee( const renderView_t& view )
+@@ -17119,3 +18965,350 @@ void idPlayer::PresentMelee( const renderView_t& view )
  	}
  }
  
@@ -57834,10 +57973,10 @@ index 998e625..e1d8931 100644
 +	}
 +}
 diff --git a/Doom3Reprisal/source/neo/game/Player.h b/Doom3Reprisal/source/neo/game/Player.h
-index c6376d1..219c61f 100644
+index c6376d1..2eb4c25 100644
 --- a/Doom3Reprisal/source/neo/game/Player.h
 +++ b/Doom3Reprisal/source/neo/game/Player.h
-@@ -1,1020 +1,1149 @@
+@@ -1,1020 +1,1154 @@
 -/*
 -===========================================================================
 -
@@ -58130,339 +58269,7 @@ index c6376d1..219c61f 100644
 -	void                    ToggleDualWield();
 -	void                    TryDrawDualWeapon();
 -	void                    SyncDualWeapon();
-+/*
-+===========================================================================
-+
-+Doom 3 GPL Source Code
-+Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
-+
-+This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
-+
-+Doom 3 Source Code is free software: you can redistribute it and/or modify
-+it under the terms of the GNU General Public License as published by
-+the Free Software Foundation, either version 3 of the License, or
-+(at your option) any later version.
-+
-+Doom 3 Source Code is distributed in the hope that it will be useful,
-+but WITHOUT ANY WARRANTY; without even the implied warranty of
-+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-+GNU General Public License for more details.
-+
-+You should have received a copy of the GNU General Public License
-+along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
-+
-+In addition, the Doom 3 Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at the address below.
-+
-+If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
-+
-+===========================================================================
-+*/
-+
-+/*
-+===========================================================================
-+Doom 3 BFG Edition GPL Source Code
-+Copyright (C) 1993-2012 id Software LLC, a ZeniMax Media company.
-+This file is part of the Doom 3 BFG Edition GPL Source Code ("Doom 3 BFG Edition Source Code").
-+Doom 3 BFG Edition Source Code is free software: you can redistribute it and/or modify
-+it under the terms of the GNU General Public License as published by
-+the Free Software Foundation, either version 3 of the License, or
-+(at your option) any later version.
-+Doom 3 BFG Edition Source Code is distributed in the hope that it will be useful,
-+but WITHOUT ANY WARRANTY; without even the implied warranty of
-+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-+GNU General Public License for more details.
-+You should have received a copy of the GNU General Public License
-+along with Doom 3 BFG Edition Source Code.  If not, see <http://www.gnu.org/licenses/>.
-+In addition, the Doom 3 BFG Edition Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 BFG Edition Source Code.  If not, please request a copy in writing from id Software at the address below.
-+If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
-+===========================================================================
-+*/
-+
-+#ifndef __GAME_PLAYER_H__
-+#define __GAME_PLAYER_H__
-+
-+float RemakeRenderFraction();
-+
-+#include "../idlib/math/Quat.h"
-+
-+#include "idlib/math/Interpolate.h"
-+
-+#include "physics/Physics_Player.h"
-+#include "Item.h"
-+#include "Actor.h"
-+#include "Weapon.h"
-+#include "Projectile.h"
-+#include "PlayerIcon.h"
-+#include "GameEdit.h"
-+
-+class idAI;
-+
-+/*
-+===============================================================================
-+
-+	Player entity.
-+
-+===============================================================================
-+*/
-+
-+extern const idEventDef EV_Player_GetButtons;
-+extern const idEventDef EV_Player_GetMove;
-+extern const idEventDef EV_Player_GetViewAngles;
-+extern const idEventDef EV_Player_EnableWeapon;
-+extern const idEventDef EV_Player_DisableWeapon;
-+extern const idEventDef EV_Player_ExitTeleporter;
-+extern const idEventDef EV_Player_SelectWeapon;
-+extern const idEventDef EV_SpectatorTouch;
-+extern const idEventDef EV_Player_EnableFallDamage;			//Added for coop
-+extern const idEventDef EV_Player_EnableReadClientPhysics;	//Added for coop
-+
-+const float THIRD_PERSON_FOCUS_DISTANCE	= 512.0f;
-+const int	LAND_DEFLECT_TIME = 150;
-+const int	LAND_RETURN_TIME = 300;
-+const int	FOCUS_TIME = 300;
-+const int	FOCUS_GUI_TIME = 500;
-+
-+const int MAX_WEAPONS = 16;
-+
-+const int DEAD_HEARTRATE = 0;			// fall to as you die
-+const int LOWHEALTH_HEARTRATE_ADJ = 20; //
-+const int DYING_HEARTRATE = 30;			// used for volumen calc when dying/dead
-+const int BASE_HEARTRATE = 70;			// default
-+const int ZEROSTAMINA_HEARTRATE = 115;  // no stamina
-+const int MAX_HEARTRATE = 130;			// maximum
-+const int ZERO_VOLUME = -40;			// volume at zero
-+static const int FIRE_AXE_SLOT = 14; // Shared by campaign inventory and rescue racks.
-+static const int REAPER_SLOT = 15; // Last single-player weapon slot.
-+
-+const int DMG_VOLUME = 5;				// volume when taking damage
-+const int DEATH_VOLUME = 15;			// volume at death
-+
-+const int SAVING_THROW_TIME = 5000;		// maximum one "saving throw" every five seconds
-+
-+extern const int ASYNC_PLAYER_INV_AMMO_BITS;
-+extern const int ASYNC_PLAYER_INV_CLIP_BITS;
-+
-+struct idItemInfo {
-+	idStr name;
-+	idStr icon;
-+};
-+
-+struct idObjectiveInfo {
-+	idStr title;
-+	idStr text;
-+	idStr screenshot;
-+};
-+
-+struct idLevelTriggerInfo {
-+	idStr levelName;
-+	idStr triggerName;
-+};
-+
-+// powerups - the "type" in item .def must match
-+enum {
-+	BERSERK = 0,
-+	INVISIBILITY,
-+	MEGAHEALTH,
-+	ADRENALINE,
-+	MAX_POWERUPS
-+};
-+
-+// powerup modifiers
-+enum {
-+	SPEED = 0,
-+	PROJECTILE_DAMAGE,
-+	MELEE_DAMAGE,
-+	MELEE_DISTANCE
-+};
-+
-+// influence levels
-+enum {
-+	INFLUENCE_NONE = 0,			// none
-+	INFLUENCE_LEVEL1,			// no gun or hud
-+	INFLUENCE_LEVEL2,			// no gun, hud, movement
-+	INFLUENCE_LEVEL3,			// slow player movement
-+};
-+
-+class idInventory {
-+public:
-+	int						maxHealth;
-+	int						weapons;
-+	int						powerups;
-+	int						armor;
-+	int						maxarmor;
-+	int						ammo[ AMMO_NUMTYPES ];
-+	int						clip[ MAX_WEAPONS ];
-+	int						powerupEndTime[ MAX_POWERUPS ];
-+
-+	// mp
-+	int						ammoPredictTime;
-+
-+	int						deplete_armor;
-+	float					deplete_rate;
-+	int						deplete_ammount;
-+	int						nextArmorDepleteTime;
-+
-+	int						pdasViewed[4]; // 128 bit flags for indicating if a pda has been viewed
-+
-+	int						selPDA;
-+	int						selEMail;
-+	int						selVideo;
-+	int						selAudio;
-+	bool					pdaOpened;
-+	bool					turkeyScore;
-+	idList<idDict *>		items;
-+	idStrList				pdas;
-+	idStrList				pdaSecurity;
-+	idStrList				videos;
-+	idStrList				emails;
-+
-+	bool					ammoPulse;
-+	bool					weaponPulse;
-+	bool					armorPulse;
-+	int						lastGiveTime;
-+
-+	idList<idLevelTriggerInfo> levelTriggers;
-+
-+							idInventory() { Clear(); }
-+							~idInventory() { Clear(); }
-+
-+	// save games
-+	void					Save( idSaveGame *savefile ) const;					// archives object for save game file
-+	void					Restore( idRestoreGame *savefile );					// unarchives object from save game file
-+
-+	void					Clear( void );
-+	void					CoopClear( void ); //To keep pda security, keys, etc... (and all related to inv_carry)
-+	void					GivePowerUp( idPlayer *player, int powerup, int msec );
-+	void					ClearPowerUps( void );
-+	void					GetPersistantData( idDict &dict );
-+	void					RestoreInventory( idPlayer *owner, const idDict &dict );
-+	bool					Give( idPlayer *owner, const idDict &spawnArgs, const char *statname, const char *value, int *idealWeapon, bool updateHud, bool startingEquipment = false );
-+	void					Drop( const idDict &spawnArgs, const char *weapon_classname, int weapon_index );
-+	ammo_t					AmmoIndexForAmmoClass( const char *ammo_classname ) const;
-+	int						MaxAmmoForAmmoClass( idPlayer *owner, const char *ammo_classname ) const;
-+	int						WeaponIndexForAmmoClass( const idDict & spawnArgs, const char *ammo_classname ) const;
-+	ammo_t					AmmoIndexForWeaponClass( const char *weapon_classname, int *ammoRequired );
-+	const char *			AmmoPickupNameForIndex( ammo_t ammonum ) const;
-+	void					AddPickupName( const char *name, const char *icon );
-+
-+	int						HasAmmo( ammo_t type, int amount );
-+	bool					UseAmmo( ammo_t type, int amount );
-+	int						HasAmmo( const char *weapon_classname );			// looks up the ammo information for the weapon class first
-+
-+	void					UpdateArmor( void );
-+
-+	//COOP specific functions
-+	bool					CS_Give( idPlayer *owner, const idDict &spawnArgs, const char *statname, const char *value, int *idealWeapon, bool updateHud );
-+	void					CS_GetPersistantData( idDict &dict );
-+	void					CS_RestoreInventory( idPlayer *owner, const idDict &dict );
-+	void					CS_CoopClear( void ); //To keep pda security, keys, etc... (and all related to inv_carry)
-+	void					GiveSpawnItemsToPlayer( idPlayer *owner, const idDict &dict); //coop specific
-+
-+	int						nextItemPickup;
-+	int						nextItemNum;
-+	int						onePickupTime;
-+	idList<idItemInfo>		pickupItemNames;
-+	idList<idObjectiveInfo>	objectiveNames;
-+};
-+
-+typedef struct {
-+	int		time;
-+	idVec3	dir;		// scaled larger for running
-+} loggedAccel_t;
-+
-+typedef struct {
-+	int		areaNum;
-+	idVec3	pos;
-+} aasLocation_t;
-+
-+class idPlayer : public idActor {
-+public:
-+	enum {
-+		EVENT_IMPULSE = idEntity::EVENT_MAXEVENTS,
-+		EVENT_EXIT_TELEPORTER,
-+		EVENT_ABORT_TELEPORTER,
-+		EVENT_POWERUP,
-+		EVENT_SPECTATE,
-+		EVENT_PLAYERPHYSICS, //addded by stradex
-+		EVENT_PLAYERSPAWN, //addded by stradex
-+		EVENT_PLAYERTELEPORT,  //addded by stradex
-+		EVENT_SENDDAMAGE, //addded by stradex
-+		EVENT_GUI_CLICK, //addded by stradex (only click now: Ideally click and move)
-+		EVENT_COOP_PDA_STATE,
-+		EVENT_COOP_FINISHER_KEY,
-+		EVENT_COOP_KICK,
-+		EVENT_MAXEVENTS
-+	};
-+
-+	usercmd_t				usercmd;
-+
-+	class idPlayerView		playerView;			// handles damage kicks and effects
-+
-+	bool					noclip;
-+	bool					godmode;
-+
-+	bool					spawnAnglesSet;		// on first usercmd, we must set deltaAngles
-+	idAngles				spawnAngles;
-+	idAngles				viewAngles;			// player view angles
-+	idAngles				cmdAngles;			// player cmd angles
-+
-+	int						buttonMask;
-+	int						oldButtons;
-+	int						oldFlags;
-+
-+	int						lastHitTime;			// last time projectile fired by player hit target
-+	int						lastSndHitTime;			// MP hit sound - != lastHitTime because we throttle
-+	float					HealthForFeedback() const;
-+	int						lastSavingThrowTime;	// for the "free miss" effect
-+
-+	idScriptBool			AI_FORWARD;
-+	idScriptBool			AI_BACKWARD;
-+	idScriptBool			AI_STRAFE_LEFT;
-+	idScriptBool			AI_STRAFE_RIGHT;
-+	idScriptBool			AI_ATTACK_HELD;
-+	idScriptBool			AI_WEAPON_FIRED;
-+	idScriptBool			AI_JUMP;
-+	idScriptBool			AI_CROUCH;
-+	idScriptBool			AI_ONGROUND;
-+	idScriptBool			AI_ONLADDER;
-+	idScriptBool			AI_DEAD;
-+	idScriptBool			AI_RUN;
-+	idScriptBool			AI_PAIN;
-+	idScriptBool			AI_HARDLANDING;
-+	idScriptBool			AI_SOFTLANDING;
-+	idScriptBool			AI_RELOAD;
-+	idScriptBool			AI_TELEPORT;
-+	idScriptBool			AI_TURN_LEFT;
-+	idScriptBool			AI_TURN_RIGHT;
-+
-+	// inventory
-+	idInventory				inventory;
-+	int panelCheckTime=0, panelChecksum=0, appliedPanelRevision=-1;
-+	bool panelSent=false;
-+
-+	idEntityPtr<idWeapon>	weapon;
-+	idEntityPtr<idWeapon>   dualWeapon;
-+	int                     dualOwned = 0;
-+	int                     dualSlot = -1;
-+	int                     pendingDualSlot = -1;
-+	bool                    dualStowing = false;
-+	bool                    dualShieldTrack = false;
-+	int                     dualDrawStart = -1;
-+	float                   dualDrawFrom = 0.0f;
-+	float                   dualDrawTangent = 0.0f;
-+	bool                    DualWielding() const { return dualSlot >= 0 && !dualStowing; }
-+	float                   DualDrawFraction( float time, float *tangent = NULL ) const;
-+	void                    RestoreDualDraw();
-+	void                    BeginDualDraw( bool stow );
-+	void                    HolsterDualWeapon( bool forShield = false );
-+	void                    ClearDualReload();
-+	bool                    DualReloadHand( bool left ) const;
-+	int                     OtherHandRounds( const idWeapon *hand, const char *type ) const;
-+	void                    StopDualWield();
-+	void                    ToggleDualWield();
-+	void                    TryDrawDualWeapon();
-+	void                    SyncDualWeapon();
- 	void                    StartDualReload( bool automatic = false );
+-	void                    StartDualReload( bool automatic = false );
 -	void                    DualCombat();
 -	void                    MapDualTriggers();
 -	idUserInterface *		hud;				// MP: is NULL if not local player
@@ -58541,86 +58348,7 @@ index c6376d1..219c61f 100644
 -	void					Save( idSaveGame *savefile ) const;					// archives object for save game file
 -	void					Restore( idRestoreGame *savefile );					// unarchives object from save game file
 -	void					ReplaceMissingDoomstick();
-+	void                    DualCombat();
-+	void                    MapDualTriggers();
-+	idUserInterface *		hud;				// MP: is NULL if not local player
-+	idUserInterface *		objectiveSystem;
-+	bool					objectiveSystemOpen;
-+
-+	int						weapon_soulcube;
-+	int						weapon_pda;
-+	int						weapon_fists;
-+
-+	int						heartRate;
-+	idInterpolate<float>	heartInfo;
-+	int						lastHeartAdjust;
-+	int						lastHeartBeat;
-+	int						lastDmgTime;
-+	int						deathClearContentsTime;
-+	bool					doingDeathSkin;
-+	int						lastArmorPulse;		// lastDmgTime if we had armor at time of hit
-+	float					stamina;
-+	float					healthPool;			// amount of health to give over time
-+	int						nextHealthPulse;
-+	bool					healthPulse;
-+
-+	bool					hiddenWeapon;		// if the weapon is hidden ( in noWeapons maps )
-+	idEntityPtr<idProjectile> soulCubeProjectile;
-+
-+	// mp stuff
-+	static idVec3			colorBarTable[ 5 ];
-+	int						spectator;
-+	idVec3					colorBar;			// used for scoreboard and hud display
-+	int						colorBarIndex;
-+	bool					scoreBoardOpen;
-+	bool					forceScoreBoard;
-+	bool					forceRespawn;
-+	bool					spectating;
-+	int						lastSpectateTeleport;
-+	bool					lastHitToggle;
-+	bool					forcedReady;
-+	bool					wantSpectate;		// from userInfo
-+	bool					weaponGone;			// force stop firing
-+	bool					useInitialSpawns;	// toggled by a map restart to be active for the first game spawn
-+	int						latchedTeam;		// need to track when team gets changed
-+	int						tourneyRank;		// for tourney cycling - the higher, the more likely to play next - server
-+	int						tourneyLine;		// client side - our spot in the wait line. 0 means no info.
-+	int						spawnedTime;		// when client first enters the game
-+
-+	idEntityPtr<idEntity>	teleportEntity;		// while being teleported, this is set to the entity we'll use for exit
-+	int						teleportKiller;		// entity number of an entity killing us at teleporter exit
-+	bool					lastManOver;		// can't respawn in last man anymore (srv only)
-+	bool					lastManPlayAgain;	// play again when end game delay is cancelled out before expiring (srv only)
-+	bool					lastManPresent;		// true when player was in when game started (spectators can't join a running LMS)
-+	bool					isLagged;			// replicated from server, true if packets haven't been received from client.
-+	bool					isChatting;			// replicated from server, true if the player is chatting.
-+
-+	// timers
-+	int						minRespawnTime;		// can respawn when time > this, force after g_forcerespawn
-+	int						maxRespawnTime;		// force respawn after this time
-+
-+	// the first person view values are always calculated, even
-+	// if a third person view is used
-+	idVec3					firstPersonViewOrigin;
-+	idMat3					firstPersonViewAxis;
-+
-+	idDragEntity			dragEntity;
-+	bool					spawnPhaseWalk;
-+
-+public:
-+	CLASS_PROTOTYPE( idPlayer );
-+
-+							idPlayer();
-+	virtual					~idPlayer();
-+
-+	void					Spawn( void );
-+	void					Think( void );
-+
-+	// save games
-+	void					Save( idSaveGame *savefile ) const;					// archives object for save game file
-+	void					Restore( idRestoreGame *savefile );					// unarchives object from save game file
-+	void					ReplaceMissingDoomstick();
- 	int						ReaperSwitchPose( const idAnimBlend &clip, int now, float &pitch ) const;
+-	int						ReaperSwitchPose( const idAnimBlend &clip, int now, float &pitch ) const;
 -
 -	virtual void			Hide( void );
 -	virtual void			Show( void );
@@ -58679,94 +58407,15 @@ index c6376d1..219c61f 100644
 -	void InterpolateRenderView( renderView_t& view ) const;
 -	void ApplyKickCamera( renderView_t& view ) const;
 -	void PresentMelee( const renderView_t& view );
-+
-+	virtual void			Hide( void );
-+	virtual void			Show( void );
-+
-+	void					Init( void );
-+	void					PrepareForRestart( void );
-+	virtual void			Restart( void );
-+	void					LinkScriptVariables( void );
-+	void					SetupWeaponEntity( void );
-+	void					SelectInitialSpawnPoint( idVec3 &origin, idAngles &angles );
-+	void					SpawnFromSpawnSpot( void );
-+	bool FindCoopSpawn(idVec3 &origin);
-+	bool FindCoopDeathSpawn( idVec3 &origin, idAngles &angles );
-+	bool coopDeathSpawnPending = false;
-+	idVec3 coopDeathOrigin;
-+	float coopDeathYaw = 0.0f;
-+#ifdef COOP_TEST
-+ void ProbeGear(int t);
-+#endif
-+	void					SpawnToPoint( const idVec3	&spawn_origin, const idAngles &spawn_angles );
-+	void					SetClipModel( void );	// spectator mode uses a different bbox size
-+
-+	void					SavePersistantInfo( void );
-+	void					RestorePersistantInfo( void );
-+	void					SetLevelTrigger( const char *levelName, const char *triggerName );
-+
-+	bool					UserInfoChanged( bool canModify );
-+	idDict *				GetUserInfo( void );
-+	idStr CoopProfileKey();
-+	void PackFixture( idDict &out ) const;
-+	void UnpackFixture();
-+	void UnpackModules();
-+	void PresentPartnerCan();
-+	bool TakeCoopWorldSpot( idVec3 &origin, idAngles &angles );
-+	bool coopProfileChecked = false;
-+	bool					BalanceTDM( void );
-+
-+	void					CacheWeapons( void );
-+
-+	void					EnterCinematic( void );
-+	void					ExitCinematic( void );
-+	bool					HandleESC( void );
-+	bool					SkipCinematic( void );
-+
-+	void					UpdateConditions( void );
-+	void					SetViewAngles( const idAngles &angles );
-+
-+							// delta view angles to allow movers to rotate the view of the player
-+	void					UpdateDeltaViewAngles( const idAngles &angles );
-+
-+	virtual bool			Collide( const trace_t &collision, const idVec3 &velocity );
-+
-+	virtual void			GetAASLocation( idAAS *aas, idVec3 &pos, int &areaNum ) const;
-+	virtual void			GetAIAimTargets( const idVec3 &lastSightPos, idVec3 &headPos, idVec3 &chestPos );
-+	virtual void			DamageFeedback( idEntity *victim, idEntity *inflictor, int &damage );
-+	void					CalcDamagePoints(  idEntity *inflictor, idEntity *attacker, const idDict *damageDef,
-+							   const float damageScale, const int location, int *health, int *armor );
-+	virtual	void			Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, const float damageScale, const int location, const bool canBeClientDamage = false );
-+	enum shieldHit_t { SHIELD_MISS, SHIELD_PARTIAL, SHIELD_ABSORB, SHIELD_REFLECT };
-+	shieldHit_t				DamageWithOrigin( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, float damageScale, int location, const idVec3 *blastOrigin, const idVec3 *contact = NULL, bool reflectableProjectile = false );
-+
-+							// use exitEntityNum to specify a teleport with private camera view and delayed exit
-+	virtual void			Teleport( const idVec3 &origin, const idAngles &angles, idEntity *destination );
-+	virtual void			Teleport( const idVec3 &origin, const idAngles &angles ); //For coop only
-+
-+	void					Kill( bool delayRespawn, bool nodamage );
-+	virtual void			Killed( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location );
-+	void					StartFxOnBone(const char *fx, const char *bone);
-+
-+	renderView_t *			GetRenderView( void );
-+	void					CalculateRenderView( void );
-+	void InterpolateRenderView( renderView_t& view ) const;
-+	void QueueCoopPickupSound( int index ) { pendingCoopPickupSounds.Append( index ); }
-+	void ApplyKickCamera( renderView_t& view ) const;
-+	void PresentMelee( const renderView_t& view );
-     void RestWorldHands(idJointMat *joints,const int *parents,int now);
-     bool StowWorldWeaponForHands() const;
+-    void RestWorldHands(idJointMat *joints,const int *parents,int now);
+-    bool StowWorldWeaponForHands() const;
 -	void PresentSecurityShield( const renderView_t& view );
 -	void PresentArmorFlashlight( const renderView_t& view );
 -	void GiveArmorFlashlight();
 -	void InterruptArmorFlashlight();
-+	void PresentSecurityShield( const renderView_t& view );
-+	void PresentArmorFlashlight( const renderView_t& view );
-+	void GiveArmorFlashlight();
-+	void InterruptArmorFlashlight();
-     bool ThreateningWeapon() const {
-         return weaponEnabled && !hiddenWeapon && currentWeapon>0 && currentWeapon!=weapon_fists && !fixtureKind;
-     }
+-    bool ThreateningWeapon() const {
+-        return weaponEnabled && !hiddenWeapon && currentWeapon>0 && currentWeapon!=weapon_fists && !fixtureKind;
+-    }
 -	const char *EquippedGunName() const {
 -		return currentWeapon >= 0 ? spawnArgs.GetString(va("def_weapon%d",currentWeapon)) : "";
 -	}
@@ -59206,6 +58855,647 @@ index c6376d1..219c61f 100644
 -	jointHandle_t			gripJoint = INVALID_JOINT;
 -	int						meleeStartTime = -1000;
 -	int						meleeEndTime = -1000;
+-	// Cosmetic reach is transient. Running dispensers save as timed emitters.
+-	int                     fixtureStart = -1500;
+-	int                     fixtureKind = 0;
+-	idVec3                  fixturePoint = vec3_origin;
+-	void                    TryFixture();
+-	void                    UpdateFixture();
+-	float                   FixtureDip(int now) const;
+-	int						kickModelHandle = -1;
+-    int                     drinkModelHandle=-1,drinkTabHandle=-1;
+-    void                    FreeDrinkModels();
+-	bool					meleeGunPosed = false;
+-	bool					CanMelee() const;
+-	bool					HasMeleeControl() const;
+-	bool                    HasFixtureControl() const;
+-	bool					FacingPeacefulMirror() const;
+-	bool					TraceKickProp( trace_t &hit, const idVec3 &viewOrigin, const idMat3 &viewAxis, float reach ) const;
+-	float					BaseStaminaCapacity() const;
+-	void					SetMovementCvars();
+-	int						lastExertionTime = -1000;
+-	void					ApplyCampaignVitals( bool restoreSavedStamina = false );
+-	void					InstallMedUpgrade( int page, int row );
+-	void					InitMeleeMedia();
+-	void					PlayMeleeAnimation();
+-	void                    StartGloryStomp();
+-	int                     finishOrb = -1, finishLight = -1;
+-	idJointMat *            finishHands = NULL;
+-	int                     finishHandCount = 0;
+-	void                    FreeFinishEffects();
+-	void                    PresentFinishEffects( float age );
+-	bool                    PresentFinishHands( const renderView_t &view, float age, bool press = false );
+-	void                    PresentFinishKnee( float age );
+-	void                    ClearReelRequest();
+-	void                    UpdateGloryStomp();
+-	void                    ConfirmKickContact();
+-	int						kickHoldStart = -1;
+-	void					UpdateKickInput( bool pressed );
+-	void					StartKick( bool power, bool bash = false );
+-	void					Event_MeleeImpact();
+-	void					Event_ShieldBashImpact();
+-	void					Event_ImpKickCheck();
+-	void					ApplyKickHit( const trace_t &hit, const idMat3 &axis, const idVec3 &up, const idDict &damageDef );
+-	void					FreeKickModel();
+-	int lastViewTick = -1;
+-	int previousViewID = 0;
+-	idVec3 previousViewOrigin;
+-	idQuat previousViewOrientation;
+-	void					UpdateFocus( void );
+-	void					UpdateLocation( void );
+-	idUserInterface *		ActiveGui( void );
+-	void					UpdatePDAInfo( bool updatePDASel );
+-	void                    GrantAllModules();
+-	void                    UpdatePDAModules( bool useListSelection = false );
+-	int						AddGuiPDAData( const declType_t dataType, const char *listName, const idDeclPDA *src, idUserInterface *gui );
+-	void					ExtractEmailInfo( const idStr &email, const char *scan, idStr &out );
+-	void					UpdateObjectiveInfo( void );
+-
+-	void					UseVehicle( void );
+-
+-	void					Event_GetButtons( void );
+-	void					Event_GetMove( void );
+-	void					Event_GetViewAngles( void );
+-	void					Event_StopFxFov( void );
+-	void					Event_EnableWeapon( void );
+-	void					Event_DisableWeapon( void );
+-	void					Event_GetCurrentWeapon( void );
+-	void					Event_GetPreviousWeapon( void );
+-	void					Event_SelectWeapon( const char *weaponName );
+-	void					Event_GetWeaponEntity( void );
+-	void					Event_OpenPDA( void );
+-	void					Event_PDAAvailable( void );
+-	void					Event_InPDA( void );
+-	void					Event_ExitTeleporter( void );
+-	void					Event_HideTip( void );
+-	void					Event_LevelTrigger( void );
+-	void					Event_Gibbed( void );
+-	void					Event_GetIdealWeapon( void );
+-	int						flashlightSlot = -1;
+-	bool                    mountedFlashlight = true;
+-	bool                    ownsArmorFlashlight = false;
+-	bool                    armorLightOn = false;
+-	int                     armorLampEmpUntil = 0;
+-	const idDict*           armorLampDef = NULL;
+-	idAnimator              armorLamp;
+-	int                     lampModelHandle = -1;
+-	int                     lampViewBeamHandle = -1;
+-	int                     lampLightHandle = -1;
+-	jointHandle_t           armorMountJoint = INVALID_JOINT;
+-	renderLight_t           armorBeam = {};
+-	const idDeclSkin*       gloveViewSkin = NULL;
+-	const idDeclSkin*       gloveBodySkin = NULL;
+-	const idDeclSkin*       armorSkinOn = NULL;
+-	const idDeclSkin*       armorSkinOff = NULL;
+-	idVec3                  armorBulb = vec3_origin;
+-	const idDeclSkin*       armorSkinViewBeam = NULL;
+-	void                    SetArmorFlashlight( bool enabled, bool audible = true );
+-	void                    RestoreArmorFlashlight( bool olderSave = false );
+-	void                    ApplyFlashlightMode( bool lit );
+-	int                     FlashlightReturnWeapon() const;
+-	void                    ClearArmorFlashlight();
+-	void                    UpdateArmorFlashlight();
+-	int                     lastHudStatsFrame = -1;
+-	idUserInterface *       lastStatsHud = NULL;
+-	idUserInterface *       bossHud = NULL;
+-	idUserInterface *       dualHud = NULL;
+-	idUserInterface *       combatHud = NULL;
+-	idUserInterface *       rocketLockHud = NULL;
+-	bool                    showBossHud = false;
+-};
+-
+-ID_INLINE bool idPlayer::IsReady( void ) {
+-	return ready || forcedReady;
+-}
+-
+-ID_INLINE bool idPlayer::IsRespawning( void ) {
+-	return respawning;
+-}
+-
+-ID_INLINE idPhysics* idPlayer::GetPlayerPhysics( void ) {
+-	return &physicsObj;
+-}
+-
+-ID_INLINE bool idPlayer::IsInTeleport( void ) {
+-	return ( teleportEntity.GetEntity() != NULL );
+-}
+-
+-ID_INLINE void idPlayer::SetLeader( bool lead ) {
+-	leader = lead;
+-}
+-
+-ID_INLINE bool idPlayer::IsLeader( void ) {
+-	return leader;
+-}
+-
+-ID_INLINE bool idPlayer::SelfSmooth( void ) {
+-	return selfSmooth;
+-}
+-
+-ID_INLINE void idPlayer::SetSelfSmooth( bool b ) {
+-	selfSmooth = b;
+-}
+-
+-#endif /* !__GAME_PLAYER_H__ */
++/*
++===========================================================================
++
++Doom 3 GPL Source Code
++Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
++
++This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
++
++Doom 3 Source Code is free software: you can redistribute it and/or modify
++it under the terms of the GNU General Public License as published by
++the Free Software Foundation, either version 3 of the License, or
++(at your option) any later version.
++
++Doom 3 Source Code is distributed in the hope that it will be useful,
++but WITHOUT ANY WARRANTY; without even the implied warranty of
++MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++GNU General Public License for more details.
++
++You should have received a copy of the GNU General Public License
++along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
++
++In addition, the Doom 3 Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at the address below.
++
++If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
++
++===========================================================================
++*/
++
++/*
++===========================================================================
++Doom 3 BFG Edition GPL Source Code
++Copyright (C) 1993-2012 id Software LLC, a ZeniMax Media company.
++This file is part of the Doom 3 BFG Edition GPL Source Code ("Doom 3 BFG Edition Source Code").
++Doom 3 BFG Edition Source Code is free software: you can redistribute it and/or modify
++it under the terms of the GNU General Public License as published by
++the Free Software Foundation, either version 3 of the License, or
++(at your option) any later version.
++Doom 3 BFG Edition Source Code is distributed in the hope that it will be useful,
++but WITHOUT ANY WARRANTY; without even the implied warranty of
++MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++GNU General Public License for more details.
++You should have received a copy of the GNU General Public License
++along with Doom 3 BFG Edition Source Code.  If not, see <http://www.gnu.org/licenses/>.
++In addition, the Doom 3 BFG Edition Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 BFG Edition Source Code.  If not, please request a copy in writing from id Software at the address below.
++If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
++===========================================================================
++*/
++
++#ifndef __GAME_PLAYER_H__
++#define __GAME_PLAYER_H__
++
++float RemakeRenderFraction();
++
++#include "../idlib/math/Quat.h"
++
++#include "idlib/math/Interpolate.h"
++
++#include "physics/Physics_Player.h"
++#include "Item.h"
++#include "Actor.h"
++#include "Weapon.h"
++#include "Projectile.h"
++#include "PlayerIcon.h"
++#include "GameEdit.h"
++
++class idAI;
++
++/*
++===============================================================================
++
++	Player entity.
++
++===============================================================================
++*/
++
++extern const idEventDef EV_Player_GetButtons;
++extern const idEventDef EV_Player_GetMove;
++extern const idEventDef EV_Player_GetViewAngles;
++extern const idEventDef EV_Player_EnableWeapon;
++extern const idEventDef EV_Player_DisableWeapon;
++extern const idEventDef EV_Player_ExitTeleporter;
++extern const idEventDef EV_Player_SelectWeapon;
++extern const idEventDef EV_SpectatorTouch;
++extern const idEventDef EV_Player_EnableFallDamage;			//Added for coop
++extern const idEventDef EV_Player_EnableReadClientPhysics;	//Added for coop
++
++const float THIRD_PERSON_FOCUS_DISTANCE	= 512.0f;
++const int	LAND_DEFLECT_TIME = 150;
++const int	LAND_RETURN_TIME = 300;
++const int	FOCUS_TIME = 300;
++const int	FOCUS_GUI_TIME = 500;
++
++const int MAX_WEAPONS = 16;
++
++const int DEAD_HEARTRATE = 0;			// fall to as you die
++const int LOWHEALTH_HEARTRATE_ADJ = 20; //
++const int DYING_HEARTRATE = 30;			// used for volumen calc when dying/dead
++const int BASE_HEARTRATE = 70;			// default
++const int ZEROSTAMINA_HEARTRATE = 115;  // no stamina
++const int MAX_HEARTRATE = 130;			// maximum
++const int ZERO_VOLUME = -40;			// volume at zero
++static const int FIRE_AXE_SLOT = 14; // Shared by campaign inventory and rescue racks.
++static const int REAPER_SLOT = 15; // Last single-player weapon slot.
++
++const int DMG_VOLUME = 5;				// volume when taking damage
++const int DEATH_VOLUME = 15;			// volume at death
++
++const int SAVING_THROW_TIME = 5000;		// maximum one "saving throw" every five seconds
++
++extern const int ASYNC_PLAYER_INV_AMMO_BITS;
++extern const int ASYNC_PLAYER_INV_CLIP_BITS;
++
++struct idItemInfo {
++	idStr name;
++	idStr icon;
++};
++
++struct idObjectiveInfo {
++	idStr title;
++	idStr text;
++	idStr screenshot;
++};
++
++struct idLevelTriggerInfo {
++	idStr levelName;
++	idStr triggerName;
++};
++
++// powerups - the "type" in item .def must match
++enum {
++	BERSERK = 0,
++	INVISIBILITY,
++	MEGAHEALTH,
++	ADRENALINE,
++	MAX_POWERUPS
++};
++
++// powerup modifiers
++enum {
++	SPEED = 0,
++	PROJECTILE_DAMAGE,
++	MELEE_DAMAGE,
++	MELEE_DISTANCE
++};
++
++// influence levels
++enum {
++	INFLUENCE_NONE = 0,			// none
++	INFLUENCE_LEVEL1,			// no gun or hud
++	INFLUENCE_LEVEL2,			// no gun, hud, movement
++	INFLUENCE_LEVEL3,			// slow player movement
++};
++
++class idInventory {
++public:
++	int						maxHealth;
++	int						weapons;
++	int						powerups;
++	int						armor;
++	int						maxarmor;
++	int						ammo[ AMMO_NUMTYPES ];
++	int						clip[ MAX_WEAPONS ];
++	int						powerupEndTime[ MAX_POWERUPS ];
++
++	// mp
++	int						ammoPredictTime;
++
++	int						deplete_armor;
++	float					deplete_rate;
++	int						deplete_ammount;
++	int						nextArmorDepleteTime;
++
++	int						pdasViewed[4]; // 128 bit flags for indicating if a pda has been viewed
++
++	int						selPDA;
++	int						selEMail;
++	int						selVideo;
++	int						selAudio;
++	bool					pdaOpened;
++	bool					turkeyScore;
++	idList<idDict *>		items;
++	idStrList				pdas;
++	idStrList				pdaSecurity;
++	idStrList				videos;
++	idStrList				emails;
++
++	bool					ammoPulse;
++	bool					weaponPulse;
++	bool					armorPulse;
++	int						lastGiveTime;
++
++	idList<idLevelTriggerInfo> levelTriggers;
++
++							idInventory() { Clear(); }
++							~idInventory() { Clear(); }
++
++	// save games
++	void					Save( idSaveGame *savefile ) const;					// archives object for save game file
++	void					Restore( idRestoreGame *savefile );					// unarchives object from save game file
++
++	void					Clear( void );
++	void					CoopClear( void ); //To keep pda security, keys, etc... (and all related to inv_carry)
++	void					GivePowerUp( idPlayer *player, int powerup, int msec );
++	void					ClearPowerUps( void );
++	void					GetPersistantData( idDict &dict );
++	void					RestoreInventory( idPlayer *owner, const idDict &dict );
++	bool					Give( idPlayer *owner, const idDict &spawnArgs, const char *statname, const char *value, int *idealWeapon, bool updateHud, bool startingEquipment = false );
++	void					Drop( const idDict &spawnArgs, const char *weapon_classname, int weapon_index );
++	ammo_t					AmmoIndexForAmmoClass( const char *ammo_classname ) const;
++	int						MaxAmmoForAmmoClass( idPlayer *owner, const char *ammo_classname ) const;
++	int						WeaponIndexForAmmoClass( const idDict & spawnArgs, const char *ammo_classname ) const;
++	ammo_t					AmmoIndexForWeaponClass( const char *weapon_classname, int *ammoRequired );
++	const char *			AmmoPickupNameForIndex( ammo_t ammonum ) const;
++	void					AddPickupName( const char *name, const char *icon );
++
++	int						HasAmmo( ammo_t type, int amount );
++	bool					UseAmmo( ammo_t type, int amount );
++	int						HasAmmo( const char *weapon_classname );			// looks up the ammo information for the weapon class first
++
++	void					UpdateArmor( void );
++
++	//COOP specific functions
++	bool					CS_Give( idPlayer *owner, const idDict &spawnArgs, const char *statname, const char *value, int *idealWeapon, bool updateHud );
++	void					CS_GetPersistantData( idDict &dict );
++	void					CS_RestoreInventory( idPlayer *owner, const idDict &dict );
++	void					CS_CoopClear( void ); //To keep pda security, keys, etc... (and all related to inv_carry)
++	void					GiveSpawnItemsToPlayer( idPlayer *owner, const idDict &dict); //coop specific
++
++	int						nextItemPickup;
++	int						nextItemNum;
++	int						onePickupTime;
++	idList<idItemInfo>		pickupItemNames;
++	idList<idObjectiveInfo>	objectiveNames;
++};
++
++typedef struct {
++	int		time;
++	idVec3	dir;		// scaled larger for running
++} loggedAccel_t;
++
++typedef struct {
++	int		areaNum;
++	idVec3	pos;
++} aasLocation_t;
++
++class idPlayer : public idActor {
++public:
++	enum {
++		EVENT_IMPULSE = idEntity::EVENT_MAXEVENTS,
++		EVENT_EXIT_TELEPORTER,
++		EVENT_ABORT_TELEPORTER,
++		EVENT_POWERUP,
++		EVENT_SPECTATE,
++		EVENT_PLAYERPHYSICS, //addded by stradex
++		EVENT_PLAYERSPAWN, //addded by stradex
++		EVENT_PLAYERTELEPORT,  //addded by stradex
++		EVENT_SENDDAMAGE, //addded by stradex
++		EVENT_GUI_CLICK, //addded by stradex (only click now: Ideally click and move)
++		EVENT_COOP_PDA_STATE,
++		EVENT_COOP_FINISHER_KEY,
++		EVENT_COOP_KICK,
++		EVENT_COOP_SHIELD,
++		EVENT_MAXEVENTS
++	};
++
++	usercmd_t				usercmd;
++
++	class idPlayerView		playerView;			// handles damage kicks and effects
++
++	bool					noclip;
++	bool					godmode;
++
++	bool					spawnAnglesSet;		// on first usercmd, we must set deltaAngles
++	idAngles				spawnAngles;
++	idAngles				viewAngles;			// player view angles
++	idAngles				cmdAngles;			// player cmd angles
++
++	int						buttonMask;
++	int						oldButtons;
++	int						oldFlags;
++
++	int						lastHitTime;			// last time projectile fired by player hit target
++	int						lastSndHitTime;			// MP hit sound - != lastHitTime because we throttle
++	float					HealthForFeedback() const;
++	int						lastSavingThrowTime;	// for the "free miss" effect
++
++	idScriptBool			AI_FORWARD;
++	idScriptBool			AI_BACKWARD;
++	idScriptBool			AI_STRAFE_LEFT;
++	idScriptBool			AI_STRAFE_RIGHT;
++	idScriptBool			AI_ATTACK_HELD;
++	idScriptBool			AI_WEAPON_FIRED;
++	idScriptBool			AI_JUMP;
++	idScriptBool			AI_CROUCH;
++	idScriptBool			AI_ONGROUND;
++	idScriptBool			AI_ONLADDER;
++	idScriptBool			AI_DEAD;
++	idScriptBool			AI_RUN;
++	idScriptBool			AI_PAIN;
++	idScriptBool			AI_HARDLANDING;
++	idScriptBool			AI_SOFTLANDING;
++	idScriptBool			AI_RELOAD;
++	idScriptBool			AI_TELEPORT;
++	idScriptBool			AI_TURN_LEFT;
++	idScriptBool			AI_TURN_RIGHT;
++
++	// inventory
++	idInventory				inventory;
++	int panelCheckTime=0, panelChecksum=0, appliedPanelRevision=-1;
++	bool panelSent=false;
++
++	idEntityPtr<idWeapon>	weapon;
++	idEntityPtr<idWeapon>   dualWeapon;
++	int                     dualOwned = 0;
++	int                     dualSlot = -1;
++	int                     pendingDualSlot = -1;
++	bool                    dualStowing = false;
++	bool                    dualShieldTrack = false;
++	int                     dualDrawStart = -1;
++	float                   dualDrawFrom = 0.0f;
++	float                   dualDrawTangent = 0.0f;
++	bool                    DualWielding() const { return dualSlot >= 0 && !dualStowing; }
++	float                   DualDrawFraction( float time, float *tangent = NULL ) const;
++	void                    RestoreDualDraw();
++	void                    BeginDualDraw( bool stow );
++	void                    HolsterDualWeapon( bool forShield = false );
++	void                    ClearDualReload();
++	bool                    DualReloadHand( bool left ) const;
++	int                     OtherHandRounds( const idWeapon *hand, const char *type ) const;
++	void                    StopDualWield();
++	void                    ToggleDualWield();
++	void                    TryDrawDualWeapon();
++	void                    SyncDualWeapon();
++	void                    StartDualReload( bool automatic = false );
++	void                    DualCombat();
++	void                    MapDualTriggers();
++	idUserInterface *		hud;				// MP: is NULL if not local player
++	idUserInterface *		objectiveSystem;
++	bool					objectiveSystemOpen;
++
++	int						weapon_soulcube;
++	int						weapon_pda;
++	int						weapon_fists;
++
++	int						heartRate;
++	idInterpolate<float>	heartInfo;
++	int						lastHeartAdjust;
++	int						lastHeartBeat;
++	int						lastDmgTime;
++	int						deathClearContentsTime;
++	bool					doingDeathSkin;
++	int						lastArmorPulse;		// lastDmgTime if we had armor at time of hit
++	float					stamina;
++	float					healthPool;			// amount of health to give over time
++	int						nextHealthPulse;
++	bool					healthPulse;
++
++	bool					hiddenWeapon;		// if the weapon is hidden ( in noWeapons maps )
++	idEntityPtr<idProjectile> soulCubeProjectile;
++
++	// mp stuff
++	static idVec3			colorBarTable[ 5 ];
++	int						spectator;
++	idVec3					colorBar;			// used for scoreboard and hud display
++	int						colorBarIndex;
++	bool					scoreBoardOpen;
++	bool					forceScoreBoard;
++	bool					forceRespawn;
++	bool					spectating;
++	int						lastSpectateTeleport;
++	bool					lastHitToggle;
++	bool					forcedReady;
++	bool					wantSpectate;		// from userInfo
++	bool					weaponGone;			// force stop firing
++	bool					useInitialSpawns;	// toggled by a map restart to be active for the first game spawn
++	int						latchedTeam;		// need to track when team gets changed
++	int						tourneyRank;		// for tourney cycling - the higher, the more likely to play next - server
++	int						tourneyLine;		// client side - our spot in the wait line. 0 means no info.
++	int						spawnedTime;		// when client first enters the game
++
++	idEntityPtr<idEntity>	teleportEntity;		// while being teleported, this is set to the entity we'll use for exit
++	int						teleportKiller;		// entity number of an entity killing us at teleporter exit
++	bool					lastManOver;		// can't respawn in last man anymore (srv only)
++	bool					lastManPlayAgain;	// play again when end game delay is cancelled out before expiring (srv only)
++	bool					lastManPresent;		// true when player was in when game started (spectators can't join a running LMS)
++	bool					isLagged;			// replicated from server, true if packets haven't been received from client.
++	bool					isChatting;			// replicated from server, true if the player is chatting.
++
++	// timers
++	int						minRespawnTime;		// can respawn when time > this, force after g_forcerespawn
++	int						maxRespawnTime;		// force respawn after this time
++
++	// the first person view values are always calculated, even
++	// if a third person view is used
++	idVec3					firstPersonViewOrigin;
++	idMat3					firstPersonViewAxis;
++
++	idDragEntity			dragEntity;
++	bool					spawnPhaseWalk;
++
++public:
++	CLASS_PROTOTYPE( idPlayer );
++
++							idPlayer();
++	virtual					~idPlayer();
++
++	void					Spawn( void );
++	void					Think( void );
++
++	// save games
++	void					Save( idSaveGame *savefile ) const;					// archives object for save game file
++	void					Restore( idRestoreGame *savefile );					// unarchives object from save game file
++	void					ReplaceMissingDoomstick();
++	int						ReaperSwitchPose( const idAnimBlend &clip, int now, float &pitch ) const;
++
++	virtual void			Hide( void );
++	virtual void			Show( void );
++
++	void					Init( void );
++	void					PrepareForRestart( void );
++	virtual void			Restart( void );
++	void					LinkScriptVariables( void );
++	void					SetupWeaponEntity( void );
++	void					SelectInitialSpawnPoint( idVec3 &origin, idAngles &angles );
++	void					SpawnFromSpawnSpot( void );
++	bool FindCoopSpawn(idVec3 &origin);
++	bool FindCoopDeathSpawn( idVec3 &origin, idAngles &angles );
++	bool coopDeathSpawnPending = false;
++	idVec3 coopDeathOrigin;
++	float coopDeathYaw = 0.0f;
++#ifdef COOP_TEST
++ void ProbeGear(int t);
++#endif
++	void					SpawnToPoint( const idVec3	&spawn_origin, const idAngles &spawn_angles );
++	void					SetClipModel( void );	// spectator mode uses a different bbox size
++
++	void					SavePersistantInfo( void );
++	void					RestorePersistantInfo( void );
++	void					SetLevelTrigger( const char *levelName, const char *triggerName );
++
++	bool					UserInfoChanged( bool canModify );
++	idDict *				GetUserInfo( void );
++	idStr CoopProfileKey();
++	void PackFixture( idDict &out ) const;
++	void UnpackFixture();
++	void UnpackModules();
++	void PresentPartnerCan();
++	void PresentPartnerShield();
++	bool TakeCoopWorldSpot( idVec3 &origin, idAngles &angles );
++	bool coopProfileChecked = false;
++	bool					BalanceTDM( void );
++
++	void					CacheWeapons( void );
++
++	void					EnterCinematic( void );
++	void					ExitCinematic( void );
++	bool					HandleESC( void );
++	bool					SkipCinematic( void );
++
++	void					UpdateConditions( void );
++	void					SetViewAngles( const idAngles &angles );
++
++							// delta view angles to allow movers to rotate the view of the player
++	void					UpdateDeltaViewAngles( const idAngles &angles );
++
++	virtual bool			Collide( const trace_t &collision, const idVec3 &velocity );
++
++	virtual void			GetAASLocation( idAAS *aas, idVec3 &pos, int &areaNum ) const;
++	virtual void			GetAIAimTargets( const idVec3 &lastSightPos, idVec3 &headPos, idVec3 &chestPos );
++	virtual void			DamageFeedback( idEntity *victim, idEntity *inflictor, int &damage );
++	void					CalcDamagePoints(  idEntity *inflictor, idEntity *attacker, const idDict *damageDef,
++							   const float damageScale, const int location, int *health, int *armor );
++	virtual	void			Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, const float damageScale, const int location, const bool canBeClientDamage = false );
++	enum shieldHit_t { SHIELD_MISS, SHIELD_PARTIAL, SHIELD_ABSORB, SHIELD_REFLECT };
++	shieldHit_t				DamageWithOrigin( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, float damageScale, int location, const idVec3 *blastOrigin, const idVec3 *contact = NULL, bool reflectableProjectile = false );
++
++							// use exitEntityNum to specify a teleport with private camera view and delayed exit
++	virtual void			Teleport( const idVec3 &origin, const idAngles &angles, idEntity *destination );
++	virtual void			Teleport( const idVec3 &origin, const idAngles &angles ); //For coop only
++
++	void					Kill( bool delayRespawn, bool nodamage );
++	virtual void			Killed( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location );
++	void					StartFxOnBone(const char *fx, const char *bone);
++
++	renderView_t *			GetRenderView( void );
++	void					CalculateRenderView( void );
++	void InterpolateRenderView( renderView_t& view ) const;
++	void QueueCoopPickupSound( int index ) { pendingCoopPickupSounds.Append( index ); }
++	void ApplyKickCamera( renderView_t& view ) const;
++	void PresentMelee( const renderView_t& view );
++    void RestWorldHands(idJointMat *joints,const int *parents,int now);
++    bool StowWorldWeaponForHands() const;
++	void PresentSecurityShield( const renderView_t& view );
++	void PresentArmorFlashlight( const renderView_t& view );
++	void GiveArmorFlashlight();
++	void InterruptArmorFlashlight();
++    bool ThreateningWeapon() const {
++        return weaponEnabled && !hiddenWeapon && currentWeapon>0 && currentWeapon!=weapon_fists && !fixtureKind;
++    }
 +	const char *EquippedGunName() const {
 +		return currentWeapon >= 0 ? spawnArgs.GetString(va("def_weapon%d",currentWeapon)) : "";
 +	}
@@ -59221,6 +59511,8 @@ index c6376d1..219c61f 100644
 +	bool GloryKillsUnlocked() const;
 +	const char *SprintFootstepSound() const;
 +	bool GuardingWithShield() const { return shieldGuard; }
++	// The marine's own shadow would fall in shards across the plate held before the eyes.
++	bool ShieldInView() const { return shieldViewHandle >= 0; }
 +	bool ExposedReload() const;
 +	void					CalculateFirstPersonView( void );
 +
@@ -59656,6 +59948,7 @@ index c6376d1..219c61f 100644
 +	void					SplitArmorDamage( idEntity *attacker, const idDict *damageDef, int &damage, int &armorSave );
 +	shieldHit_t				AbsorbShieldHit( const idVec3 &towardSource, int &damage, float force, const idDict *projectile, const idVec3 *contact, bool perfect, bool ballistic, bool melee, bool cyber, bool debris );
 +	void					AddShieldImpact( const idVec3 &ray, float force, const idVec3 &color, const idVec3 *contact, bool ballistic );
++	void					SendCoopShield( const shieldImpact_t *impact );
 +	void					ApplyShieldVibration( float fraction, idVec3 &localOrigin, idMat3 &localAxis ) const;
 +	void					ClearShieldImpacts();
 +	void					PresentShieldImpacts( const idVec3 &worldOrigin, const idMat3 &worldAxis, const renderEntity_t *viewShield );
@@ -59696,43 +59989,24 @@ index c6376d1..219c61f 100644
 +	jointHandle_t			gripJoint = INVALID_JOINT;
 +	int						meleeStartTime = -1000;
 +	int						meleeEndTime = -1000;
- 	// Cosmetic reach is transient. Running dispensers save as timed emitters.
- 	int                     fixtureStart = -1500;
- 	int                     fixtureKind = 0;
- 	idVec3                  fixturePoint = vec3_origin;
- 	void                    TryFixture();
++	// Cosmetic reach is transient. Running dispensers save as timed emitters.
++	int                     fixtureStart = -1500;
++	int                     fixtureKind = 0;
++	idVec3                  fixturePoint = vec3_origin;
++	void                    TryFixture();
 +	void                    FollowFixture();
 +	int                     coopUseTime = -1000;
 +	int                     coopLampTime = -1000;
- 	void                    UpdateFixture();
- 	float                   FixtureDip(int now) const;
--	int						kickModelHandle = -1;
++	void                    UpdateFixture();
++	float                   FixtureDip(int now) const;
 +	int						kickModelHandle = -1;
 +	int						coopFinisherUntil = 0;	// transient, never saved
-     int                     drinkModelHandle=-1,drinkTabHandle=-1;
-     void                    FreeDrinkModels();
--	bool					meleeGunPosed = false;
--	bool					CanMelee() const;
--	bool					HasMeleeControl() const;
++    int                     drinkModelHandle=-1,drinkTabHandle=-1;
++    void                    FreeDrinkModels();
 +	bool					meleeGunPosed = false;
 +	bool					CanMelee() const;
 +	bool					HasMeleeControl() const;
- 	bool                    HasFixtureControl() const;
--	bool					FacingPeacefulMirror() const;
--	bool					TraceKickProp( trace_t &hit, const idVec3 &viewOrigin, const idMat3 &viewAxis, float reach ) const;
--	float					BaseStaminaCapacity() const;
--	void					SetMovementCvars();
--	int						lastExertionTime = -1000;
--	void					ApplyCampaignVitals( bool restoreSavedStamina = false );
--	void					InstallMedUpgrade( int page, int row );
--	void					InitMeleeMedia();
--	void					PlayMeleeAnimation();
--	void                    StartGloryStomp();
--	int                     finishOrb = -1, finishLight = -1;
--	idJointMat *            finishHands = NULL;
--	int                     finishHandCount = 0;
--	void                    FreeFinishEffects();
--	void                    PresentFinishEffects( float age );
++	bool                    HasFixtureControl() const;
 +	bool					FacingPeacefulMirror() const;
 +	bool					TraceKickProp( trace_t &hit, const idVec3 &viewOrigin, const idMat3 &viewAxis, float reach ) const;
 +	float					BaseStaminaCapacity() const;
@@ -59748,119 +60022,7 @@ index c6376d1..219c61f 100644
 +	int                     finishHandCount = 0;
 +	void                    FreeFinishEffects();
 +	void                    PresentFinishEffects( float age );
- 	bool                    PresentFinishHands( const renderView_t &view, float age, bool press = false );
--	void                    PresentFinishKnee( float age );
--	void                    ClearReelRequest();
--	void                    UpdateGloryStomp();
--	void                    ConfirmKickContact();
--	int						kickHoldStart = -1;
--	void					UpdateKickInput( bool pressed );
--	void					StartKick( bool power, bool bash = false );
--	void					Event_MeleeImpact();
--	void					Event_ShieldBashImpact();
--	void					Event_ImpKickCheck();
--	void					ApplyKickHit( const trace_t &hit, const idMat3 &axis, const idVec3 &up, const idDict &damageDef );
--	void					FreeKickModel();
--	int lastViewTick = -1;
--	int previousViewID = 0;
--	idVec3 previousViewOrigin;
--	idQuat previousViewOrientation;
--	void					UpdateFocus( void );
--	void					UpdateLocation( void );
--	idUserInterface *		ActiveGui( void );
--	void					UpdatePDAInfo( bool updatePDASel );
--	void                    GrantAllModules();
--	void                    UpdatePDAModules( bool useListSelection = false );
--	int						AddGuiPDAData( const declType_t dataType, const char *listName, const idDeclPDA *src, idUserInterface *gui );
--	void					ExtractEmailInfo( const idStr &email, const char *scan, idStr &out );
--	void					UpdateObjectiveInfo( void );
--
--	void					UseVehicle( void );
--
--	void					Event_GetButtons( void );
--	void					Event_GetMove( void );
--	void					Event_GetViewAngles( void );
--	void					Event_StopFxFov( void );
--	void					Event_EnableWeapon( void );
--	void					Event_DisableWeapon( void );
--	void					Event_GetCurrentWeapon( void );
--	void					Event_GetPreviousWeapon( void );
--	void					Event_SelectWeapon( const char *weaponName );
--	void					Event_GetWeaponEntity( void );
--	void					Event_OpenPDA( void );
--	void					Event_PDAAvailable( void );
--	void					Event_InPDA( void );
--	void					Event_ExitTeleporter( void );
--	void					Event_HideTip( void );
--	void					Event_LevelTrigger( void );
--	void					Event_Gibbed( void );
--	void					Event_GetIdealWeapon( void );
--	int						flashlightSlot = -1;
--	bool                    mountedFlashlight = true;
--	bool                    ownsArmorFlashlight = false;
--	bool                    armorLightOn = false;
--	int                     armorLampEmpUntil = 0;
--	const idDict*           armorLampDef = NULL;
--	idAnimator              armorLamp;
--	int                     lampModelHandle = -1;
--	int                     lampViewBeamHandle = -1;
--	int                     lampLightHandle = -1;
--	jointHandle_t           armorMountJoint = INVALID_JOINT;
--	renderLight_t           armorBeam = {};
--	const idDeclSkin*       gloveViewSkin = NULL;
--	const idDeclSkin*       gloveBodySkin = NULL;
--	const idDeclSkin*       armorSkinOn = NULL;
--	const idDeclSkin*       armorSkinOff = NULL;
--	idVec3                  armorBulb = vec3_origin;
--	const idDeclSkin*       armorSkinViewBeam = NULL;
--	void                    SetArmorFlashlight( bool enabled, bool audible = true );
--	void                    RestoreArmorFlashlight( bool olderSave = false );
--	void                    ApplyFlashlightMode( bool lit );
--	int                     FlashlightReturnWeapon() const;
--	void                    ClearArmorFlashlight();
--	void                    UpdateArmorFlashlight();
--	int                     lastHudStatsFrame = -1;
--	idUserInterface *       lastStatsHud = NULL;
--	idUserInterface *       bossHud = NULL;
--	idUserInterface *       dualHud = NULL;
--	idUserInterface *       combatHud = NULL;
--	idUserInterface *       rocketLockHud = NULL;
--	bool                    showBossHud = false;
--};
--
--ID_INLINE bool idPlayer::IsReady( void ) {
--	return ready || forcedReady;
--}
--
--ID_INLINE bool idPlayer::IsRespawning( void ) {
--	return respawning;
--}
--
--ID_INLINE idPhysics* idPlayer::GetPlayerPhysics( void ) {
--	return &physicsObj;
--}
--
--ID_INLINE bool idPlayer::IsInTeleport( void ) {
--	return ( teleportEntity.GetEntity() != NULL );
--}
--
--ID_INLINE void idPlayer::SetLeader( bool lead ) {
--	leader = lead;
--}
--
--ID_INLINE bool idPlayer::IsLeader( void ) {
--	return leader;
--}
--
--ID_INLINE bool idPlayer::SelfSmooth( void ) {
--	return selfSmooth;
--}
--
--ID_INLINE void idPlayer::SetSelfSmooth( bool b ) {
--	selfSmooth = b;
--}
--
--#endif /* !__GAME_PLAYER_H__ */
++	bool                    PresentFinishHands( const renderView_t &view, float age, bool press = false );
 +	void                    PresentFinishKnee( float age );
 +	void                    ClearReelRequest();
 +	void                    UpdateGloryStomp();
@@ -69419,7 +69581,7 @@ index 4b11e01..cd66857 100644
  
  void idPlayer::TryFixture() {
 diff --git a/Doom3Reprisal/source/neo/game/Weapon.cpp b/Doom3Reprisal/source/neo/game/Weapon.cpp
-index a89e25e..b6ca824 100644
+index a89e25e..a9aaf4a 100644
 --- a/Doom3Reprisal/source/neo/game/Weapon.cpp
 +++ b/Doom3Reprisal/source/neo/game/Weapon.cpp
 @@ -28,6 +28,7 @@ If you have questions concerning this license or the applicable additional terms
@@ -69856,6 +70018,15 @@ index a89e25e..b6ca824 100644
  
  	// only show the surface in player view
  	if ( weaponDef && !idStr::Icmp(weaponDef->GetName(),"weapon_reaper") ) {
+@@ -3899,7 +4026,7 @@ void idWeapon::PresentWeapon( bool showViewModel ) {
+         }
+ 		// deal with the third-person visible world model
+ 		// don't show shadows of the world model in first person
+-		if ( gameLocal.isMultiplayer || g_showPlayerShadow.GetBool() || pm_thirdPerson.GetBool() ) {
++		if ( ( gameLocal.isMultiplayer && !owner->ShieldInView() ) || g_showPlayerShadow.GetBool() || pm_thirdPerson.GetBool() ) {
+ 			worldModel.GetEntity()->GetRenderEntity()->suppressShadowInViewID	= 0;
+ 		} else {
+ 			worldModel.GetEntity()->GetRenderEntity()->suppressShadowInViewID	= owner->entityNumber+1;
 @@ -4359,9 +4486,19 @@ idWeapon::WriteToSnapshot
  */
  void idWeapon::WriteToSnapshot( idBitMsgDelta &msg ) const {
@@ -104662,7 +104833,7 @@ index f017ab3..76daea1 100644
  
  	static bool					initialized;
 diff --git a/Doom3Reprisal/source/neo/game/gamesys/SysCmds.cpp b/Doom3Reprisal/source/neo/game/gamesys/SysCmds.cpp
-index 8502538..2e14640 100644
+index 8502538..4fd1c3b 100644
 --- a/Doom3Reprisal/source/neo/game/gamesys/SysCmds.cpp
 +++ b/Doom3Reprisal/source/neo/game/gamesys/SysCmds.cpp
 @@ -479,7 +479,19 @@ void Cmd_Noclip_f( const idCmdArgs &args ) {
@@ -104774,7 +104945,7 @@ index 8502538..2e14640 100644
  /*
  =================
  idGameLocal::InitConsoleCommands
-@@ -2307,7 +2400,510 @@ Let the system know about all of our commands
+@@ -2307,7 +2400,526 @@ Let the system know about all of our commands
  so it can perform tab completion
  =================
  */
@@ -104919,6 +105090,19 @@ index 8502538..2e14640 100644
 +			if ( p && !idStr::Icmp( p->GetUserInfo()->GetString( "ui_name" ), "one" ) ) player = p;
 +		}
 +		if ( !player ) return;
++		if ( !idStr::Icmp( args.Argv( 1 ), "look" ) && args.Argc() > 3 ) {
++			// The newest test monster strikes the marine: look <height> <damage def>
++			for ( idEntity *e = gameLocal.spawnedEntities.Next(); e; e = e->spawnNode.Next() ) {
++				if ( idStr::Icmpn( e->name, "coop_test_mob", 13 ) || !e->IsType( idAI::Type ) ) continue;
++				idVec3 way = player->GetPhysics()->GetOrigin() - e->GetPhysics()->GetOrigin();
++				way.Normalize();
++				const int before = e->health;
++				player->godmode = false;
++				player->Damage( e, e, way, args.Argv( 3 ), 1.0f, INVALID_JOINT );
++				gameLocal.Printf( "STRIKE player=%d armor=%d mob=%d->%d\n", player->health, player->inventory.armor, before, e->health );
++				return;
++			}
++		}
 +		if ( !idStr::Icmp( args.Argv( 1 ), "look" ) ) {
 +			// Turn to the newest test monster: look <height above its origin>
 +			idEntity *mob = NULL;
@@ -105023,8 +105207,8 @@ index 8502538..2e14640 100644
 +			const idDict *def = gameLocal.FindEntityDefDict( player->spawnArgs.GetString( va( "def_weapon%d", slot ) ), false );
 +			if ( !def ) return;
 +			player->inventory.weapons |= 1 << slot;
-+			player->inventory.ammo[player->inventory.AmmoIndexForAmmoClass( def->GetString( "ammoType" ) )] = 60;
-+			player->inventory.clip[slot] = def->GetInt( "clipSize" );
++			player->inventory.ammo[player->inventory.AmmoIndexForAmmoClass( def->GetString( "ammoType" ) )] = 200;
++			player->inventory.clip[slot] = def->GetInt( "clipSize" ) ? def->GetInt( "clipSize" ) : -1;
 +			for ( int i = 3; i < args.Argc(); ++i ) {
 +				const idStr pair = args.Argv( i );
 +				const int split = pair.Find( '-' );
@@ -105037,11 +105221,12 @@ index 8502538..2e14640 100644
 +			dict.Set( "classname", args.Argv( 2 ) );
 +			dict.Set( "name", va( "coop_test_mob%d", gameLocal.time ) );
 +			dict.SetFloat( "angle", player->viewAngles.yaw + 180 );
-+			dict.SetBool( "ambush", true );
++			dict.SetBool( "ambush", args.Argc() < 6 );
 +			dict.SetVector( "origin", player->GetPhysics()->GetOrigin() + idAngles( 0, player->viewAngles.yaw, 0 ).ToForward() * atof( args.Argv( 3 ) ) + idVec3( 0, 0, 2 ) );
 +			idEntity *ent = NULL;
 +			gameLocal.SpawnEntityDef( dict, &ent );
 +			if ( ent && args.Argc() > 4 ) ent->health = atoi( args.Argv( 4 ) );
++			if ( ent && args.Argc() > 5 ) ent->PostEventMS( &EV_Activate, 100, player );
 +			gameLocal.Printf( "MOB %s %d\n", args.Argv( 2 ), ent ? ent->health : -1 );
 +		} else {
 +			gameLocal.Printf( "KEYS at=%s suit=%s helmet=%s hint=%s kind=%s armor=%d\n", player->GetPhysics()->GetOrigin().ToString( 0 ), player->spawnArgs.GetString( "coop_suit" ), player->spawnArgs.GetString( "reprisal_helmet_owned" ),
@@ -105057,6 +105242,8 @@ index 8502538..2e14640 100644
 +			for ( int i = 0; i < state.GetNumKeyVals(); ++i ) text += va( " %s=%s", state.GetKeyVal( i )->GetKey().c_str(), state.GetKeyVal( i )->GetValue().c_str() );
 +			gameLocal.Printf( "KEYS t=%d%s\n", gameLocal.time, text.c_str() );
 +			idWeapon *gun = player->weapon.GetEntity();
++			gameLocal.Printf( "KEYS gear shield=%s ammo=%d cap=%d equipped=%d hp=%d mag=%s dual=%x guard=%d\n", player->spawnArgs.GetString( "has_zsec_shield" ), gun ? gun->AmmoAvailable() : -1,
++				gun ? gun->ClipSize() : -1, player->HasSecurityShieldEquipped(), player->health, player->spawnArgs.GetString( "reprisal_smg_magazine_owned" ), player->dualOwned, player->GuardingWithShield() );
 +			gameLocal.Printf( "KEYS mods weapons=%x clip=%d gauss=%s epd=%s lock=%s feed=%s hook=%s latched=%s power=%s tube=%s ram=%s stam=%.0f\n", player->inventory.weapons, gun ? gun->AmmoInClip() : -1,
 +				player->spawnArgs.GetString( "reprisal_gauss_shots" ), player->spawnArgs.GetString( "reprisal_epd_ms" ), player->spawnArgs.GetString( "coop_rocket_target" ),
 +				gun ? gun->spawnArgs.GetString( "reprisal_feed_count" ) : "", gun ? gun->spawnArgs.GetString( "reprisal_hook_start" ) : "", gun ? gun->spawnArgs.GetString( "reprisal_hook_latched" ) : "",
@@ -105285,7 +105472,7 @@ index 8502538..2e14640 100644
  	cmdSystem->AddCommand( "testCombatMusic", CampaignMusic::Preview, CMD_FL_GAME, "Module Test Range soundtrack preview (1, 2, 3, end, next or off)" );
  	cmdSystem->AddCommand( "listTypeInfo",			ListTypeInfo_f,				CMD_FL_GAME,				"list type info" );
  	cmdSystem->AddCommand( "writeGameState",		WriteGameState_f,			CMD_FL_GAME,				"write game state" );
-@@ -2409,6 +3005,9 @@ void idGameLocal::InitConsoleCommands( void ) {
+@@ -2409,6 +3021,9 @@ void idGameLocal::InitConsoleCommands( void ) {
  	// localization help commands
  	cmdSystem->AddCommand( "nextGUI",				Cmd_NextGUI_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"teleport the player to the next func_static with a gui" );
  	cmdSystem->AddCommand( "testid",				Cmd_TestId_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"output the string for the specified id." );
