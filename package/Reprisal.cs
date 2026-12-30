@@ -46,18 +46,19 @@ class Reprisal : Form {
    ip.SelectedIndex=0;
    LabelAt("Rozlišení",32,143,200);LabelAt("Počáteční mapa hostitele",257,143,220);
    video=ListAt(32,168,211,"1920 × 1080","1600 × 900","1280 × 720","3840 × 2160");
-   category=ListAt(257,168,211,"Kampaň","Speciální a testovací","Multiplayer");
+   category=ListAt(257,168,211,"Všechny mapy","Kampaň","Speciální a testovací","Multiplayer");
    map=ListAt(257,198,211);
    map.DropDownWidth=385;
    try {
      var maps=MapCatalog.Scan(Path.Combine(root,@".local\game"));
      EventHandler refresh=(sender,e)=>{
        map.Items.Clear();
-       map.Items.AddRange(maps.Where(item=>item.Category==(string)category.SelectedItem).Cast<object>().ToArray());
+       map.Items.AddRange(maps.Where(item=>category.SelectedIndex==0||item.Category==(string)category.SelectedItem).Cast<object>().ToArray());
        if(map.Items.Count>0)map.SelectedIndex=0;
      };
      category.SelectedIndexChanged+=refresh;
      refresh(null,EventArgs.Empty);
+     if(maps.Count==0)Shown+=(s,e)=>MessageBox.Show("Chybí herní data, proto je seznam map prázdný. Spusť Setup.cmd a launcher otevři znovu.");
    } catch (IOException e) {
      MessageBox.Show("Katalog map se nepodařilo načíst. "+e.Message);
    } catch (InvalidDataException e) {
@@ -65,7 +66,12 @@ class Reprisal : Form {
    }
    window=Add(new CheckBox{Text="V okně"},32,208,88,29);
    hellraiser=Add(new CheckBox{Text="Hellraiser"},125,208,120,29);
-   hellraiser.Enabled=File.Exists(Path.Combine(root,@".local\game\Doom3Reprisal\addons\zz_coop_hellraiser.pk4"));
+   hellraiser.CheckedChanged+=(s,e)=>{
+     if(!hellraiser.Checked||File.Exists(Path.Combine(root,@".local\game\Doom3Reprisal\addons\zz_coop_hellraiser.pk4")))return;
+     hellraiser.Checked=false;
+     if(MessageBox.Show("Hellraiser v této složce není nainstalovaný. Spustit instalaci? Budeš potřebovat archiv hellraiser_addon_v1.rar. Po dokončení volbu zaškrtni znovu.","Hellraiser",MessageBoxButtons.YesNo)==DialogResult.Yes)
+       try{Process.Start(new ProcessStartInfo(Path.Combine(root,"Hellraiser.cmd")){WorkingDirectory=root,UseShellExecute=true});}catch(Exception x){MessageBox.Show(x.Message);}
+   };
    ff=Add(new CheckBox{Text="Přátelská palba"},257,231,215,29);
    LabelAt("Minimum HP po smrti",257,269,155);
    hp=Add(new NumericUpDown{Minimum=1,Maximum=200,Value=100},410,266,58,27);
@@ -78,7 +84,7 @@ class Reprisal : Form {
    save.DropDownWidth=330;
    save.SelectedIndexChanged+=(s,e)=>{ category.Enabled=map.Enabled=save.SelectedIndex==0;
      var chosen=save.SelectedItem as WorldSave;
-     if(chosen!=null&&chosen.Addon!=null&&hellraiser.Enabled)hellraiser.Checked=chosen.Addon!="";
+     if(chosen!=null&&chosen.Addon!=null)hellraiser.Checked=chosen.Addon!="";
    };
    ActionAt("ZALOŽIT HRU",32,amber).Click+=(s,e)=>Run(true);
    ActionAt("PŘIPOJIT SE",257,steel).Click+=(s,e)=>Run(false);

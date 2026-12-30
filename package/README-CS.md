@@ -69,5 +69,5 @@ V launcheru lze uloženou pozici vybrat i při založení hry. Z příkazové ř
 
 ## Hellraiser (volitelné)
 1. Oba hráči spustí Hellraiser.cmd a zadají cestu k vlastnímu archivu hellraiser_addon_v1.rar.
-2. V launcheru oba zaškrtnou Hellraiser.
+2. V launcheru oba zaškrtnou Hellraiser. Když addon chybí, launcher nabídne jeho instalaci.
 Bez shodné volby se hráč nepřipojí. Uloženou hru lze načíst jen se stejnou volbou, s jakou vznikla. Vytvořený soubor zz_coop_hellraiser.pk4 nikomu neposílejte.
