@@ -27,7 +27,7 @@ Výchozí mapa `game/mars_city2` slouží k bojovému testu. Pro úvod kampaně 
 
 ## Nastavení 0.6.0-dev
 
-Oba hráči musí mít verzi 0.6.0-dev s protokolem 1.1056. Rozbalujte vždy do nové složky. Pro začátek kampaně zadejte v nabídce hostitele 1. Enter zvolí bojovou mapu mars_city2. Výchozí přátelská palba je vypnutá a minimum při návratu po smrti je 100 HP. Volby serveru jsou si_coopFriendlyFire (0 nebo 1) a si_coopRespawnHealth (1 až 200). Volba minimálního zdraví nenahrazuje počáteční zdraví při vstupu do mapy. Příkaz checkpoint add ukládá pozici živého hráče na zemi pro aktuální mapu.
+Oba hráči musí mít verzi 0.6.0-dev s protokolem 1.1057. Rozbalujte vždy do nové složky. Pro začátek kampaně zadejte v nabídce hostitele 1. Enter zvolí bojovou mapu mars_city2. Výchozí přátelská palba je vypnutá a minimum při návratu po smrti je 100 HP. Volby serveru jsou si_coopFriendlyFire (0 nebo 1) a si_coopRespawnHealth (1 až 200). Volba minimálního zdraví nenahrazuje počáteční zdraví při vstupu do mapy. Příkaz checkpoint add ukládá pozici živého hráče na zemi pro aktuální mapu.
 
 Pouze pro důvěryhodnou privátní síť LAN/VPN. Nezpřístupňujte UDP 27676 na internetu. Síťový kód Doom 3 má známá rizika. Předchozí verzi si ponechte, dokud novou nevyzkoušíte. Při chybě najdete logy a případné minidumpy v .local/profiles/host nebo .local/profiles/player1 či player2. Výpisy paměti mohou obsahovat soukromá data, nezveřejňujte je.
 
@@ -52,9 +52,9 @@ Společná nabídka je samostatný spouštěč před startem enginu. Dávkové s
 
 Esc otevírá nabídku Reprisalu. Je-li otevřené PDA, první Esc ho zavře. V nastavení obrazu vyberte 1920 × 1080 nebo jiné rozlišení. Při dalším spuštění má přednost volba ve spouštěči. Původní síťové menu je dostupné podržením Tab a stisknutím Esc. Hra na serveru během nastavení pokračuje.
 
-Krátké testy proběhly na jedné stanici se dvěma klienty. Ověřené jsou stavy v síti a seznam rozlišení, ruční kontrola vzhledu animací a nabídek zbývá. Používejte pouze soukromou LAN nebo VPN. Protokol 1.1056 není kompatibilní se staršími buildy.
+Krátké testy proběhly na jedné stanici se dvěma klienty. Ověřené jsou stavy v síti a seznam rozlišení, ruční kontrola vzhledu animací a nabídek zbývá. Používejte pouze soukromou LAN nebo VPN. Protokol 1.1057 není kompatibilní se staršími buildy.
 
-0.6.0-dev: Setup načte místní D3HDP z base/zzz_pak004–006.pk4, pokud jsou přítomny. Obrazová data zůstanou v .local. Limity serveru g_coopCorpseLimit 32 a g_coopPieceLimit 96. Pro úvod bez pistole zvolte mars_city1. Oba hráči potřebují protokol 1.1056.
+0.6.0-dev: Setup načte místní D3HDP z base/zzz_pak004–006.pk4, pokud jsou přítomny. Obrazová data zůstanou v .local. Limity serveru g_coopCorpseLimit 32 a g_coopPieceLimit 96. Pro úvod bez pistole zvolte mars_city1. Oba hráči potřebují protokol 1.1057.
 
 ## Pokračování kampaně
 Hostitel má dvě střídající se pozice uložené při přechodu kampaně na další mapu. V launcheru zvolte Nová hra, Pokračovat v poslední hře nebo přímo jednu ze dvou pozic a stiskněte Založit hru. Z příkazové řádky lze použít Launch.ps1 -Mode Host -ResumeSlot -2 pro nejnovější pozici nebo hodnotu 0 či 1 pro konkrétní slot.
@@ -62,6 +62,28 @@ Pokračování začíná na začátku cílové mapy. Ponechte si adresář .loca
 
 ## Přenos pozic z 0.5.x
 Po Setup.cmd a před prvním spuštěním zkopírujte složku .local/profiles ze staré verze do nové. Totéž udělá na svém PC i druhý hráč, jinak se mu jeho výbava nepřiřadí. Starou složku ponechte jako zálohu. Pak v launcheru zvolte Pokračovat v poslední hře.
+
+## Ovládání
+Namíříte-li na věc, kterou lze použít, objeví se u zaměřovače klávesa a akce (např. U TAKE CAN). Nápovědu vypíná příkaz konzole coop_useHints 0.
+
+| Klávesa | Co dělá |
+|---|---|
+| U | Použít: automat na pití a jídlo, vzít plechovku, tyčinku nebo kávu, kávovar, mikrovlnka, umyvadlo, mýdlo, vysoušeč, zrcadlo, lampa, zásuvky, židle (sednout a vstát), zasalutovat, zvednout a pustit drobnou věc |
+| Pravé tlačítko myši | Napít se nebo sníst, co držíte; hodit zvednutou věc |
+| X | Dorážka omráčeného nepřítele (Hellraiser) |
+| Q | Kop do nepřítele, věcí i automatu |
+| G / E / V | Granát / štít / druhá zbraň |
+| F / L | Baterka / svítilna na zbrani (až najdete její modul) |
+| Z nebo kolečko | Přiblížení |
+| R | Přebít |
+| Tab | PDA |
+| Mezerník / C / Shift | Skok / dřep / sprint |
+| F5 / F9 | Uložit / načíst (hostitel) |
+
+Na počítače a panely se kliká zaměřovačem a levým tlačítkem jako v původní hře.
+
+## Helma a výstroj
+V Mars City nosí hráči jen triko, bez helmy a bez HUD. Helmu a brnění dostane každý hráč zvlášť ve zbrojnici v Mars City Underground. Od dalších map je výstroj samozřejmá. Podzemí uložené starší verzí nechává hráčům výstroj, kterou už měli.
 
 ## Ukládání kdekoli v mapě
 F5 uloží a F9 načte rychlou pozici. Pojmenované pozice najdete v nabídce Esc. Ukládá a načítá hostitel, druhý hráč se po načtení připojí zpět sám. Uloží se celý svět i oba hráči: pozice, výbava, dveře, panely, nepřátelé a úkoly.

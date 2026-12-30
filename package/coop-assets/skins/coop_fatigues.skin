@@ -1,0 +1,5 @@
+// The player mesh already contains the plain shirt worn before the armoury.
+skin skins/characters/player/coop_fatigues {
+	models/characters/player/body textures/common/nodraw
+	models/characters/male_npc/marine/marine2 textures/common/nodraw
+}

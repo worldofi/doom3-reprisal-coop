@@ -257,3 +257,23 @@ Tento oddíl nahrazuje starší poznámky výše, podle kterých ruční uklád�
 - Security Checkpoint nebyl v této etapě znovu projitý. Jeho kód se nezměnil a poslední test je z 0.5.0.
 - Panel ve mc_underground func_static_5260 se nepodařilo v testu zaměřit.
 
+
+## 0.6.0-dev, oprava podle videa (30. 12. 2026)
+Tento oddíl nahrazuje body výše o třesu hlav. Protokol je nově 1.1057, oba hráči potřebují stejný balíček.
+
+### Hotové a ověřené snímky ze hry (jeden PC)
+- Obraz klienta v COOPu má jeden plynulý čas pro kamery, postavy, hlavy, lodě a pohyblivé části. Trhání o 48–50 ms v měření úvodu zmizelo. Pózy ve scénách se kreslí ze zaznamenaných taktů, takže postavy neskáčou u střihů a věci v rukou drží. Třes proti kameře: 99 % snímků pod 1 px (dříve 6–10 px), loď při přeletu 0,8 px (dříve 7 px).
+- Klávesy v COOPu: kop (Q, dříve omylem hlasoval), rychlý granát (G) a svítilna na zbrani (L) jdou přes server a hráč je vidí. Na mapách bez zbraní granát záměrně nejde.
+- Bez helmy a brnění až do zbrojnice: žádný rám, HUD ani pancíř, postava má triko a vlastní hlavu (zrcadlo). Po vydání výstroje proběhne nasazení helmy a objeví se rám Hellraiseru a HUD.
+- Prostředí přes server: automat, plechovka (vzít, napít se), umyvadlo s vodou, vysoušeč, automat na jídlo, židle, salutování, zvednutí a hození věci. Nápověda klávesy u zaměřovače.
+- Gore v COOPu: krev na stěnách, zemi a stropě, úlomky, rány na hlavě a hrudi, odtržené končetiny, raketa roztrhá tělo. Se zapnutým Hellraiserem i bez něj.
+
+### Neověřené nebo známá omezení
+- Mýdlo, kávovar, mikrovlnka, zásuvky a přepínání lampy používají stejnou cestu, samostatně odzkoušené nejsou.
+- Klávesa I (prohlédnout zbraň) nemá v Reprisalu 2.1 žádný viditelný účinek, kód pózu nikde nečte.
+- Nárazový běh se štítem a většina modulů zbraní zůstává jen v singlu.
+- Hlasování ano/ne na F1 v COOPu nefunguje, jeho kód sdílí kop.
+- Test ve dvou počítačích přes síť neproběhl.
+- Spoluhráč vidí pohyb ruky, ne model plechovky v ní.
+- Hráč, který se připojí později, nevidí starší krvavé skvrny.
+- Jen v singlu zůstává: ohoření od plazmy, kostra z popela, odštípnuté vesty, dělení těla v rovině řezu a plazící se nepřátelé bez nohou.

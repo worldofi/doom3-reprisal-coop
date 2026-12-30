@@ -20,3 +20,5 @@ Původní PK4 se nemontuje. Package/Install-Hellraiser.ps1 z vlastního archivu 
 - Neověřeno: pohled na nohu při kopu, míření u ostatních zbraní, celá kampaň s addonem.
 
 Tabulka výše popisuje rizika přímého zapnutí původního PK4, ne současný port.
+
+Rám helmy addonu se v COOPu ukáže až po převzetí helmy ve zbrojnici Mars City Underground (ověřeno na obou mapách).

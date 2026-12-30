@@ -30,6 +30,12 @@ if(-not $private){throw 'This build is limited to loopback, private LAN and priv
 if($Port -eq $ClientPort){throw 'Server and local client must use different ports'}
 $game=Join-Path $PSScriptRoot '.local\game'
 if(-not(Test-Path -LiteralPath (Join-Path $game 'Doom3Reprisal\reprisal_local.pk4'))){throw 'Run Setup.cmd first'}
+# An installation set up by an earlier package lacks the newer COOP looks.
+$looks=Join-Path $PSScriptRoot 'coop-assets\skins'
+if(Test-Path -LiteralPath $looks){
+ New-Item -ItemType Directory -Force (Join-Path $game 'Doom3Reprisal\skins') | Out-Null
+ Copy-Item -Path (Join-Path $looks '*') -Destination (Join-Path $game 'Doom3Reprisal\skins') -Force
+}
 $addon=if($Hellraiser){'hellraiser-1.0-coop1'}else{''}
 if($Hellraiser -and -not(Test-Path -LiteralPath (Join-Path $game 'Doom3Reprisal\addons\zz_coop_hellraiser.pk4'))){throw 'Run Hellraiser.cmd first'}
 $hostData=Join-Path $PSScriptRoot '.local\profiles\host\Doom3Reprisal'
