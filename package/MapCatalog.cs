@@ -83,6 +83,7 @@ internal static class MapCatalog {
         }
         geometry.IntersectWith(compiled);
         var result = new List<MapChoice>();
+        int number = 0;
         foreach (string path in order.Concat(geometry.OrderBy(p => p)).Distinct()) {
             if (!geometry.Contains(path)) continue;
             bool campaign = order.Contains(path);
@@ -93,8 +94,11 @@ internal static class MapCatalog {
                 label = localized.TryGetValue(label, out translated) ? translated : "";
             }
             if (String.IsNullOrWhiteSpace(label)) label = System.IO.Path.GetFileName(path).Replace('_', ' ');
-            result.Add(new MapChoice(path, label + " (" + System.IO.Path.GetFileName(path) + ")",
-                campaign ? "Kampaň" : (path.StartsWith("mp/") || path.StartsWith("game/mp/")) ? "Multiplayer" : "Speciální a testovací"));
+            // The game gives both visits of Mars City the same title.
+            if (path == "game/mars_city2") label += " – návrat";
+            string category = campaign ? "Kampaň" : (path.StartsWith("mp/") || path.StartsWith("game/mp/")) ? "Multiplayer" : "Speciální a testovací";
+            string prefix = campaign ? (++number).ToString("00") + ". " : category == "Multiplayer" ? "MP · " : "Test · ";
+            result.Add(new MapChoice(path, prefix + label + " (" + System.IO.Path.GetFileName(path) + ")", category));
         }
         return result;
     }
