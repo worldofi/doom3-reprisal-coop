@@ -39,8 +39,27 @@ static void Later(idEntity &e,int ms,int mode,idVec3 p=vec3_origin,idVec3 n=vec3
 static void Sound(idEntity &e,const char *name) {
     const idSoundShader *snd=declManager->FindSound(name,false);
     int milliseconds=0;
-    if(snd && e.StartSoundShader(snd,SND_CHANNEL_ANY,0,false,&milliseconds) && g_debugDamage.GetBool())
+    if(snd && CoopScenery::Sound(e,snd,SND_CHANNEL_ANY,&milliseconds) && g_debugDamage.GetBool())
         gameLocal.Printf("Station sound %s %d ms at %d\n",name,milliseconds,gameLocal.time);
+}
+// Coop clients only mirror the scenery which their server runs.
+static bool Off(){return gameLocal.isMultiplayer && !CoopScenery::Host();}
+static idEntity *Make(const idTypeInfo &type,idDict *args) {
+    args->SetBool("networkSync",false);
+    idEntity *e=gameLocal.SpawnEntityType(type,args);
+    CoopScenery::Track(e);
+    return e;
+}
+static idPlayer *Near(const idVec3 &at) {
+    if(!gameLocal.isMultiplayer)return gameLocal.GetLocalPlayer();
+    idPlayer *best=NULL;float range=idMath::INFINITY;
+    for(int i=0;i<gameLocal.numClients;i++) {
+        idPlayer *p=gameLocal.GetClientByNum(i);
+        if(!p || p->spectating || p->health<=0)continue;
+        const float d=(p->GetPhysics()->GetOrigin()-at).LengthSqr();
+        if(d<range){range=d;best=p;}
+    }
+    return best;
 }
 static idVec3 Local(idEntity &e,float x,float y,float z) {
     const auto &m=*e.GetRenderEntity();
@@ -134,7 +153,7 @@ static idEntity *Model(const char *model,const idVec3 &p,const idMat3 &rot,int l
     a.Set("model",model); a.SetVector("origin",p); a.SetMatrix("rotation",rot);
     a.SetBool("noshadows",true); a.SetBool("solid",kind!=None);
     if(kind!=None)a.SetInt("rp_amenity",int(kind));
-    idEntity *e=gameLocal.SpawnEntityType(idStaticEntity::Type,&a);
+    idEntity *e=Make(idStaticEntity::Type,&a);
     if(e) {
         e->GetPhysics()->SetContents(kind==None?0:CONTENTS_RENDERMODEL);
         if(life)e->PostEventMS(&EV_Remove,life);
@@ -157,7 +176,7 @@ static idEntity *Fx(const char *name,const idVec3 &p,idVec3 dir,int ms) {
     idDict a;
     a.SetVector("origin",p);a.SetMatrix("rotation",rot);
     a.Set("model",va("rp_site_%s.prt",name));a.SetBool("solid",false);a.SetBool("noshadows",true);
-    idEntity *e=gameLocal.SpawnEntityType(idFuncEmitter::Type,&a);
+    idEntity *e=Make(idFuncEmitter::Type,&a);
     if(e) {
         e->SetShaderParm(SHADERPARM_TIMEOFFSET,-MS2SEC(now));
         e->PostEventMS(&EV_Remove,ms);
@@ -168,7 +187,7 @@ static void Spot(const idVec3 &pos,const char *mat,float size,idEntity *ignore,b
     trace_t tr;
     if(!gameLocal.clip.TracePoint(tr,pos,pos-up*192,MASK_SOLID,ignore) || tr.c.normal.z<.64f)return;
     const idVec3 at=tr.endpos;
-    if(g_decals.GetBool())gameLocal.ProjectDecal(at+up*.7f,-up,3,true,size,va("reprisal/station/%s",mat),gameLocal.time*.001f);
+    if(g_decals.GetBool())CoopScenery::Decal(at+up*.7f,-up,3,size,va("reprisal/station/%s",mat),gameLocal.time*.001f);
     if(wet && gameLocal.world) {
         auto &s=gameLocal.world->spawnArgs;
         int n=s.GetInt("rp_spot")%6;
@@ -205,11 +224,12 @@ void OnStep(idPlayer &p) {
     const idVec3 foot=pos+idVec3(-d.y,d.x,0)*(left?4.f:-4.f);
     trace_t tr;
     if(gameLocal.clip.TracePoint(tr,foot+up*5,foot-up*10,MASK_SOLID,&p) && tr.c.normal.z>.7f) {
-        gameLocal.ProjectDecal(tr.endpos+up*.3f,-up,2,true,13,"reprisal/station/trail",DEG2RAD(d.ToYaw()));
+        CoopScenery::Decal(tr.endpos+up*.3f,-up,2,13,"reprisal/station/trail",DEG2RAD(d.ToYaw()));
         if(g_debugDamage.GetBool())gameLocal.Printf("Station wet step %d\n",step);
     }
 }
 static void PanelSkin(idEntity &e,const char *tag) {
+    CoopScenery::Watch(&e);
     const idDeclSkin *skin=*tag?declManager->FindSkin(va("skins/reprisal/%s",tag),false):NULL;
     e.SetSkin(skin);e.UpdateVisuals();
 }
@@ -266,7 +286,7 @@ static bool PaneSight(idAI &actor,idEntity &pane,const idVec3 &eye,const idVec3 
         (t.endpos-point).LengthSqr()<Square(22.f);
 }
 static void Knock(idPlayer &p,idEntity &pane,const idVec3 &point,idVec3 normal) {
-    if(gameLocal.inCinematic || p.objectiveSystemOpen || p.health<=0 || gameLocal.isMultiplayer)return;
+    if(gameLocal.inCinematic || p.objectiveSystemOpen || p.health<=0 || Off())return;
     const int now=gameLocal.time;
     const idVec3 from=p.GetEyePosition();
     if(normal*(from-point)<0)normal=-normal;
@@ -336,7 +356,7 @@ static void Social(idPlayer &p,const idVec3 &at,int cause) {
 #include "Recreation.inl"
 void KnockProp(idEntity &e,const idVec3 &at){Later(e,40,Grumble,at);}
 void StrikeScreen(idEntity &e,const contactInfo_t &hit,idPlayer &p) {
-    if(gameLocal.isMultiplayer || gameLocal.inCinematic || e.spawnArgs.GetBool("reprisal_shorted") ||
+    if(Off() || gameLocal.inCinematic || e.spawnArgs.GetBool("reprisal_shorted") ||
        Identify(e,hit.material)!=Screen || !Passive(e))return;
     Hit(e,hit,p.viewAngles.ToForward());
     KnockProp(e,hit.point);
@@ -344,7 +364,7 @@ void StrikeScreen(idEntity &e,const contactInfo_t &hit,idPlayer &p) {
 } // namespace Station
 
 bool idAI::QuenchFlames() {
-    if(health<=0 || IsHidden() || gameLocal.inCinematic || gameLocal.isMultiplayer)return false;
+    if(health<=0 || IsHidden() || gameLocal.inCinematic || Station::Off())return false;
     const bool bernie=Station::Has(GetEntityDefName(),"bernie");
     if(!spawnArgs.FindKey("reprisal_dragon_until") && (!bernie || spawnArgs.GetBool("rp_quenched")))return false;
     if(spawnArgs.FindKey("reprisal_dragon_until")) {
@@ -354,7 +374,7 @@ bool idAI::QuenchFlames() {
     if(bernie) {
         spawnArgs.SetBool("rp_quenched",true);
         for(int i=0;i<particles.Num();i++)particles[i].time=0;
-        StopSound(SND_CHANNEL_AMBIENT,false);
+        StopSound(SND_CHANNEL_AMBIENT,CoopScenery::Host());
         spawnArgs.Set("snd_ambient","");
     }
     Station::Sound(*this,"rp_site_hiss");
@@ -363,6 +383,7 @@ bool idAI::QuenchFlames() {
     return true;
 }
 void idAI::NoticeMarine(idPlayer &p,int cause) {
+    CoopScenery::Pose(this);
     const int now=gameLocal.time;
     const bool accepting=cause==Station::Accept && Station::EscortAtRest(*this);
     if(health<=0 || IsHidden() || AI_TALK || (GetEnemy() && !accepting) || ((cause==2 || cause==3 || cause==5) && now<spawnArgs.GetInt("rp_notice_after")) ||
@@ -418,7 +439,7 @@ void idAI::NoticeMarine(idPlayer &p,int cause) {
         const char *line=cause==5?"enpro_what_the_hell":Station::WindowVoice(*this,alt);
         const auto *shader=declManager->FindSound(line,false);
         int ms=0;
-        if(!shader || !StartSoundShader(shader,SND_CHANNEL_VOICE,0,false,&ms))return;
+        if(!shader || !CoopScenery::Sound(*this,shader,SND_CHANNEL_VOICE,&ms))return;
         const int stop=now+Max(ms,900);
         if(g_debugDamage.GetBool())gameLocal.Printf("%s reply %s %s %d ms\n",cause==5?"Vendor":"Glass",GetName(),line,ms);
         if(cause==4)spawnArgs.SetBool("rp_knock_alt",!alt);
@@ -441,7 +462,7 @@ void idAI::NoticeMarine(idPlayer &p,int cause) {
        (!GetSoundEmitter() || !GetSoundEmitter()->CurrentlyPlaying())) {
         int ms=0;
         if(const auto *snd=declManager->FindSound(cause==3 && escort?"enpro_quiet":"enpro_watch_yourself",false)) {
-            StartSoundShader(snd,SND_CHANNEL_VOICE,0,false,&ms);
+            CoopScenery::Sound(*this,snd,SND_CHANNEL_VOICE,&ms);
             p.spawnArgs.SetInt("rp_voice_after",now+ms+1200);
             spawnArgs.SetInt("rp_reply_end",now+ms);
         }
@@ -463,7 +484,7 @@ static idEntity *Anchor(Kind kind,const char *name,idVec3 face,idVec3 normal,flo
 }
 static void Smudge(idEntity &e,const idVec3 &hit,idVec3 normal);
 void Install() {
-    if(gameLocal.isMultiplayer || !gameLocal.world)return;
+    if(!gameLocal.world || (gameLocal.isMultiplayer && !CoopScenery::Coop()))return;
     declManager->FindSkin("skins/reprisal/station/palms",false);
     for(const char *n:{"drink","pull"})
         renderModelManager->FindModel(va("models/reprisal/station/%s.ase",n));
@@ -487,6 +508,7 @@ void Install() {
             gameEdit->ANIM_GetAnimFromEntityDef("env_ragdoll_lab1","af_pose");
         }
     }
+    if(Off()){Pantry();return;}
     idDict &s=gameLocal.world->spawnArgs;
     // Do not renumber the old device IDs. Previously saved maps can still
     // contain a live appliance, a pending water event or a darkened lamp.
@@ -560,7 +582,8 @@ static void ToggleDeskLamp(idEntity &e) {
             l->targets.Num() || l->spawnArgs.GetBool("start_off") || l->IsHidden())return;
         auto &v=*static_cast<idLight*>(l);
         if((v.GetRenderLight().origin-src).LengthSqr()>Square(52.f))return;
-        if(off)v.Off();else v.On();
+        if(gameLocal.isMultiplayer)v.ProcessEvent(off?&EV_Light_Off:&EV_Light_On);
+        else if(off)v.Off();else v.On();
         ++changed;
     };
     {
@@ -582,7 +605,7 @@ static void ToggleDeskLamp(idEntity &e) {
                 idDict a;
                 a.SetVector("origin",Local(e,0,-6,16));a.SetVector("light_radius",idVec3(62,62,47));
                 a.SetVector("_color",idVec3(.64f,.7f,.63f));a.SetBool("noshadows",true);
-                idEntity *l=gameLocal.SpawnEntityType(idLight::Type,&a);
+                idEntity *l=Make(idLight::Type,&a);
                 if(l) {
                     off=false;
                     l->Bind(&e,true);e.spawnArgs.SetInt("rp_ownlight",gameLocal.GetSpawnId(l));
@@ -670,12 +693,12 @@ static void StartSprinkler(idEntity &e) {
     Later(e,530,Flood,pos,up);
 }
 static bool IsVendor(idEntity *e) {
-    return e && e->IsType(idStaticEntity::Type) && !gameLocal.isMultiplayer && !e->IsHidden() &&
+    return e && e->IsType(idStaticEntity::Type) && (!gameLocal.isMultiplayer || CoopScenery::Coop()) && !e->IsHidden() &&
         (Has(e->spawnArgs.GetString("model"),"/sodamachine.") || Has(e->spawnArgs.GetString("model"),"/snackmachine.")) && !Wired(*e);
 }
 static void KickVendor(idEntity &e){
     const int now=gameLocal.time;
-    if(now<e.spawnArgs.GetInt("rp_fixture_ready") || e.spawnArgs.GetBool("rp_unsteady") || e.spawnArgs.GetBool("rp_down"))return;
+    if(Off() || now<e.spawnArgs.GetInt("rp_fixture_ready") || e.spawnArgs.GetBool("rp_unsteady") || e.spawnArgs.GetBool("rp_down"))return;
     e.spawnArgs.SetInt("rp_fixture_ready",now+1220);
     Sound(e,"rp_site_vendor_hit");
     if(Identify(e,NULL)==Vend && (City() || Has(gameLocal.GetMapName(),"/mars_city2."))) {
@@ -689,7 +712,7 @@ static void KickVendor(idEntity &e){
             s.SetFloat("rp_depth",idMath::ClampFloat(12,21,-bounds[0].y));
             s.SetFloat("rp_height",idMath::ClampFloat(62,95,bounds[1].z));
             s.SetInt("rp_stock",Max(0,12-s.GetInt("rp_delivered")));
-            if(idPlayer *p=gameLocal.GetLocalPlayer())SquadUI::Hint(*p,"STAND CLEAR   /   MACHINE TIPPING");
+            if(idPlayer *p=Near(ph->GetOrigin()))SquadUI::Hint(*p,"STAND CLEAR   /   MACHINE TIPPING");
             Later(e,650,TipMachine);Later(e,305,MachineWitness);return;
         }
     }
@@ -805,7 +828,7 @@ static void Cooler(idPlayer &p,idEntity &e) {
     idDict a;
     a.SetVector("origin",at+idVec3(5,-16,48));a.SetVector("light_radius",idVec3(66,72,81));
     a.SetVector("_color",idVec3(.42f,.61f,.69f));a.SetBool("noshadows",true);
-    if(auto *l=gameLocal.SpawnEntityType(idLight::Type,&a))l->PostEventMS(&EV_Remove,7960);
+    if(auto *l=Make(idLight::Type,&a))l->PostEventMS(&EV_Remove,7960);
     Sound(e,"rp_site_drawer");Later(e,1,Unveil,at);
     if(g_debugDamage.GetBool())gameLocal.Printf("Station cabinet opening\n");
 }
@@ -836,7 +859,7 @@ void FoldSleeves(idAFEntity_Base &corpse) {
 }
 static void Spill(idEntity &e,const idVec3 &at) {
     if(gameLocal.inCinematic || !Room(5))return;
-    auto *p=gameLocal.GetLocalPlayer();
+    auto *p=Near(at);
     if(!p || p->health<=0 || (p->GetPhysics()->GetOrigin()-at).LengthSqr()<Square(20.f))return;
     idDict a;
     a.Set("classname","env_ragdoll_lab1");
@@ -877,6 +900,7 @@ static void Stir(idEntity &tank) {
 static void Use(idPlayer &p,Kind kind,idEntity &e,const idVec3 &point,const idVec3 &n) {
     const int now=gameLocal.time;
     if(g_debugDamage.GetBool())gameLocal.Printf("Station use %d %s at %s\n",int(kind),e.GetName(),point.ToString());
+    CoopScenery::Watch(&e);
     if(&e!=gameLocal.world)e.spawnArgs.SetInt("rp_fixture_ready",now+746);
     switch(kind) {
     case Wipe:CleanMirror(p,point,n);break;
@@ -948,7 +972,7 @@ static void Use(idPlayer &p,Kind kind,idEntity &e,const idVec3 &point,const idVe
 // Hits can arrive inside a rigid body's collision callback. Defer destruction,
 // new entities, impulses and changes to collision until the physics step ends.
 void Hit(idEntity &e,const contactInfo_t &hit,const idVec3 &dir) {
-    if(gameLocal.inCinematic || gameLocal.isMultiplayer || !gameLocal.world || (&e!=gameLocal.world && e.IsHidden()))return;
+    if(gameLocal.inCinematic || Off() || !gameLocal.world || (&e!=gameLocal.world && e.IsHidden()))return;
     if(&e==gameLocal.world) {
         // Most fans are behind an opaque-to-bullets grate. Match its centre
         // with a running cosmetic rotor, never with an adjacent door or light.
@@ -966,7 +990,7 @@ void Hit(idEntity &e,const contactInfo_t &hit,const idVec3 &dir) {
             return;
         }
         if(hit.material && Is(hit.material->GetName(),"textures/washroom/mirror")) {
-            idPlayer *p=gameLocal.GetLocalPlayer();
+            idPlayer *p=Near(hit.point);
             if(p && p->spawnArgs.GetInt("reprisal_hand_stains")>0 &&
                gameLocal.time>=e.spawnArgs.GetInt("rp_speck_next")) {
                 e.spawnArgs.SetInt("rp_speck_next",gameLocal.time+635);
@@ -989,7 +1013,8 @@ static void Consequence(idEntity &e,Kind kind,const idVec3 &hit,const idVec3 &n)
     auto &s=e.spawnArgs;
     if(s.GetBool("rp_spent") || (&e!=gameLocal.world && e.IsHidden()))return;
     const idVec3 at=hit+n*1.1f;
-    idPlayer *p=gameLocal.GetLocalPlayer();
+    idPlayer *p=Near(hit);
+    CoopScenery::Watch(&e);
     switch(kind) {
     case Wipe:Smudge(e,hit,n);return;
     case Extinguisher:case Cylinder:{
@@ -1089,9 +1114,10 @@ static void Consequence(idEntity &e,Kind kind,const idVec3 &hit,const idVec3 &n)
 static float Ease(float x) {x=idMath::ClampFloat(0,1,x);return x*x*(3-2*x);}
 
 void Pulse(idEntity &e,int mode,const idVec3 &at,const idVec3 &n) {
-    if(gameLocal.isMultiplayer || !gameLocal.world)return;
+    if(Off() || !gameLocal.world)return;
     const int now=gameLocal.time;
-    idPlayer *p=gameLocal.GetLocalPlayer();
+    idPlayer *p=Near(e.GetPhysics()->GetOrigin());
+    if(mode>=MoveDrawer)CoopScenery::Watch(&e);
     auto &s=e.spawnArgs;
     if(mode<MoveDrawer){Consequence(e,Kind(mode),at,n);return;}
     if(mode>=Pour && mode<=TickDial){GalleyEvent(e,mode,at,p);return;}
@@ -1194,7 +1220,20 @@ void Pulse(idEntity &e,int mode,const idVec3 &at,const idVec3 &n) {
         }
         break;
     case RestoreBlack:if(s.GetInt("rp_screen")==3)ScreenMode(e,1);break;
-    case LightOff:PanelSkin(e,"lamp_off");break;
+    case LightOff:
+        PanelSkin(e,"lamp_off");
+        // The single-player blackout animates light parameters which are not replicated.
+        if(gameLocal.isMultiplayer) {
+            idLight *best=NULL;float range=Square(60.f);
+            for(idEntity *l=gameLocal.spawnedEntities.Next();l;l=l->spawnNode.Next()) {
+                if(!l->IsType(idLight::Type) || l->targets.Num() || l->IsHidden())continue;
+                const auto &def=static_cast<idLight*>(l)->GetRenderLight();
+                const float d=(def.origin-ph->GetOrigin()).LengthSqr();
+                if(d<range && def.pointLight && def.lightRadius.LengthSqr()<Square(420.f)){best=static_cast<idLight*>(l);range=d;}
+            }
+            if(best)best->ProcessEvent(&EV_Light_Off);
+        }
+        break;
     case Shiver:{
         const int count=s.GetInt("rp_wipe");
         if(count>=9){e.PostEventMS(&EV_Remove,0);break;}

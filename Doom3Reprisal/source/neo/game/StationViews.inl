@@ -28,7 +28,7 @@ static void FitStrip(const idVec3 &p,int index) {
 	idDict l;l.SetVector("origin",pos-up*7);
 	l.SetVector("light_radius",idVec3(108,96,Max(130.f,pos.z-p.z+115)));
 	l.Set("_color","0.40 0.53 0.61");l.SetBool("noshadows",true);l.SetBool("rp_tube_light",true);
-	if(auto *e=gameLocal.SpawnEntityType(idLight::Type,&l))bar->spawnArgs.SetInt("rp_bar_light",gameLocal.GetSpawnId(e));
+	if(auto *e=Make(idLight::Type,&l))bar->spawnArgs.SetInt("rp_bar_light",gameLocal.GetSpawnId(e));
 }
 static void Facilities() {
 	if(!City() && !Has(gameLocal.GetMapName(),"/mars_city2."))return;
@@ -100,7 +100,7 @@ static void PlayTick(idPlayer &p,bool allowed) {
 // listener, trigger contacts and world position remain at the controls.
 bool Monitor(idPlayer &p,const renderView_t &view) {
 	idDict &s=p.spawnArgs;
-	if(!s.FindKey("rp_play") || gameLocal.inCinematic || gameLocal.GetCamera() || gameLocal.isMultiplayer || p.health<=0)return false;
+	if(!s.FindKey("rp_play") || gameLocal.inCinematic || gameLocal.GetCamera() || (gameLocal.isMultiplayer && !CoopScenery::Coop()) || p.health<=0)return false;
 	idEntity *e=Ref(s,"rp_play");if(!e || e->IsHidden())return false;
 	renderView_t feed=view;feed.viewID=0;
 	if(!SecurityDisplay(*e))return false;

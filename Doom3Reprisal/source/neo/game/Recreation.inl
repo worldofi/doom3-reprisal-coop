@@ -13,6 +13,7 @@ static bool Pocketable(idEntity &e) {
 static bool Bin(idEntity *e){return e && Is(e->GetEntityDefName(),"moveable_trashcan01") && !e->IsHidden();}
 static void BinDrop(idEntity &e,idEntity &bin) {
 	if(e.spawnArgs.GetBool("rp_discarded"))return;
+	CoopScenery::Watch(&e);
 	e.spawnArgs.SetBool("rp_discarded",true);e.Hide();e.GetPhysics()->SetContents(0);
 	e.PostEventMS(&EV_Remove,10);
 	bin.spawnArgs.SetInt("rp_collected",bin.spawnArgs.GetInt("rp_collected")+1);
@@ -29,6 +30,7 @@ static bool LiftProp(idPlayer &p,idEntity &e) {
 	e.spawnArgs.SetMatrix("rp_grip_rotation",ph->GetAxis());
 	e.spawnArgs.SetFloat("rp_grip_yaw",p.viewAngles.yaw);
 	ph->PutToRest();ph->SetContents(0);
+	if(gameLocal.isMultiplayer)e.forceNetworkSync=true;
 	SquadUI::Hint(p,"RMB  THROW    /    U  DROP OR DISCARD");
 	return true;
 }
@@ -37,6 +39,7 @@ static void ReleaseProp(idPlayer &p,bool toss,bool discard=false) {
 	p.spawnArgs.Delete("rp_held_id");
 	if(!e || !e->spawnArgs.GetBool("rp_held_prop"))return;
 	e->spawnArgs.Delete("rp_held_prop");
+	if(gameLocal.isMultiplayer)e->forceNetworkSync=false;
 	idPhysics *ph=e->GetPhysics();
 	const idVec3 eye=p.GetEyePosition(),f=p.viewAngles.ToForward();
 	trace_t tr;

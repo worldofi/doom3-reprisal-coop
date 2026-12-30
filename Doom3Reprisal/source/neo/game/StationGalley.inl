@@ -52,7 +52,7 @@ static void Speak(idPlayer &p,idAI &a,int code) {
     if(!line)return;
     const auto *shader=declManager->FindSound(line,false);
     int ms=0;
-    if(shader && a.StartSoundShader(shader,SND_CHANNEL_VOICE,0,false,&ms)) {
+    if(shader && CoopScenery::Sound(a,shader,SND_CHANNEL_VOICE,&ms)) {
         p.spawnArgs.SetInt("rp_voice_after",now+ms+1850);
         a.spawnArgs.SetInt("rp_reply_end",now+ms);
         if(g_debugDamage.GetBool())gameLocal.Printf("Social line %s %s\n",a.GetName(),line);
@@ -147,12 +147,13 @@ static void FlushNoise(idPlayer &p,const idVec3 &at) {
 }
 static const char *Prop(const char *key){return va("models/reprisal/station/%s.ase",key);}
 static void Pantry() {
-    if(gameLocal.isMultiplayer || !gameLocal.world)return;
+    if(!gameLocal.world)return;
     const bool kitchen=City() || Has(gameLocal.GetMapName(),"/mars_city2.");
     for(const char *m:{"dent1","dent2"})renderModelManager->FindModel(Prop(m));
     if(!kitchen)return;
     for(const char *m:{"brewer","oven","oven_hatch","heat","mocha","mocha2","mocha1","mocha0","pour","idbar","bite","tab","counter0","counter1","counter2","counter3"})renderModelManager->FindModel(Prop(m));
     for(const char *s:{"brew","heat","ready","snap","unwrap","crumple"})declManager->FindSound(va("rp_site_%s",s),false);
+    if(Off())return;
     auto &s=gameLocal.world->spawnArgs;
     if(s.GetBool("rp_kitchen") || !Room(14))return;
     s.SetBool("rp_kitchen",true);
@@ -202,7 +203,7 @@ static void TaskLight(idEntity &e,bool brewer) {
     a.SetVector("light_radius",brewer?idVec3(10,11,10):idVec3(18,16,12));
     a.SetVector("_color",brewer?idVec3(.79f,.39f,.095f):idVec3(.86f,.22f,.035f));
     a.SetBool("noshadows",true);a.SetBool("nospecular",true);
-    if(auto *l=gameLocal.SpawnEntityType(idLight::Type,&a))l->PostEventMS(&EV_Remove,brewer?2800:3000);
+    if(auto *l=Make(idLight::Type,&a))l->PostEventMS(&EV_Remove,brewer?2800:3000);
 }
 static void SetDial(idEntity &e,int n) {
     static const char *digits[]={"counter0","counter1","counter2","counter3"};
@@ -240,12 +241,12 @@ static idEntity *Package(const idVec3 &org,const idVec3 &v,const idMat3 &rot,boo
     a.SetFloat("mass",snack?.35f:.23f);a.SetFloat("friction",.36f);
     a.SetFloat("bouncyness",snack?.14f:.29f);
     a.Set("snd_bounce",snack?"paper_impact":"tincan");
-    auto *item=gameLocal.SpawnEntityType(idMoveable::Type,&a);
+    auto *item=Make(idMoveable::Type,&a);
     if(!item)return NULL;
     auto *ph=item->GetPhysics();
     if(!snack) {
         ph->SetClipMask(ph->GetClipMask()|CONTENTS_BODY);
-        ph->GetClipModel()->SetOwner(gameLocal.GetLocalPlayer());
+        ph->GetClipModel()->SetOwner(Near(org));
     }
     ph->SetLinearVelocity(v);
     ph->SetAngularVelocity(snack?idVec3(-4.2f,.7f,1.3f):idVec3(4,17,-6));
@@ -260,7 +261,7 @@ static void VendSnack(idEntity &e, int attempt) {
     const idVec3 f=-m.axis[1], across=m.axis[0];
     const idMat3 rot=idAngles(88,5,0).ToMat3()*m.axis;
     const idVec3 tray=Local(e,0,-31.6f,12.7f);
-    idPlayer *player=gameLocal.GetLocalPlayer();
+    idPlayer *player=Near(e.GetPhysics()->GetOrigin());
     const idVec3 delta=player ? player->GetPhysics()->GetOrigin()-tray : vec3_origin;
     const float side=across*delta>0 ? -1.f : 1.f;
     const bool atTray=player && idMath::Fabs(across*delta)<21 && f*delta<37 && f*delta>=0;

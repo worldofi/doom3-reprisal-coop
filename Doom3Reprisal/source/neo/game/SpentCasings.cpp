@@ -6,6 +6,7 @@
 #include "Projectile.h"
 #include "SpentCasings.h"
 #include "CorpseGore.h"
+#include "CoopScenery.h"
 
 static idCVar g_casingLimit("g_casingLimit","512",CVAR_GAME|CVAR_ARCHIVE|CVAR_INTEGER|CVAR_NOCHEAT,
 	"Maximum player shell cases in flight and on the ground, 0 disables ejection",0,8192);
@@ -288,7 +289,7 @@ void SpentCasings::ForgetFleshFlight( idDebris &fragment ) {
 }
 
 bool SpentCasings::HasFleshFragments() {
-	return ( counts[1] || flyingFlesh.Num() ) && g_bloodEffects.GetBool() && gameLocal.world && !gameLocal.isMultiplayer;
+	return ( counts[1] || flyingFlesh.Num() ) && g_bloodEffects.GetBool() && gameLocal.world && CoopScenery::GorePaint();
 }
 
 void SpentCasings::SetFleshFlightArgs( idDict &args ) {
@@ -515,7 +516,7 @@ bool SpentCasings::KickFleshFragments( const idVec3 &toe, const idVec3 &forward,
 }
 
 void SpentCasings::IgniteFleshFragments( const idVec3 &eye, const idVec3 &forward, float range, float slope ) {
-	if ( !gameLocal.world || gameLocal.isMultiplayer || !g_bloodEffects.GetBool() ) return;
+	if ( !gameLocal.world || !CoopScenery::GorePaint() || !g_bloodEffects.GetBool() ) return;
 	// Fragments lose their collision models when batched. Only bring back a
 	// handful of visible pieces, in reverse order so pose indices remain valid.
 	FragmentRef selected[8];
@@ -600,7 +601,7 @@ void SpentCasings::ForgetCase( idDebris &debris ) {
 }
 
 bool SpentCasings::FinishFlight( idDebris &debris ) {
-	if ( gameLocal.isMultiplayer || !gameLocal.world || debris.IsHidden() ) return true;
+	if ( !CoopScenery::GorePaint() || !gameLocal.world || debris.IsHidden() ) return true;
 	const idRenderModel *model = debris.GetRenderEntity()->hModel;
 	if ( !model ) return true;
 	int kind = 0;

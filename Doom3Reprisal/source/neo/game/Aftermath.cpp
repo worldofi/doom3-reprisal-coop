@@ -10,6 +10,7 @@
 #include "AFEntity.h"
 #include "renderer/ModelManager.h"
 #include "CorpseGore.h"
+#include "CoopScenery.h"
 
 idCVar g_corpseLimit("g_corpseLimit","-1",CVAR_GAME|CVAR_ARCHIVE|CVAR_INTEGER|CVAR_NOCHEAT,
 	"Retained enemy bodies per map (-1 unlimited, 0 remove after 3 seconds)",-1,64);
@@ -50,7 +51,7 @@ int pressure=0;
 static int streamPressure=0,streamCount=0,streamStart=-1;
 int DebrisLoad() {
 	const int t=gameLocal.time;
-	if(!g_goreBudget.GetBool() || !gameLocal.world || gameLocal.isMultiplayer) return 0;
+	if(!g_goreBudget.GetBool() || !gameLocal.world || !CoopScenery::GorePaint()) return 0;
 	if(t<streamStart || t-streamStart>=220 || streamStart<0) {
 		streamCount=0;streamPressure=0;streamStart=t;
 	}
@@ -73,7 +74,7 @@ int GorePressure() {
 // Count incoming requests, including culled ones. React to concentrated
 // fire before the next frame-time average, without iterating over actors.
 void idWorldspawn::CountCosmeticBurst() {
-	if ( !g_goreBudget.GetBool() || gameLocal.isMultiplayer || gameLocal.inCinematic ) return;
+	if ( !g_goreBudget.GetBool() || !CoopScenery::GorePaint() || gameLocal.inCinematic ) return;
 	if ( gameLocal.time>=burstWindow ) {
 		burstRequests=0;
 		burstWindow=gameLocal.time+180;
@@ -97,7 +98,7 @@ void RecordGoreFrame( double ms ) {
 	const int target=limit>0 ? Min(selected, Max(15,limit)) : selected;
 	const double interval=1000.0/target;
 	static int currentTarget=0;
-	if ( !configured || currentTarget!=target || ms<=0 || ms>500 || gameLocal.inCinematic || gameLocal.isMultiplayer ) {
+	if ( !configured || currentTarget!=target || ms<=0 || ms>500 || gameLocal.inCinematic || !CoopScenery::GorePaint() ) {
 		currentTarget=target;
 		pressure=pendingPressure=0; cost=interval; stableMS=0; slowFrames=0; return;
 	}
@@ -129,7 +130,7 @@ const char *const goreSounds[] = {
 static_assert(sizeof(goreSounds)/sizeof(*goreSounds)==idWorldspawn::GORE_CUE_COUNT, "Missing gore sound");
 const char *const cues[] = { "reprisal_soft_fall", "reprisal_bone_fall", "reprisal_armor_fall", "reprisal_drop_fall" };
 bool Extras() {
-	return g_goreExtras.GetBool() && g_bloodEffects.GetBool() && !gameLocal.isMultiplayer;
+	return g_goreExtras.GetBool() && g_bloodEffects.GetBool() && CoopScenery::GorePaint();
 }
 bool LocalEffect( const idVec3 &where, float radius ) {
 	const idPlayer *viewer=gameLocal.GetLocalPlayer();
@@ -159,7 +160,7 @@ int *idWorldspawn::GoreParticleBudget() {
 }
 
 int idWorldspawn::TakeFragmentSlots( int wanted ) {
-	if(wanted>0 && !gameLocal.isMultiplayer && g_goreBudget.GetBool()) {
+	if(wanted>0 && CoopScenery::GorePaint() && g_goreBudget.GetBool()) {
 		DebrisLoad();
 		streamCount+=Min(14,wanted);
 		const int load=streamCount>=68?3:streamCount>=44?2:streamCount>=28?1:0;
@@ -182,7 +183,7 @@ int idWorldspawn::TakeFragmentSlots( int wanted ) {
 }
 
 void idWorldspawn::CacheAftermath() {
-	if ( !gameLocal.isMultiplayer ) {
+	if ( CoopScenery::GorePaint() ) {
 		static const char *const utilities[]={ "reprisal_fuse_arc", "reprisal_pressure_jet", "reprisal_pressure_fade" };
 		for ( const char *fx : utilities )
 			declManager->FindType(DECL_PARTICLE,fx,false);
@@ -207,6 +208,7 @@ void idWorldspawn::CacheAftermath() {
 // Resolve a whole volley after damage events have finished. A nearby crushing
 // blow wins over a tear or a surface wound from the same shot.
 void idWorldspawn::QueueGoreCue( const idVec3 &where, goreCue_t kind ) {
+	if ( CoopScenery::Cue( where, kind ) ) return;
 	if ( !Extras() || (kind<GORE_CRUSH && gameLocal.time < nextGore) || gameLocal.inCinematic || kind < GORE_CHEST || kind >= GORE_CUE_COUNT ) return;
 	const idPlayer *viewer = gameLocal.GetLocalPlayer();
 	if ( !viewer ) return;

@@ -4,7 +4,11 @@
 #include "WorldSpawn.h"
 #include "gamesys/SysCvar.h"
 #include "renderer/ModelManager.h"
+#include "framework/DeclSkin.h"
 #include "MarineHelmet.h"
+#include "CoopScenery.h"
+#include "idlib/geometry/JointTransform.h"
+#include "CoopPresentation.h"
 
 namespace {
 const char *const shellPath = "models/reprisal/marine/combat_helmet.lwo";
@@ -15,6 +19,10 @@ const char *const legacyHud = "reprisal_prehelmet_hud";
 const char *const started = "reprisal_helmet_start";
 const char *const pickupName = "reprisal_armory_helmet";
 const char *const equipPhase = "reprisal_helmet_equip_phase";
+const char *const coopSuit = "coop_suit";
+const char *const gearRules = "coop_gear_rules";
+const char *const gearLegacy = "coop_gear_legacy";
+idStr GearKey( idPlayer &player ) { return va( "coop_gear:%s", player.CoopProfileKey().c_str() ); }
 enum EquipPhase { EQUIP_STARTED = 1, EQUIP_ONLINE };
 // The two-handed equip clip is authored at 120 Hz, with the rim seated at 2.90 s.
 // Once the lower rim has cleared the eyes, its grazing triangles can clip through the visor view.
@@ -31,6 +39,14 @@ struct Wearer {
 	int weathered;
 };
 idList<Wearer> wearers;
+// Bare heads of coop players who have not been issued the helmet yet.
+struct BareHead {
+	idAnimator rig;
+	int handle = -1;
+	bool failed = false;
+};
+BareHead bareHeads[MAX_CLIENTS];
+const char *const plainBody = "models/md5/characters/npcs/playermoves/spplayer.md5mesh";
 idAnimator hands;
 idRenderModel *shell;
 const idDeclSkin *skin;
@@ -144,7 +160,72 @@ void WeatherShell( const idPlayer &player, const renderEntity_t &hat, Wearer &w 
 	}
 }
 
-void PresentWearers( idPlayer &player ) {
+// Axis of a joint of the mesh in the pose it was modelled in.
+idMat3 BindAxis( const idRenderModel &mesh, jointHandle_t joint ) {
+	const idMD5Joint *list = mesh.GetJoints();
+	const idJointQuat *pose = mesh.GetDefaultPose();
+	idMat3 axis = pose[joint].q.ToMat3();
+	for ( const idMD5Joint *up = list[joint].parent; up; up = up->parent ) axis *= pose[up - list].q.ToMat3();
+	return axis;
+}
+
+// Single player binds a separate head entity to the shoulders of the plain body and
+// copies the neck. A coop client draws the same head straight from the displayed pose.
+bool PresentHead( idPlayer &p, BareHead &h ) {
+	const renderEntity_t &body = *p.GetRenderEntity();
+	if ( h.failed || p.spectating || p.IsHidden() || p.GetModelDefHandle() < 0 || !body.hModel || idStr::Icmp( body.hModel->Name(), plainBody ) ) return false;
+	if ( !h.rig.ModelHandle() ) {
+		h.failed = !h.rig.SetModel( "head_player" );
+		if ( h.failed ) return false;
+		const int idle = h.rig.GetAnim( "idle" );
+		if ( idle ) h.rig.CycleAnim( ANIMCHANNEL_ALL, idle, gameLocal.time, 0 );
+	}
+	idVec3 origin;
+	idMat3 axis;
+	const idJointMat *joints = CoopPresentation::Shown( p, origin, axis );
+	const jointHandle_t base = body.hModel->GetJointHandle( "Shoulders" );
+	if ( !joints || base == INVALID_JOINT ) return false;
+	static const char *const copied[] = { "neckcontrol", "headcontrol" };
+	for ( const char *name : copied ) {
+		const jointHandle_t from = body.hModel->GetJointHandle( name ), to = h.rig.GetJointHandle( name );
+		if ( from == INVALID_JOINT || to == INVALID_JOINT ) continue;
+		const idMD5Joint *list = body.hModel->GetJoints();
+		const idJointMat &joint = joints[from], &parent = joints[list[from].parent - list];
+		const idMat3 inverse = parent.ToMat3().Transpose();
+		h.rig.SetJointPos( to, JOINTMOD_LOCAL_OVERRIDE, ( joint.ToVec3() - parent.ToVec3() ) * inverse );
+		h.rig.SetJointAxis( to, JOINTMOD_LOCAL_OVERRIDE, joint.ToMat3() * inverse );
+	}
+	h.rig.CreateFrame( gameLocal.time, true );
+	renderEntity_t head = {};
+	head.hModel = h.rig.ModelHandle();
+	h.rig.GetJoints( &head.numJoints, &head.joints );
+	h.rig.GetBounds( gameLocal.time, head.bounds );
+	head.origin = origin + joints[base].ToVec3() * axis;
+	head.axis = BindAxis( *body.hModel, base ).Transpose() * joints[base].ToMat3() * axis;
+	head.suppressSurfaceInViewID = body.suppressSurfaceInViewID;
+	head.suppressShadowInViewID = body.suppressShadowInViewID;
+	head.suppressShadowInLightID = body.suppressShadowInLightID;
+	head.allowSurfaceInViewID = body.allowSurfaceInViewID;
+	head.noShadow = body.noShadow;
+	for ( int i = 0; i < 4; ++i ) head.shaderParms[i] = 1.0f;
+	Submit( head, h.handle );
+	return true;
+}
+
+void PresentHeads() {
+	for ( int i = 0; i < MAX_CLIENTS; ++i ) {
+		idPlayer *p = i < gameLocal.numClients && gameLocal.entities[i] ? gameLocal.GetClientByNum( i ) : NULL;
+		if ( !p || !PresentHead( *p, bareHeads[i] ) ) Free( bareHeads[i].handle );
+	}
+}
+
+// A coop head belongs to the player it is bound to. Cinematic doubles follow the local one.
+idPlayer &Owner( idAnimatedEntity &e, idPlayer &local ) {
+	idEntity *master = gameLocal.isMultiplayer ? e.GetBindMaster() : NULL;
+	return master && master->IsType( idPlayer::Type ) ? *static_cast<idPlayer *>( master ) : local;
+}
+
+void PresentWearers( idPlayer &local ) {
 	for ( int i = wearers.Num() - 1; i >= 0; --i ) {
 		Wearer &w = wearers[i];
 		idAnimatedEntity *e = w.entity.GetEntity();
@@ -153,9 +234,10 @@ void PresentWearers( idPlayer &player ) {
 			wearers.RemoveIndex( i );
 			continue;
 		}
+		idPlayer &player = Owner( *e, local );
 		// In cinematics the Marine is a separate mocap actor. Share only the
 		// hand layer, leaving the scene's weapon skin and helmet timing intact.
-		if ( !w.separate && e->GetRenderEntity()->handSkin != player.GetRenderEntity()->handSkin ) {
+		if ( !gameLocal.isMultiplayer && !w.separate && e->GetRenderEntity()->handSkin != player.GetRenderEntity()->handSkin ) {
 			e->GetRenderEntity()->handSkin = player.GetRenderEntity()->handSkin;
 			e->BecomeActive( TH_UPDATEVISUALS );
 		}
@@ -190,12 +272,12 @@ void PresentWearers( idPlayer &player ) {
 }
 
 bool MarineHelmet::Busy( const idPlayer &player ) {
-	return !gameLocal.isMultiplayer && player.spawnArgs.FindKey( started ) &&
+	return ( !gameLocal.isMultiplayer || CoopScenery::Coop() ) && player.spawnArgs.FindKey( started ) &&
 	       ( player.spawnArgs.FindKey( equipPhase ) || player.spawnArgs.GetInt( started ) >= 0 );
 }
 
 bool MarineHelmet::HudReady( const idPlayer &player ) {
-	return gameLocal.isMultiplayer || player.spawnArgs.GetBool( owned ) || player.spawnArgs.GetBool( legacyHud );
+	return ( gameLocal.isMultiplayer && !CoopScenery::Coop() ) || player.spawnArgs.GetBool( owned ) || player.spawnArgs.GetBool( legacyHud );
 }
 
 void MarineHelmet::InitPlayer( idPlayer &player, bool fromSave ) {
@@ -253,8 +335,13 @@ void MarineHelmet::Store( const idPlayer &player, idDict &info ) {
 	info.SetInt( wearKey, player.spawnArgs.GetInt(wearKey) );
 }
 
-void MarineHelmet::PlacePickup() {
-	if ( gameLocal.isMultiplayer || !IsMap( "maps/game/mc_underground" ) ||
+void MarineHelmet::PlacePickup( bool restored ) {
+	if ( CoopScenery::Host() && gameLocal.world && !gameLocal.world->spawnArgs.FindKey( gearRules ) ) {
+		gameLocal.world->spawnArgs.SetBool( gearRules, true );
+		// Everybody already wore the full suit in worlds saved by earlier builds.
+		if ( restored && IsMap( "maps/game/mc_underground" ) ) gameLocal.world->spawnArgs.SetBool( gearLegacy, true );
+	}
+	if ( ( gameLocal.isMultiplayer && !CoopScenery::Host() ) || !IsMap( "maps/game/mc_underground" ) ||
 	     gameLocal.FindEntity( pickupName ) ) return;
 	idPlayer *player = gameLocal.GetLocalPlayer();
 	if ( player && player->spawnArgs.GetBool( collected ) ) return;
@@ -281,25 +368,55 @@ void MarineHelmet::PlacePickup() {
 }
 
 bool MarineHelmet::PickUp( idPlayer &player ) {
-	if ( gameLocal.isMultiplayer || player.health <= 0 || player.spawnArgs.GetBool( collected ) || Busy( player ) ) return false;
+	if ( ( gameLocal.isMultiplayer && !CoopScenery::Host() ) || player.health <= 0 || player.spawnArgs.GetBool( collected ) || Busy( player ) ) return false;
 	player.spawnArgs.SetBool( collected, true );
 	player.spawnArgs.SetInt( started, gameLocal.time );
 	player.spawnArgs.SetInt( equipPhase, EQUIP_STARTED );
+	if ( gameLocal.isMultiplayer ) gameLocal.world->spawnArgs.SetBool( GearKey( player ), true );
 	return true;
 }
 
+// The suit and the helmet are issued in Mars City Underground, separately to each
+// player. On every later map they are already part of the equipment.
+static void IssueGear( idPlayer &player ) {
+	idDict &s = player.spawnArgs;
+	const idDict &world = gameLocal.world->spawnArgs;
+	const bool early = IsMap( "maps/game/mars_city1" ) || IsMap( "maps/game/mc_underground" );
+	const bool issued = !early || world.GetBool( gearLegacy ) || world.GetBool( GearKey( player ) );
+	if ( !MarineHelmet::Busy( player ) && s.GetBool( collected ) != issued ) {
+		s.SetBool( collected, issued );
+		s.SetBool( owned, issued );
+	}
+	const bool suited = s.GetBool( collected ) || player.inventory.armor > 0;
+	if ( s.GetBool( coopSuit ) != suited || !s.FindKey( coopSuit ) ) s.SetBool( coopSuit, suited );
+}
+
+// The plain body shares its skeleton with the armoured one.
+void MarineHelmet::Dress( idPlayer &player ) {
+	if ( !CoopScenery::Coop() || player.health <= 0 || !player.GetAnimator()->ModelHandle() ) return;
+	renderEntity_t &body = *player.GetRenderEntity();
+	const bool suited = player.spawnArgs.GetBool( coopSuit );
+	const idDeclSkin *look = suited ? NULL : declManager->FindSkin( "skins/characters/player/coop_fatigues", false );
+	idRenderModel *mesh = suited ? NULL : renderModelManager->FindModel( plainBody );
+	if ( look && mesh && mesh->NumJoints() == player.GetAnimator()->NumJoints() ) {
+		body.hModel = mesh;
+		body.customSkin = look;
+	} else body.hModel = player.GetAnimator()->ModelHandle();
+}
+
 void MarineHelmet::Update( idPlayer *player ) {
-	if ( player && !gameLocal.isMultiplayer && g_decals.GetBool() && player->spawnArgs.FindKey(wearKey) )
+	if ( player && CoopScenery::Host() && !player->spectating ) IssueGear( *player );
+	if ( player && !gameLocal.isServer && g_decals.GetBool() && player->spawnArgs.FindKey(wearKey) )
 		WeatherSuit(*player);
 	if ( !player || !Busy( *player ) ) return;
 	const int elapsed = gameLocal.time - player->spawnArgs.GetInt( started );
 	if ( player->health > 0 && elapsed >= seatTime && !player->spawnArgs.GetBool( owned ) ) {
 		player->spawnArgs.SetBool( owned, true );
-		player->StartSoundShader( declManager->FindSound( "reprisal_helmet_latch" ), SND_CHANNEL_BODY2, 0, false, NULL );
+		player->StartSoundShader( declManager->FindSound( "reprisal_helmet_latch" ), SND_CHANNEL_BODY2, 0, CoopScenery::Host(), NULL );
 	}
 	if ( player->health > 0 && elapsed >= bootTime && player->spawnArgs.GetInt( equipPhase ) == EQUIP_STARTED ) {
 		player->spawnArgs.SetInt( equipPhase, EQUIP_ONLINE );
-		player->StartSoundShader( declManager->FindSound( "reprisal_visor_online" ), SND_CHANNEL_ITEM, 0, false, NULL );
+		player->StartSoundShader( declManager->FindSound( "reprisal_visor_online" ), SND_CHANNEL_ITEM, 0, CoopScenery::Host(), NULL );
 	}
 	if ( elapsed >= finishTime || player->health <= 0 ) {
 		player->spawnArgs.SetBool( owned, true );
@@ -309,7 +426,7 @@ void MarineHelmet::Update( idPlayer *player ) {
 }
 
 void MarineHelmet::Track( idAnimatedEntity &entity ) {
-	if ( gameLocal.isMultiplayer ) return;
+	if ( gameLocal.isMultiplayer && ( !CoopScenery::Coop() || gameLocal.isServer ) ) return;
 	const idRenderModel *model = entity.GetRenderEntity()->hModel;
 	const char *name = model ? model->Name() : "";
 	const bool separate = !idStr::Icmp( name, "models/md5/heads/player/player.md5mesh" );
@@ -336,8 +453,9 @@ void MarineHelmet::Track( idAnimatedEntity &entity ) {
 }
 
 void MarineHelmet::Present( idPlayer &player, const renderView_t &view ) {
-	if ( gameLocal.isMultiplayer ) return;
+	if ( gameLocal.isMultiplayer && !CoopScenery::Coop() ) return;
 	PresentWearers( player );
+	if ( gameLocal.isClient ) PresentHeads();
 	if ( !Busy( player ) || view.viewID != player.entityNumber + 1 || pm_thirdPerson.GetBool() ||
 	     player.GetPrivateCameraView() || gameLocal.GetCamera() || !player.CanShowWeaponViewmodel() ) {
 		Free( handsHandle );
@@ -390,6 +508,11 @@ float MarineHelmet::VisorShade( const idPlayer &player ) {
 void MarineHelmet::Clear() {
 	for ( int i = 0; i < wearers.Num(); ++i ) Free( wearers[i].handle );
 	wearers.Clear();
+	for ( int i = 0; i < MAX_CLIENTS; ++i ) {
+		Free( bareHeads[i].handle );
+		bareHeads[i].rig.SetModel( NULL );
+		bareHeads[i].failed = false;
+	}
 	Free( handsHandle );
 	Free( shellHandle );
 	hands.SetModel( NULL );

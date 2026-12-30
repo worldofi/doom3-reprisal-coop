@@ -45,6 +45,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "WorldSpawn.h"
 #include "CampaignMusic.h"
 #include "CoopPresentation.h"
+#include "CoopScenery.h"
+#include "SpentCasings.h"
 
 #include "Game_local.h"
 
@@ -543,6 +545,7 @@ void idGameLocal::ServerWriteInitialReliableMessages( int clientNum ) {
 	}
 
 	mpGame.ServerWriteInitialReliableMessages( clientNum );
+	CoopScenery::Welcome( clientNum );
 }
 
 /*
@@ -1587,6 +1590,10 @@ void idGameLocal::ClientProcessReliableMessage( int clientNum, const idBitMsg &m
 			}
 			break;
 		}
+		case GAME_RELIABLE_MESSAGE_COOP_SCENERY: {
+			CoopScenery::Read( msg );
+			break;
+		}
 		case GAME_RELIABLE_MESSAGE_PANEL_KEYS: {
 			idDict next;
 			msg.ReadDeltaDict(next,NULL);
@@ -1936,6 +1943,11 @@ gameReturn_t idGameLocal::ClientPrediction( int clientNum, const usercmd_t *clie
 
 	// service any pending events
 	idEvent::ServiceEvents();
+
+	if ( isNewFrame && gameType == GAME_COOP && world ) {
+		world->RefreshSurfaceMarks();
+		SpentCasings::Present();
+	}
 
 	// show any debug info for this frame
 	if ( isNewFrame ) {

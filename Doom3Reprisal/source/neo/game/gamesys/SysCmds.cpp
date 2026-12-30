@@ -2527,6 +2527,90 @@ static void Cmd_CoopTestState_f( const idCmdArgs &args ) {
 		}
 		return;
 	}
+	if ( !idStr::Icmp( args.Argv( 1 ), "fire" ) ) {
+		idEntity *ent = gameLocal.FindEntity( args.Argv( 2 ) );
+		idEntity *by = gameLocal.entities[0] ? gameLocal.entities[0] : gameLocal.world;
+		if ( ent ) { ent->Signal( SIG_TRIGGER ); ent->ProcessEvent( &EV_Activate, by ); }
+		gameLocal.Printf( "FIND fired %d\n", ent != NULL );
+		return;
+	}
+	if ( !idStr::Icmp( args.Argv( 1 ), "find" ) ) {
+		int shown = 0;
+		for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent && shown < 24; ent = ent->spawnNode.Next() ) {
+			const char *model = ent->GetRenderEntity()->hModel ? ent->GetRenderEntity()->hModel->Name() : "";
+			if ( idStr::FindText( va( "%s %s %s", ent->name.c_str(), model, ent->GetEntityDefName() ), args.Argv( 2 ), false ) < 0 ) continue;
+			++shown;
+			gameLocal.Printf( "FIND %s|%s|%s|%s|hid=%d\n", ent->name.c_str(), ent->GetEntityDefName(), model, ent->GetPhysics()->GetAbsBounds().GetCenter().ToString( 0 ), ent->IsHidden() );
+		}
+		return;
+	}
+	if ( !idStr::Icmp( args.Argv( 1 ), "near" ) || !idStr::Icmp( args.Argv( 1 ), "mob" ) || !idStr::Icmp( args.Argv( 1 ), "arm" ) || !idStr::Icmp( args.Argv( 1 ), "keys" ) || !idStr::Icmp( args.Argv( 1 ), "put" ) ) {
+		idPlayer *player = NULL;
+		for ( int i = 0; i < 2; ++i ) {
+			idPlayer *p = gameLocal.entities[i] ? gameLocal.GetClientByNum( i ) : NULL;
+			if ( p && !idStr::Icmp( p->GetUserInfo()->GetString( "ui_name" ), "one" ) ) player = p;
+		}
+		if ( !player ) return;
+		if ( !idStr::Icmp( args.Argv( 1 ), "put" ) ) {
+			player->Teleport( idVec3( atof( args.Argv( 2 ) ), atof( args.Argv( 3 ) ), atof( args.Argv( 4 ) ) ), idAngles( atof( args.Argv( 6 ) ), atof( args.Argv( 5 ) ), 0 ), NULL );
+		} else if ( !idStr::Icmp( args.Argv( 1 ), "near" ) ) {
+			// Stand before an object, on the first clear side, and look at it: near <entity> <distance> [height]
+			idEntity *ent = gameLocal.FindEntity( args.Argv( 2 ) );
+			for ( idEntity *e = gameLocal.spawnedEntities.Next(); e && !ent; e = e->spawnNode.Next() ) if ( !idStr::Icmp( e->GetEntityDefName(), args.Argv( 2 ) ) && !e->IsHidden() ) ent = e;
+			if ( !ent ) { gameLocal.Printf( "NEAR missing\n" ); return; }
+			const idVec3 target = ent->GetPhysics()->GetAbsBounds().GetCenter() + idVec3( 0, 0, atof( args.Argv( 4 ) ) );
+			const float reach = atof( args.Argv( 3 ) );
+			for ( int turn = 0; turn < 16; ++turn ) {
+				idVec3 spot = target + idAngles( 0, turn * 22.5f + atof( args.Argv( 5 ) ), 0 ).ToForward() * reach;
+				trace_t floor, room, sight;
+				gameLocal.clip.TracePoint( sight, spot, target, MASK_SOLID, ent );
+				gameLocal.clip.TracePoint( floor, spot, spot - idVec3( 0, 0, 100 ), MASK_SOLID, NULL );
+				if ( floor.fraction >= 1.0f || sight.fraction < 0.8f ) continue;
+				spot = floor.endpos + idVec3( 0, 0, 1 );
+				gameLocal.clip.Translation( room, spot, spot, player->GetPhysics()->GetClipModel(), mat3_identity, MASK_PLAYERSOLID, player );
+				if ( room.fraction < 1.0f ) continue;
+				player->Teleport( spot, ( target - ( spot + idVec3( 0, 0, 68 ) ) ).ToAngles(), NULL );
+				gameLocal.Printf( "NEAR %s at %s turn=%d\n", ent->name.c_str(), spot.ToString( 0 ), turn );
+				return;
+			}
+			gameLocal.Printf( "NEAR no room\n" );
+		} else if ( !idStr::Icmp( args.Argv( 1 ), "arm" ) ) {
+			const int slot = atoi( args.Argv( 2 ) );
+			const idDict *def = gameLocal.FindEntityDefDict( player->spawnArgs.GetString( va( "def_weapon%d", slot ) ), false );
+			if ( !def ) return;
+			player->inventory.weapons |= 1 << slot;
+			player->inventory.ammo[player->inventory.AmmoIndexForAmmoClass( def->GetString( "ammoType" ) )] = 60;
+			player->inventory.clip[slot] = def->GetInt( "clipSize" );
+			player->CoopTestPose( slot, true );
+		} else if ( !idStr::Icmp( args.Argv( 1 ), "mob" ) ) {
+			idDict dict;
+			dict.Set( "classname", args.Argv( 2 ) );
+			dict.Set( "name", va( "coop_test_mob%d", gameLocal.time ) );
+			dict.SetFloat( "angle", player->viewAngles.yaw + 180 );
+			dict.SetBool( "ambush", true );
+			dict.SetVector( "origin", player->GetPhysics()->GetOrigin() + idAngles( 0, player->viewAngles.yaw, 0 ).ToForward() * atof( args.Argv( 3 ) ) + idVec3( 0, 0, 2 ) );
+			idEntity *ent = NULL;
+			gameLocal.SpawnEntityDef( dict, &ent );
+			if ( ent && args.Argc() > 4 ) ent->health = atoi( args.Argv( 4 ) );
+			gameLocal.Printf( "MOB %s %d\n", args.Argv( 2 ), ent ? ent->health : -1 );
+		} else {
+			gameLocal.Printf( "KEYS at=%s suit=%s helmet=%s hint=%s kind=%s armor=%d\n", player->GetPhysics()->GetOrigin().ToString( 0 ), player->spawnArgs.GetString( "coop_suit" ), player->spawnArgs.GetString( "reprisal_helmet_owned" ),
+				player->spawnArgs.GetString( "rp_use_hint" ), player->spawnArgs.GetString( "rp_refresh" ), player->inventory.armor );
+			idDict state;
+			player->PackFixture( state );
+
+			for ( int i = 0; i < player->spawnArgs.GetNumKeyVals(); ++i ) {
+				const idKeyValue *kv = player->spawnArgs.GetKeyVal( i );
+				if ( !kv->GetKey().Icmpn( "rp_", 3 ) ) state.Set( kv->GetKey(), kv->GetValue() );
+			}
+			idStr text;
+			for ( int i = 0; i < state.GetNumKeyVals(); ++i ) text += va( " %s=%s", state.GetKeyVal( i )->GetKey().c_str(), state.GetKeyVal( i )->GetValue().c_str() );
+			gameLocal.Printf( "KEYS t=%d%s\n", gameLocal.time, text.c_str() );
+			for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent; ent = ent->spawnNode.Next() )
+				if ( !idStr::Icmpn( ent->name, "coop_test_mob", 13 ) ) gameLocal.Printf( "MOBSTATE %s hp=%d mask=%x burn=%s chest=%s skull=%s\n", ent->name.c_str(), ent->health, ent->spawnArgs.GetInt( "remake_sever_mask" ), ent->spawnArgs.GetString( "reprisal_burn_grade", "-" ), ent->spawnArgs.GetString( "reprisal_chest_sides", "-" ), ent->spawnArgs.GetString( "reprisal_skull0_stage", "-" ) );
+		}
+		return;
+	}
 	if ( !idStr::Icmp( args.Argv( 1 ), "skip" ) ) {
 		idCamera *camera = gameLocal.GetCamera();
 		gameLocal.Printf( "SKIP camera=%s cinematic=%d\n", camera ? camera->name.c_str() : "-", gameLocal.inCinematic );

@@ -40,6 +40,8 @@ If you have questions concerning this license or the applicable additional terms
 ===============================================================================
 */
 
+extern const idEventDef EV_Light_On;
+extern const idEventDef EV_Light_Off;
 extern const idEventDef EV_Light_GetLightParm;
 extern const idEventDef EV_Light_SetLightParm;
 extern const idEventDef EV_Light_SetLightParms;

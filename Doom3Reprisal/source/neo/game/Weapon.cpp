@@ -5957,7 +5957,7 @@ void idWeapon::Event_Melee( void ) {
 			tr.fraction=1.f;
 		}
 		if ( tr.fraction<1.f && gameLocal.world ) gameLocal.world->HitMirror(tr.c,true);
-        if(!axe && tr.fraction<1.f && !gameLocal.isMultiplayer && tr.c.entityNum>=0 && tr.c.entityNum<ENTITYNUM_WORLD) {
+        if(!axe && tr.fraction<1.f && !gameLocal.isClient && tr.c.entityNum>=0 && tr.c.entityNum<ENTITYNUM_WORLD) {
             if(auto *screen=gameLocal.entities[tr.c.entityNum])Station::StrikeScreen(*screen,tr.c,*owner);
         }
 		if ( axe && g_debugWeapon.GetBool() ) gameLocal.Printf("Fire axe stroke %d hand %d age %d contact %.3f\n",

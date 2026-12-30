@@ -118,6 +118,22 @@ static void Tick(idPlayer &p,bool allowed) {
     p.GetRenderEntity()->suppressSurfaceInViewID=(t>888 && p.viewAngles.pitch>14.f && !s.FindKey("rp_drink_time"))?0:p.entityNumber+1;
     p.UpdateVisuals();
 }
+// The coop server decides when to stand. Its client only stops predicting steps.
+static void Follow(idPlayer &p,bool active) {
+    if(!active) {
+        if(p.spawnArgs.GetBool("rp_sit_seen")) {
+            p.spawnArgs.Delete("rp_sit_seen");
+            p.GetRenderEntity()->suppressSurfaceInViewID=p.entityNumber+1;
+            p.UpdateVisuals();
+        }
+        return;
+    }
+    p.spawnArgs.SetBool("rp_sit_seen",true);
+    usercmd_t &cmd=p.usercmd;
+    cmd.forwardmove=cmd.rightmove=cmd.upmove=0;
+    cmd.buttons&=BUTTON_MLOOK|BUTTON_SCORES;
+    p.GetRenderEntity()->suppressSurfaceInViewID=(Age(p.spawnArgs,gameLocal.time)>888 && p.viewAngles.pitch>14.f && !p.spawnArgs.FindKey("rp_drink_time"))?0:p.entityNumber+1;
+}
 // Adjust actual view deltas as the player turns so mouse control returns
 // without a snap. Once seated, eyes and head are free, hips face the aisle.
 static void Aim(idPlayer &p) {

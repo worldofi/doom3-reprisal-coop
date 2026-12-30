@@ -54,6 +54,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Mover.h"
 #include "MoverPresentation.h"
 #include "CoopPresentation.h"
+#include "CoopScenery.h"
 #include "ai/CyberStompPose.h"
 #include "CyberStompFx.h"
 #include "SpentCasings.h"
@@ -2910,7 +2911,7 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	RemoveLegacyMarsCityGuards();
 	RemoveLegacySeekerRemains();
 	idItem::PlaceWeaponModules();
-	MarineHelmet::PlacePickup();
+	MarineHelmet::PlacePickup( true );
 	PlaceArmoryShield();
 	PlaceFireAxe();
 	PlaceCampaignReaper();
@@ -2945,6 +2946,7 @@ idGameLocal::MapClear
 void idGameLocal::MapClear( bool clearClients ) {
 	MoverPresentation::Clear();
 	CoopPresentation::Clear();
+	CoopScenery::Clear();
 	int i;
 
 	for( i = ( clearClients ? 0 : MAX_CLIENTS ); i < MAX_GENTITIES; i++ ) {
@@ -4013,7 +4015,12 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 
 		CampaignHordes::Update( player );
 		CampaignBosses::UpdateFinalArena( player );
-		MarineHelmet::Update( player );
+		if ( CoopScenery::Host() ) {
+			for ( int i = 0; i < MAX_CLIENTS; ++i ) {
+				if ( entities[i] && entities[i]->IsType( idPlayer::Type ) ) MarineHelmet::Update( static_cast<idPlayer *>( entities[i] ) );
+			}
+		} else MarineHelmet::Update( player );
+		CoopScenery::Frame();
 		CampaignMusic::Update( player );
 		if ( world ) {
 			world->TrimCorpses();
@@ -4189,7 +4196,10 @@ makes rendering and sound system calls
 */
 bool idGameLocal::Draw( int clientNum ) {
 	if ( isMultiplayer ) {
-		if ( isClient && gameType == GAME_COOP ) CoopPresentation::Draw();
+		if ( isClient && gameType == GAME_COOP ) {
+			CoopPresentation::Draw();
+			CoopScenery::Draw();
+		}
 		return mpGame.Draw( clientNum );
 	}
 

@@ -285,6 +285,19 @@ void Draw() {
 	}
 }
 
+const idJointMat *Shown( idEntity &ent, idVec3 &origin, idMat3 &axis ) {
+	const renderEntity_t &tick = *ent.GetRenderEntity();
+	const track_t *track = tracks[ent.entityNumber];
+	if ( track && track->spawnId == gameLocal.GetSpawnId( &ent ) && track->drawn == drawCount && track->drawnJoints ) {
+		origin = track->origin;
+		axis = track->axis;
+		return track->drawnJoints;
+	}
+	origin = tick.origin;
+	axis = tick.axis;
+	return tick.joints;
+}
+
 bool Camera( renderView_t &view ) {
 	if ( !gameLocal.GetCamera() || !cameras.Num() ) return false;
 	int next = 0;

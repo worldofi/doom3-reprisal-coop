@@ -55,6 +55,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "Entity.h"
 #include "Sound.h"
+#include "CoopScenery.h"
 
 /*
 ===============================================================================
@@ -415,7 +416,7 @@ first need copied over to spawnArgs
 ===============
 */
 void idEntity::StartSeverSpray( const idVec3 &cut, const idVec3 &dir ) {
-	if ( gameLocal.isMultiplayer || !g_bloodEffects.GetBool() ) return;
+	if ( !CoopScenery::GorePaint() || !g_bloodEffects.GetBool() ) return;
 	corpseGore::EmitDrops( "remake_blood_sever", cut, dir, entityNumber );
 	idVec3 local = (cut - GetPhysics()->GetOrigin()) * GetPhysics()->GetAxis().Transpose();
 	PostEventMS( &EV_SeverSpray, 55, 0, local );
@@ -1963,10 +1964,10 @@ void idEntity::ProjectOverlayRotated( const idVec3 &origin, const idVec3 &dir, f
 			break;
 		}
 	}
-	const bool retailDeath = !gameLocal.isMultiplayer && idAI::UsesRetailDeath( this );
+	const bool retailDeath = CoopScenery::GorePaint() && idAI::UsesRetailDeath( this );
 	const bool fleshWound = !idStr::Icmp(material, "textures/decals/hurt02") &&
 		( IsType(idAFEntity_Base::Type) || IsType(idAFAttachment::Type) || spawnArgs.GetBool("remakeCorpse") );
-	if ( fleshWound && !gameLocal.isMultiplayer && (!g_decals.GetBool() || modelBlood.BallisticFull()) ) return;
+	if ( fleshWound && CoopScenery::GorePaint() && (!g_decals.GetBool() || modelBlood.BallisticFull()) ) return;
 	// Native impact overlays are ephemeral. Never project a wound mesh on a dissolving body.
 	if ( retailDeath && ( wound != WOUND_BLOOD || health <= 0 ) ) return;
 	// Only coat the exposed contact. A wide BFG rim must not project
@@ -2009,7 +2010,7 @@ void idEntity::ProjectOverlayRotated( const idVec3 &origin, const idVec3 &dir, f
 
 	// Keep the campaign flesh wound on the original skin triangles. The white
 	// border of hurt02 multiplies away on normal, dynamically lit skin.
-	if ( !gameLocal.isMultiplayer && !retailDeath && ( wound != WOUND_BLOOD || fleshWound ) ) {
+	if ( CoopScenery::GorePaint() && !retailDeath && ( wound != WOUND_BLOOD || fleshWound ) ) {
 		idVec3 normal;
 		renderEntity.axis.ProjectVector( dir, normal );
 		localPlane[2] = normal;
@@ -6421,7 +6422,7 @@ void idAnimatedEntity::Restore( idRestoreGame *savefile ) {
 
 bool idAnimatedEntity::CanPoolFromChest() const {
 	const renderTorsoWound_t &wound = renderEntity.chestWound;
-	if ( !gameLocal.world || gameLocal.isMultiplayer || !g_decals.GetBool() || !g_bloodEffects.GetBool() ||
+	if ( !gameLocal.world || !CoopScenery::GorePaint() || !g_decals.GetBool() || !g_bloodEffects.GetBool() ||
 	     IsHidden() || !renderEntity.hModel || wound.radius <= 0.0f || wound.joint < 0 || wound.joint >= animator.NumJoints() ||
 	     renderEntity.shaderParms[SHADERPARM_MD5_CORPSE_PARTS] < 0.0f || renderEntity.shaderParms[SHADERPARM_TIME_OF_DEATH] > 0.0f ) return false;
 	if ( IsType(idAI::Type) ) return static_cast<const idAI *>(this)->KeepsCorpse();
@@ -6638,7 +6639,7 @@ void idAnimatedEntity::AddDamageEffect( const trace_t &collision, const idVec3 &
 
 	jointNum = CLIPMODEL_ID_TO_JOINT_HANDLE( collision.c.id );
 	if ( jointNum < 0 || jointNum >= renderEntity.numJoints ) {
-		if ( !gameLocal.isMultiplayer && !idAI::UsesRetailDeath( this ) && (IsType(idAI::Type) || corpseGore::AcceptsDamage(this) ||
+		if ( CoopScenery::GorePaint() && !idAI::UsesRetailDeath( this ) && (IsType(idAI::Type) || corpseGore::AcceptsDamage(this) ||
 		     ( IsType(idAFEntity_Base::Type) && (spawnArgs.GetBool("bleed") || idAFEntity_Base::ImpactRagdoll(this)) )) ) {
 			const int type = collision.c.material ? collision.c.material->GetSurfaceType() : SURFTYPE_NONE;
 			if ( type == SURFTYPE_FLESH || type == SURFTYPE_NONE ) {
@@ -6770,7 +6771,7 @@ void idAnimatedEntity::AddLocalDamageEffect( jointHandle_t jointNum, const idVec
 		splat = def->dict.RandomPrefix( key, gameLocal.random );
 	}
 	if ( *splat != '\0' ) {
-		if ( type == SURFTYPE_FLESH && gameLocal.world && !gameLocal.isMultiplayer && !IsType( idPlayer::Type ) && !idAI::UsesRetailDeath( this ) ) {
+		if ( type == SURFTYPE_FLESH && gameLocal.world && CoopScenery::GorePaint() && !IsType( idPlayer::Type ) && !idAI::UsesRetailDeath( this ) ) {
 			gameLocal.world->SprayBlood( this, origin, dir, idWorldspawn::BULLET_SPRAY );
 		} else {
 			gameLocal.BloodSplat( origin, dir, 64.0f, splat );
@@ -6786,7 +6787,7 @@ void idAnimatedEntity::AddLocalDamageEffect( jointHandle_t jointNum, const idVec
 			decal = def->dict.RandomPrefix( key, gameLocal.random );
 		}
 		if ( *decal != '\0' ) {
-			if ( !gameLocal.isMultiplayer && !idAI::UsesRetailDeath(this) && !idStr::Icmp( decal, "textures/decals/hurt02" ) ) {
+			if ( CoopScenery::GorePaint() && !idAI::UsesRetailDeath(this) && !idStr::Icmp( decal, "textures/decals/hurt02" ) ) {
 				const idVec3 intoSkin = -(localNormal * axis);
 				const bool covered = renderEntity.blood && lastFleshWoundModel == renderEntity.hModel &&
 					lastFleshWoundJoint == jointNum && (lastFleshWoundPoint-localOrigin).LengthSqr() < 4.0f &&

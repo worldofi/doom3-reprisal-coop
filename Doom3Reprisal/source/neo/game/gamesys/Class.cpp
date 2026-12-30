@@ -31,6 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "script/Script_Thread.h"
 
 #include "Class.h"
+#include "CoopScenery.h"
 
 /*
 
@@ -644,7 +645,7 @@ bool idClass::PostEventArgs( const idEventDef *ev, int time, int numargs, ... ) 
 	// we service events on the client to avoid any bad code filling up the event pool
 	// we don't want them processed usually, unless when the map is (re)loading.
 	// we allow threads to run fine, though.
-	if ( gameLocal.isClient && ( gameLocal.GameState() != GAMESTATE_STARTUP ) && !IsType( idThread::Type ) ) {
+	if ( gameLocal.isClient && ( gameLocal.GameState() != GAMESTATE_STARTUP ) && !IsType( idThread::Type ) && !CoopScenery::LocalEvent( *this, ev->GetName() ) ) {
 		return true;
 	}
 

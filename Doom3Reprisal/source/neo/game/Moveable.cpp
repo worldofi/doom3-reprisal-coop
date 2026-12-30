@@ -369,7 +369,7 @@ void idMoveable::Kick( idPlayer &player, const contactInfo_t &contact, const idV
 	const kickFurniture_t kind = KickFurnitureKind( GetEntityDefName() );
     // Casters roll. Drive the base around the vertical axis without
     // tipping the backrest over the player's boots like a dining chair.
-    if(!gameLocal.isMultiplayer && up*physicsObj.GetAxis()[2]>.82f &&
+    if((!gameLocal.isMultiplayer || gameLocal.gameType==GAME_COOP) && up*physicsObj.GetAxis()[2]>.82f &&
        (!idStr::Icmp(GetEntityDefName(),"moveable_chair2") || !idStr::Icmp(GetEntityDefName(),"moveable_chair5"))) {
         const float side=up*(contact.point-physicsObj.GetAbsBounds().GetCenter()).Cross(forward);
         const float sign=side<0?-1.f:1.f;
@@ -503,7 +503,7 @@ idMoveable::Collide
 =================
 */
 bool idMoveable::Collide( const trace_t &collision, const idVec3 &velocity ) {
-    if(spawnArgs.GetBool("rp_empty_tin") && !gameLocal.isMultiplayer)Station::TinContact(*this,collision.c);
+    if(spawnArgs.GetBool("rp_empty_tin") && !gameLocal.isClient)Station::TinContact(*this,collision.c);
 	float v, f;
 	idVec3 dir;
 	idEntity *ent;

@@ -45,6 +45,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/ModelManager.h"
 #include "CorpseGore.h"
 #include "Moveable.h"
+#include "CoopScenery.h"
 
 /*
 ================
@@ -85,7 +86,7 @@ namespace {
 
 static void PrecacheImpactMedia() {
 	CacheBallistics();
-	if ( !gameLocal.isMultiplayer ) {
+	if ( CoopScenery::GorePaint() ) {
 		// Avoid parsing the first reflected report or post-shot plume during combat.
 		static const char *const reports[]={"reprisal_room","reprisal_hall","reprisal_outdoor"};
 		for ( const char *report : reports )
@@ -95,8 +96,8 @@ static void PrecacheImpactMedia() {
 		declManager->FindType( DECL_PARTICLE, "reprisal_phase_sparks", false );
 		declManager->FindType( DECL_PARTICLE, "reprisal_phase_smoke", false );
 	}
-	if ( !gameLocal.isMultiplayer && g_decals.GetBool() ) declManager->FindMaterial( bulletMaterials[IMPACT_PHASE] );
-	if ( gameLocal.isMultiplayer || !g_bloodEffects.GetBool() ) return;
+	if ( CoopScenery::GorePaint() && g_decals.GetBool() ) declManager->FindMaterial( bulletMaterials[IMPACT_PHASE] );
+	if ( !CoopScenery::GorePaint() || !g_bloodEffects.GetBool() ) return;
 	idWorldspawn::CacheAftermath();
 	// Preload the local Delta Labs ragdoll and its skin on level load/restore.
 	if ( gameEdit ) {
@@ -862,7 +863,7 @@ bool idWorldspawn::TraceBlood( const idVec3 &origin, idVec3 direction, float rea
 // A monster hull can touch the wall at its feet or a corner. Find the
 // actual rendered surface behind the shoulders, then trace the slide on it.
 void idWorldspawn::WallImpact( const idVec3 &center, const idVec3 &normal, const idVec3 &down, int seed, idAI *actor, const idVec3 *velocity ) {
-	if ( gameLocal.isMultiplayer || !g_decals.GetBool() || !g_bloodEffects.GetBool() ||
+	if ( !CoopScenery::GorePaint() || !g_decals.GetBool() || !g_bloodEffects.GetBool() ||
 	     GetWorldBloodCount() >= g_bloodMarkLimit.GetInteger() || idMath::Fabs(normal * down) > .40f ) return;
 	idRandom rng( seed ^ gameLocal.time );
 	BloodMark hit;
@@ -1198,13 +1199,14 @@ bool idWorldspawn::LeaveBootPrint( const idVec3 &sole, const idVec3 &up, idVec3 
 }
 
 void idWorldspawn::DropBlood( const idVec3 &origin, const idVec3 &velocity, const idVec3 &gravity, int seed ) {
+	if ( CoopScenery::Drop( origin, velocity, gravity, seed ) ) return;
 	if ( !g_decals.GetBool() || !g_bloodEffects.GetBool() || GetWorldBloodCount() >= g_bloodMarkLimit.GetInteger() ) return;
 	idRandom random( seed ^ gameLocal.time );
 	TraceBlood( origin, velocity * 0.22f + gravity * 92.0f, 132.0f, 18.0f + 12.0f * random.RandomFloat(), 2, random );
 }
 
 bool idWorldspawn::StainPieceImpact( const contactInfo_t &hit, const idVec3 &velocity, const idVec3 &gravity, int seed ) {
-	if ( !g_decals.GetBool() || !g_bloodEffects.GetBool() || gameLocal.isMultiplayer ) return false;
+	if ( !g_decals.GetBool() || !g_bloodEffects.GetBool() || !CoopScenery::GorePaint() ) return false;
 	BloodMark mark;
 	// The rigid hull may touch a grate or trim before the visible surface.
 	if ( !TraceBloodSurface( hit.point + hit.normal * 4.0f, hit.point - hit.normal * 6.0f, mark ) ) return false;
@@ -1286,14 +1288,15 @@ void idWorldspawn::StainTriteDeath( const idEntity &source, const idVec3 &shot )
 }
 
 void idWorldspawn::PoolBlood( const idVec3 &center, const idVec3 &gravity, float radius, int seed, float fall, bool charred ) {
-	if ( !g_decals.GetBool() || !g_bloodEffects.GetBool() || gameLocal.isMultiplayer || GetWorldBloodCount() >= g_bloodMarkLimit.GetInteger() ) return;
+	if ( CoopScenery::Pool( center, gravity, radius, seed, fall, charred ) ) return;
+	if ( !g_decals.GetBool() || !g_bloodEffects.GetBool() || !CoopScenery::GorePaint() || GetWorldBloodCount() >= g_bloodMarkLimit.GetInteger() ) return;
 	BloodMark mark;
 	if ( FindPoolFloor( center, gravity, Max(fall, radius + 9.0f), mark ) ) StorePool( mark, radius, seed, charred );
 }
 
 bool idWorldspawn::PoolBelowWound( idEntity &source, const idVec3 &outlet, int part, float radius, bool charred, bool *hasFloor ) {
 	if ( hasFloor ) *hasFloor = false;
-	if ( !g_decals.GetBool() || !g_bloodEffects.GetBool() || gameLocal.isMultiplayer || GetWorldBloodCount() >= g_bloodMarkLimit.GetInteger() ) return true;
+	if ( !g_decals.GetBool() || !g_bloodEffects.GetBool() || !CoopScenery::GorePaint() || GetWorldBloodCount() >= g_bloodMarkLimit.GetInteger() ) return true;
 	idPhysics *physics = source.GetPhysics();
 	const idVec3 gravity = physics->GetGravityNormal();
 	const bool chest = part == CHEST_POOL_PART;
@@ -1582,7 +1585,8 @@ void idWorldspawn::SprayImpactSurface( const idVec3 &origin, idVec3 direction, f
 // Wall hits are picked at the height of the burst. Keep the best face in each
 // direction instead of painting once per pellet, fragment, or piece of trim.
 void idWorldspawn::BurstWallBlood( idEntity &source, const idVec3 &center ) {
-	if ( gameLocal.isMultiplayer || !g_decals.GetBool() || !g_bloodEffects.GetBool() ||
+	if ( CoopScenery::Burst( source, center, NULL ) ) return;
+	if ( !CoopScenery::GorePaint() || !g_decals.GetBool() || !g_bloodEffects.GetBool() ||
 	     GetWorldBloodCount() >= g_bloodMarkLimit.GetInteger() || source.IsHidden() ) return;
 	const int now=gameLocal.time;
 	if ( now < source.spawnArgs.GetInt("reprisal_wall_splash_until") ) return;
@@ -1638,7 +1642,8 @@ void idWorldspawn::BurstWallBlood( idEntity &source, const idVec3 &center ) {
 }
 
 void idWorldspawn::BlastBlood( idEntity &source, const idVec3 &center, const char *damageName ) {
-	if ( gameLocal.isMultiplayer || !g_bloodEffects.GetBool() || source.IsHidden() ) return;
+	if ( CoopScenery::Burst( source, center, damageName ) ) return;
+	if ( !CoopScenery::GorePaint() || !g_bloodEffects.GetBool() || source.IsHidden() ) return;
 	const int now = gameLocal.time;
 	if ( now >= blastWindow ) { blastWindow = now + 180; blastCount = 0; }
 	const idPlayer *viewer = gameLocal.GetLocalPlayer();
@@ -1698,7 +1703,8 @@ void idWorldspawn::BlastBlood( idEntity &source, const idVec3 &center, const cha
 }
 
 void idWorldspawn::SprayBlood( idEntity *source, const idVec3 &origin, const idVec3 &direction, bloodSpray_t kind ) {
-	if ( !source || gameLocal.isMultiplayer || !g_bloodEffects.GetBool() || !g_decals.GetBool() ||
+	if ( CoopScenery::Spray( source, origin, direction, kind ) ) return;
+	if ( !source || !CoopScenery::GorePaint() || !g_bloodEffects.GetBool() || !g_decals.GetBool() ||
 	     GetWorldBloodCount() >= g_bloodMarkLimit.GetInteger() ) return;
 	if ( source->IsType( idAFAttachment::Type ) ) {
 		idEntity *body = static_cast<idAFAttachment *>( source )->GetBody();

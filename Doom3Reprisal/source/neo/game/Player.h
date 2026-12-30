@@ -439,6 +439,8 @@ public:
 	bool					UserInfoChanged( bool canModify );
 	idDict *				GetUserInfo( void );
 	idStr CoopProfileKey();
+	void PackFixture( idDict &out ) const;
+	void UnpackFixture();
 	bool TakeCoopWorldSpot( idVec3 &origin, idAngles &angles );
 	bool coopProfileChecked = false;
 	bool					BalanceTDM( void );
@@ -985,6 +987,8 @@ private:
 	int                     fixtureKind = 0;
 	idVec3                  fixturePoint = vec3_origin;
 	void                    TryFixture();
+	void                    FollowFixture();
+	int                     coopUseTime = -1000;
 	void                    UpdateFixture();
 	float                   FixtureDip(int now) const;
 	int						kickModelHandle = -1;

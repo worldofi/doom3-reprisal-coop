@@ -20,8 +20,9 @@ void idWorldspawn::PulseFuel(const idVec3 &at,const idVec3 &dir) {
 	Spray("rp_fuel",at,dir);
 }
 void idWorldspawn::Mist(const idVec3 &at,const idVec3 &dir,int energy) {
+	if(CoopScenery::Mist(at,dir,energy))return;
 	const idPlayer *viewer=gameLocal.GetLocalPlayer();
-	if ( energy<16 || nextMist>gameLocal.time || !viewer || gameLocal.isMultiplayer || gameLocal.inCinematic ||
+	if ( energy<16 || nextMist>gameLocal.time || !viewer || !CoopScenery::GorePaint() || gameLocal.inCinematic ||
 	     !g_bloodEffects.GetBool() || !g_goreExtras.GetBool() || g_skipFX.GetBool() || GorePressure()>=2 ||
 	     (viewer->GetEyePosition()-at).LengthSqr()>Square(875.f) ) return;
 	nextMist=gameLocal.time+(energy>=60?92:152);

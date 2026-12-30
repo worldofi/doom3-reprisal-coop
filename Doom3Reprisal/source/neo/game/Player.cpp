@@ -39,6 +39,7 @@ static const int SENDDAMAGE_DELAY_MS = 125;
 #include "framework/FileSystem.h"
 #include "CoopPresentation.h"
 #include "MarineHelmet.h"
+#include "CoopScenery.h"
 #include "../renderer/ModelManager.h"
 #include "idlib/LangDict.h"
 #include "idlib/geometry/JointTransform.h"
@@ -4461,6 +4462,7 @@ idUserInterface *idPlayer::DrawHUD( idUserInterface *_hud, const renderView_t &v
 	if ( !MarineHelmet::HudReady( *this ) ) {
 		if ( !objectiveSystemOpen && !gameLocal.inCinematic && !MarineHelmet::Busy( *this ) ) {
 			_hud->RedrawChildren( gameLocal.realClientTime, PreHelmetHudWindow );
+			if ( gameLocal.isMultiplayer && health > 0 && !spectating ) SquadUI::Draw( *this );
 		}
 		return NULL;
 	}
@@ -4498,7 +4500,7 @@ idUserInterface *idPlayer::DrawHUD( idUserInterface *_hud, const renderView_t &v
 		_hud->SetStateInt( "reprisal_dual_layout", showDual );
 	}
 	_hud->Redraw( gameLocal.realClientTime );
-	if ( !gameLocal.isMultiplayer && health > 0 && !objectiveSystemOpen && !gameLocal.inCinematic && !spectating ) {
+	if ( (!gameLocal.isMultiplayer || gameLocal.gameType==GAME_COOP) && health > 0 && !objectiveSystemOpen && !gameLocal.inCinematic && !spectating ) {
 		SquadUI::Draw(*this);
 		// A single short interference burst at the instrument edges. No
 		// overlay on the crosshair, no change to the actual readings.
@@ -5263,6 +5265,7 @@ void idPlayer::UpdatePowerUps( void ) {
 		} else {
 			renderEntity.customSkin = skin;
 		}
+		MarineHelmet::Dress( *this );
 	}
 
 	if (gameLocal.mpGame.IsGametypeCoopBased() && gameLocal.isClient) return;  //clients should never reach this point
@@ -10647,8 +10650,8 @@ idPlayer::PerformImpulse
 #include "anim/GroundCastPose.inl"
 
 bool idPlayer::StowWorldWeaponForHands() const {
-    return !gameLocal.isMultiplayer && !gameLocal.inCinematic && health>0 && !spectating &&
-        (hiddenWeapon || ((fixtureKind==-Station::DryPalms || Sitting::Active(*this)) && FixtureDip(gameLocal.time)>.36f));
+    return (!gameLocal.isMultiplayer || gameLocal.gameType==GAME_COOP) && !gameLocal.inCinematic && health>0 && !spectating &&
+        ((hiddenWeapon && !gameLocal.isMultiplayer) || ((fixtureKind==-Station::DryPalms || Sitting::Active(*this)) && FixtureDip(gameLocal.time)>.36f));
 }
 
 void idPlayer::RestWorldHands(idJointMat *joints,const int *parents,int now) {
@@ -10659,7 +10662,7 @@ void idPlayer::RestWorldHands(idJointMat *joints,const int *parents,int now) {
             Sitting::Age(spawnArgs,now),idMath::ClampFloat(-94,94,yaw),viewAngles.pitch);
         return;
     }
-    if(!gameLocal.isMultiplayer && fixtureKind && abs(fixtureKind)==Station::DryPalms && HasFixtureControl()) {
+    if(fixtureKind && abs(fixtureKind)==Station::DryPalms && HasFixtureControl()) {
         GroundCast::Rig rig={animator,joints,parents};
         const int age=now-fixtureStart;
         const idVec3 nozzle=(fixturePoint-renderEntity.origin)*renderEntity.axis.Transpose();
@@ -10692,6 +10695,17 @@ void idPlayer::RestWorldHands(idJointMat *joints,const int *parents,int now) {
 
 void idPlayer::PerformImpulse( int impulse ) {
 	if (gameLocal.gameType==GAME_COOP && gameLocal.isServer && health>0 && !spectating) {
+		if ( Sitting::Active(*this) && impulse!=IMPULSE_19 && impulse!=IMPULSE_37 ) { Sitting::Rise(*this); return; }
+		if (impulse==IMPULSE_37) {
+			// The press arrives in the user command and again as an event.
+			if ( gameLocal.time-coopUseTime<150 ) return;
+			coopUseTime=gameLocal.time;
+			if ( Sitting::Active(*this) ) { Sitting::Rise(*this); return; }
+			if ( !fixtureKind && HasFixtureControl() &&
+			     (!ActiveGui() || spawnArgs.FindKey("rp_play") || spawnArgs.FindKey("rp_held_id")) && Station::ExtraUse(*this) ) return;
+			TryFixture();
+			return;
+		}
 		if (impulse==IMPULSE_31) { ToggleSecurityShield(); return; }
 		if (impulse==IMPULSE_33) { ToggleDualWield(); return; }
 		if (impulse==IMPULSE_35 && !spawnArgs.FindKey("reprisal_stomp_target")) { StartGloryStomp(); return; }
@@ -11552,7 +11566,8 @@ void idPlayer::Think( void ) {
 		UpdateHudWeapon();
 	}
 	UpdatePlayerIcons();
-    if(!gameLocal.isMultiplayer && !fixtureKind && !spawnArgs.FindKey("rp_drink_time") && !spectating && health>0){
+    const bool scenery=!gameLocal.isMultiplayer || CoopScenery::Host();
+    if(scenery && !fixtureKind && !spawnArgs.FindKey("rp_drink_time") && !spectating && health>0){
         if(Sitting::Active(*this) && !spawnArgs.FindKey("rp_sit_lift") && HasFixtureControl() &&
            gameLocal.time-spawnArgs.GetInt("rp_sit_start")>=8900 && gameLocal.time>=spawnArgs.GetInt("rp_stretch_next")){
             if(Washroom::Hands(meleeAnimator,Station::Stretch)) {
@@ -11572,9 +11587,13 @@ void idPlayer::Think( void ) {
         }
     }
 	if(fixtureKind || spawnArgs.FindKey("rp_drink_time"))UpdateFixture();
-	if(!gameLocal.isMultiplayer && gameLocal.world && health>0 && !spectating)Station::Update(*this);
+	if(scenery && gameLocal.world && health>0 && !spectating)Station::Update(*this);
+	if(gameLocal.isMultiplayer && scenery && gameLocal.time>=spawnArgs.GetInt("rp_prompt_next")) {
+		spawnArgs.SetInt("rp_prompt_next",gameLocal.time+160);
+		spawnArgs.Set("rp_use_hint",HasFixtureControl() ? Washroom::Prompt(*this,!fixtureKind && !ActiveGui() && !focusCharacter && quickStart<0) : "");
+	}
 
-	if(!gameLocal.isMultiplayer && gameLocal.time>=spawnArgs.GetInt("rp_wash_tick") &&
+	if(scenery && gameLocal.time>=spawnArgs.GetInt("rp_wash_tick") &&
 	   (physicsObj.GetWaterLevel()>=WATERLEVEL_WAIST || spawnArgs.GetInt("rp_wash_until")>gameLocal.time)) {
 		spawnArgs.SetInt("rp_wash_tick",gameLocal.time+465);
 		auto rinse=[&](const char *key) {
@@ -11600,12 +11619,12 @@ void idPlayer::Think( void ) {
 
 
 
-	if(!gameLocal.isMultiplayer && gameLocal.world) {
+	if(scenery && gameLocal.world) {
 		const bool freeHands=!fixtureKind && HasFixtureControl() && !Sitting::Active(*this) && !physicsObj.OnLadder() && quickStart<0;
 		Station::PlayTick(*this,freeHands);
 		Station::Carry(*this,freeHands);
 	}
-	if(SquadUI::Tick(*this,!fixtureKind && HasFixtureControl() && !ActiveGui()))TryFixture();
+	if(!gameLocal.isMultiplayer && SquadUI::Tick(*this,!fixtureKind && HasFixtureControl() && !ActiveGui()))TryFixture();
 	if ( spawnArgs.FindKey("reprisal_demon_queue") ) {
 		const int waited=gameLocal.time-spawnArgs.GetInt("reprisal_queue_at");
 		idEntity *panel=gameLocal.FindEntity("range_trauma_console");
@@ -13755,8 +13774,15 @@ void idPlayer::ClientPredictionThink( void ) {
 		usercmd.buttons &= ~BUTTON_ATTACK;
 	}
 
+	const bool coopSeated = gameLocal.gameType == GAME_COOP && Sitting::Active( *this ) && HasFixtureControl();
+	if ( gameLocal.gameType == GAME_COOP ) {
+		FollowFixture();
+		// These clicks belong to the held item, not to the shield or the weapon.
+		if ( ( fixtureKind == -Station::Can || spawnArgs.FindKey( "rp_play" ) ) && HasFixtureControl() ) buttonMask |= usercmd.buttons & BUTTON_6;
+	}
 	buttonMask &= usercmd.buttons;
 	usercmd.buttons &= ~buttonMask;
+	if ( gameLocal.gameType == GAME_COOP ) Sitting::Follow( *this, coopSeated );
 
 	// Being hurt closes the PDA, as in single player.
 	// Snapshots report pain in predicted frames, which cannot send events. Wait for a new one.
@@ -13791,6 +13817,10 @@ void idPlayer::ClientPredictionThink( void ) {
 	}
 
 	UpdateViewAngles();
+	if ( coopSeated && entityNumber == gameLocal.localClientNum ) {
+		Sitting::Aim( *this );
+		SetAngles( idAngles( 0, viewAngles.yaw, 0 ) );
+	}
 
 	// update the smoothed view angles
 	if ( gameLocal.framenum >= smoothedFrame && entityNumber != gameLocal.localClientNum ) {
@@ -13987,6 +14017,7 @@ bool idPlayer::GetPhysicsToVisualTransform( idVec3 &origin, idMat3 &axis ) {
 
 		axis = idAngles( 0.0f, smoothedAngles.yaw, 0.0f ).ToMat3();
 		origin = ( smoothedOrigin - GetPhysics()->GetOrigin() ) * axis.Transpose();
+		if ( Sitting::Active( *this ) && health > 0 ) Sitting::Body( *this, origin, axis );
 
 	} else {
 
@@ -15081,7 +15112,7 @@ bool idPlayer::HasMeleeControl() const {
 }
 
 bool idPlayer::HasFixtureControl() const {
-	return !MarineHelmet::Busy( *this ) && !gameLocal.isMultiplayer && health > 0 && !spectating && !objectiveSystemOpen &&
+	return !MarineHelmet::Busy( *this ) && (!gameLocal.isMultiplayer || gameLocal.gameType==GAME_COOP) && !coopRemotePda && health > 0 && !spectating && !objectiveSystemOpen &&
 	       !gameLocal.inCinematic && !privateCameraView && !gameLocal.GetCamera() && influenceActive == INFLUENCE_NONE;
 }
 

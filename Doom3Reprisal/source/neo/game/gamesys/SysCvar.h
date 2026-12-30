@@ -285,4 +285,6 @@ extern const char* opencoop_gameTypes[];
 
 extern const char *ui_skinArgs[];
 
+extern idCVar	coop_useHints;
+
 #endif /* !__SYS_CVAR_H__ */

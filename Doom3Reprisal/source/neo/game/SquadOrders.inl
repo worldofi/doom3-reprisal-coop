@@ -41,6 +41,14 @@ static void Draw(idPlayer &p) {
 		const int w=Min(480,24+8*idStr::Length(msg));
 		Panel(320-w/2,337,w,msg,false);
 	} else if(gameLocal.time<s.GetInt("rp_feed_hint"))Panel(211,337,218,"U   VIEW SECURITY FEEDS",true);
+	else if(coop_useHints.GetBool() && *s.GetString("rp_use_hint")) {
+		const char *hint=s.GetString("rp_use_hint");
+		idStr key=common->KeysFromBinding(*hint=='o'?"_offhand":"_interact");
+		key.ToUpper();
+		const char *msg=va("%s   %s",key.c_str(),hint+2);
+		const int w=Min(480,24+8*idStr::Length(msg));
+		Panel(320-w/2,337,w,msg,false);
+	}
 }
 static int Target(idPlayer &p,float reach) {
 	const idVec3 eye=p.GetEyePosition();

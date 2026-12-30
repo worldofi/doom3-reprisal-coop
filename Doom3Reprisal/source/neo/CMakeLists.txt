@@ -934,6 +934,7 @@ set(src_game
 	game/CampaignMusic.cpp
 	game/MarineHelmet.cpp
 	game/CoopPresentation.cpp
+	game/CoopScenery.cpp
 	game/SpentCasings.cpp
 	game/Actor.cpp
 	game/Camera.cpp

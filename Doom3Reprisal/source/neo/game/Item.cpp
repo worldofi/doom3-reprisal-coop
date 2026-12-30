@@ -737,7 +737,7 @@ bool idItem::IsPersonalCoopPickup() const {
 		return false;
 	}
 	return *spawnArgs.GetString( "inv_weapon" ) || spawnArgs.MatchPrefix( "inv_ammo_" ) ||
-		spawnArgs.FindKey( "inv_health" ) || spawnArgs.FindKey( "inv_armor" );
+		spawnArgs.FindKey( "inv_health" ) || spawnArgs.FindKey( "inv_armor" ) || spawnArgs.GetBool( "reprisal_helmet" );
 }
 
 void idItem::RememberCoopClaim( idPlayer *player ) {

@@ -98,6 +98,7 @@ idCVar si_coopMonstersMultiplier( "si_coopMonstersMultiplier",	"1",			CVAR_GAME 
 idCVar net_serverSnapshotLimit(		"net_serverSnapshotLimit",	"70",			CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER, "How many snapshots can we send in total as limit (per client)", 15, 400);
 idCVar g_unblockPlayers(			"g_unblockPlayers",			"1",			CVAR_GAME | CVAR_BOOL | CVAR_NETWORKSYNC | CVAR_NOCHEAT, "If player are solid between them or not" );
 idCVar si_lives(					"si_lives",					"2",			CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER, "How many lives can the players have in Survival mode", 1, 100);
+idCVar coop_useHints(				"coop_useHints",			"1",			CVAR_GAME | CVAR_BOOL | CVAR_ARCHIVE, "Show which key uses the object in front of a coop player" );
 idCVar net_clientSideMovement(		"net_clientSideMovement",	"1",			CVAR_GAME | CVAR_BOOL | CVAR_NOCHEAT, "Clientside movement, use only if you're suffering lag (Experimental)" );
 idCVar g_spawnInCheckpoints(		"g_spawnInCheckpoints",		"0",			CVAR_GAME | CVAR_BOOL | CVAR_NETWORKSYNC | CVAR_NOCHEAT, "Players can spawn in user checkpoints" );
 idCVar g_keepItemsAfterRespawn(		"g_keepItemsAfterRespawn",	"1",			CVAR_GAME | CVAR_BOOL | CVAR_NETWORKSYNC | CVAR_NOCHEAT, "Keep items after respawning" );

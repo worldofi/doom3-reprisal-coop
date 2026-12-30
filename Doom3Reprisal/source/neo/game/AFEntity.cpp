@@ -44,6 +44,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Moveable.h"
 #include "WorldSpawn.h"
 #include "StationLife.h"
+#include "CoopScenery.h"
 
 /*
 ===============================================================================
@@ -595,7 +596,7 @@ void idAFEntity_Base::TrackWaistPool( jointHandle_t spine, const idVec3 &localCu
 }
 
 void idAFEntity_Base::BleedFromSever( int bit, jointHandle_t root, idVec3 cut, idVec3 outward ) {
-	if ( !g_bloodEffects.GetBool() || gameLocal.isMultiplayer || IsHidden() || !animator.ModelHandle() ) return;
+	if ( !g_bloodEffects.GetBool() || !CoopScenery::GorePaint() || IsHidden() || !animator.ModelHandle() ) return;
 	if ( (spawnArgs.GetInt( "reprisal_stump_active" ) | renderEntity.sealedStumps) & bit ) return;
 	const idMD5Joint *joints = animator.ModelHandle()->GetJoints();
 	if ( root < 0 || root >= animator.NumJoints() || !joints ) return;

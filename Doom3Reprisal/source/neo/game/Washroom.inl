@@ -219,14 +219,14 @@ static void Dispense(idPlayer &p,Device kind,const renderEntity_t &model) {
 	a.SetBool("solid",false);
 	// A single short-lived, non-solid emitter per appliance. The sound
 	// plays from the nozzle and can decay after the particles stop.
-	idEntity *fx=gameLocal.SpawnEntityType(idFuncEmitter::Type,&a);
+	idEntity *fx=Make(idFuncEmitter::Type,&a);
 	if(!fx)return;
 	fx->SetShaderParm(SHADERPARM_TIMEOFFSET,-MS2SEC(gameLocal.time));
 	fx->PostEventMS(&EV_Remove,ms);
 	unit->spawnArgs.SetInt("rp_fixture_ready",gameLocal.time+ms);
 	int length=0;
 	const idSoundShader *snd=declManager->FindSound(sound,false);
-	if(snd)fx->StartSoundShader(snd,SND_CHANNEL_BODY,0,false,&length);
+	if(snd)CoopScenery::Sound(*fx,snd,SND_CHANNEL_BODY,&length);
 	if(dryer) {
         unit->spawnArgs.SetInt("rp_dryer_until",gameLocal.time+(length>0?Min(ms,length):ms));
         p.spawnArgs.SetInt("rp_last_dryer",gameLocal.GetSpawnId(unit));
@@ -234,6 +234,78 @@ static void Dispense(idPlayer &p,Device kind,const renderEntity_t &model) {
     if(!soap && !dryer && !cursed) {SetWater(p);Spot(p.GetPhysics()->GetOrigin()+up*9,"wet",24,&p,true);}
 	if(g_debugDamage.GetBool())gameLocal.Printf("Fixture use %s on %s at %s sound %d ms\n",sound,unit->GetName(),at.ToString(2),length);
 }
+
+// Tell a coop player what is in reach. "u:" is the interact key, "o:" the offhand one.
+static const char *Prompt(idPlayer &p,bool free) {
+    const idDict &s=p.spawnArgs;
+    if(Sitting::Active(p))return Sitting::Age(s,gameLocal.time)>=1040 && gameLocal.time-s.GetInt("rp_sit_start")<6000?"u:STAND UP":"";
+    if(s.GetBool("rp_can_wait")) {
+        const int item=s.GetInt("rp_refresh");
+        return item==Chocolate?"o:EAT":"o:DRINK";
+    }
+    if(!free || s.FindKey("rp_play") || s.FindKey("rp_held_id"))return "";
+    modelTrace_t hit;
+    idEntity *target=NULL;
+    switch(Aim(p,hit,target)) {
+    case Sink:case DamagedSink:case LabSink:return "u:WASH HANDS";
+    case Soap:return "u:SOAP";
+    case Dryer:return "u:HAND DRYER";
+    case DryPalms:return "u:DRY HANDS";
+    case Toilet:case Urinal:return "u:FLUSH";
+    case Vend:return "u:BUY SODA";
+    case VendingFood:return "u:BUY SNACK";
+    case Can:return "u:TAKE CAN";
+    case Snack:return "u:TAKE SNACK";
+    case Coffee:return "u:TAKE COFFEE";
+    case Brewer:return "u:BREW COFFEE";
+    case Oven:case Hatch:return "u:MICROWAVE";
+    case Chair:return "u:SIT DOWN";
+    case DeskLamp:return "u:LAMP";
+    case Screen:return "u:SCREEN";
+    case Drawers:case Cabinet:return "u:OPEN";
+    case Scope:return "u:MICROSCOPE";
+    case Projection:return "u:PROJECTOR";
+    case Wipe:return "u:WIPE MIRROR";
+    case Extinguisher:return "u:EXTINGUISHER";
+    case Salute:return "u:SALUTE";
+    default:break;
+    }
+    const idVec3 eye=p.GetEyePosition();
+    trace_t t;
+    if(!gameLocal.clip.TracePoint(t,eye,eye+p.viewAngles.ToForward()*86,MASK_SHOT_RENDERMODEL|CONTENTS_CORPSE,&p) ||
+       t.c.entityNum<0 || t.c.entityNum>=ENTITYNUM_WORLD || !gameLocal.entities[t.c.entityNum])return "";
+    idEntity &e=*gameLocal.entities[t.c.entityNum];
+    return e.spawnArgs.GetInt("rp_amenity")==Towel?"u:PAPER TOWEL":Pocketable(e)?"u:PICK UP":"";
+}
+}
+
+void idPlayer::PackFixture(idDict &out) const {
+    if(!fixtureKind)return;
+    out.SetInt("fx_kind",fixtureKind);
+    out.SetVector("fx_point",fixturePoint);
+    // A held item or a lean parks on one frame. Both sides hold it there themselves.
+    const int age=gameLocal.time-fixtureStart;
+    if(fixtureKind==-Station::Can && spawnArgs.GetBool("rp_can_wait") && age>=Washroom::CarryRest(spawnArgs))out.SetInt("fx_park",Washroom::CarryRest(spawnArgs));
+    else if(fixtureKind==-Station::Lean && !spawnArgs.GetBool("rp_lean_exit") && age>=984)out.SetInt("fx_park",984);
+    else out.SetInt("fx_start",fixtureStart);
+}
+void idPlayer::UnpackFixture() {
+    const int kind=spawnArgs.GetInt("fx_kind");
+    if(kind!=fixtureKind) {
+        if(kind && abs(kind)!=abs(fixtureKind)) {Washroom::Hands(meleeAnimator,abs(kind));gripJoint=INVALID_JOINT;}
+        if(!kind) {
+            FreeDrinkModels();
+            if(finishLight>=0)FreeFinishEffects();
+        }
+        fixtureKind=kind;
+    }
+    fixturePoint=spawnArgs.GetVector("fx_point");
+    if(spawnArgs.FindKey("fx_start"))fixtureStart=spawnArgs.GetInt("fx_start");
+    FollowFixture();
+}
+// Coop client, once per predicted tick.
+void idPlayer::FollowFixture() {
+    if(fixtureKind && spawnArgs.FindKey("fx_park"))fixtureStart=gameLocal.time-spawnArgs.GetInt("fx_park");
 }
 
 void idPlayer::TryFixture() {

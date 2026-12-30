@@ -42,6 +42,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "StationLife.h"
 
 #include "CorpseGore.h"
+#include "CoopScenery.h"
 #include "renderer/PelletTrace.h"
 #include "PinkyLegs.h"
 #include "Misc.h"
@@ -1368,7 +1369,7 @@ bool idProjectile::Impact( const trace_t &collision, const idVec3 &velocity, boo
 		     ent->IsType(idMover::Type) || ent->IsType(idBrittleFracture::Type) )
 			gameLocal.world->RoundImpact(roundFX,collision.c,dir,ent->IsType(idBrittleFracture::Type));
 	}
-	if ( playerOwned && !fleshChip && gameLocal.world && !gameLocal.isMultiplayer && ent && !ent->IsType(idActor::Type) )
+	if ( playerOwned && !fleshChip && gameLocal.world && !gameLocal.isClient && ent && !ent->IsType(idActor::Type) )
 		Station::Hit(*ent,collision.c,dir);
 	if ( (playerOwned || (roundFX&idWorldspawn::ROUND_HOSTILE)) && gameLocal.world && (ent == gameLocal.world || ent->IsType(idStaticEntity::Type)) )
 		gameLocal.world->HitUtility(collision.c);
@@ -1547,11 +1548,13 @@ bool idProjectile::Impact( const trace_t &collision, const idVec3 &velocity, boo
 	const bool sealedCut = playerOwned && !gameLocal.isMultiplayer && damageScale > 0.0f &&
 		!idStr::Icmp( GetEntityDefName(), "projectile_plasmablast" ) && corpseGore::SealPlasmaCut( ent, collision );
 	const bool gaussPass = playerOwned && piercing && spawnArgs.GetBool("reprisal_gauss");
-	if ( !protectedJoint && *damageDefName && damageScale > 0.0f && !gameLocal.isMultiplayer ) {
-		if ( gaussPass ) {
+	if ( !protectedJoint && *damageDefName && damageScale > 0.0f && CoopScenery::GoreRules() ) {
+		// Hardware, armor plates and energy scorches stay single-player only.
+		const bool coop = gameLocal.isMultiplayer;
+		if ( gaussPass && !coop ) {
 			corpseGore::GaussImpact( ent, collision, dir );
 		}
-		metalHit = pinkyLegs::Impact( *ent, collision, dir, damageDefName, damageScale );
+		metalHit = !coop && pinkyLegs::Impact( *ent, collision, dir, damageDefName, damageScale );
 		// Only the primary projectile contact throws blood. Keep the existing scorch
 		// and let the piercing shot's per-actor filter handle its wide sweep.
 		if ( playerOwned && thermalImpact && !metalHit && impactEffect ) {
@@ -1565,12 +1568,12 @@ bool idProjectile::Impact( const trace_t &collision, const idVec3 &velocity, boo
 				corpseGore::ScorchImpact( ent, collision.c.point - dir * 18.0f, collision.c.point,
 					bfg ? WOUND_BFG : WOUND_PLASMA, bfg ? 22.0f : 10.0f, &collision.c.normal, collision.c.id );
 			}
-		} else if ( !gaussPass && !metalHit ) {
+		} else if ( !gaussPass && !metalHit && !( coop && ( !playerOwned || bfg || corpseGore::IsThermalBreakDamage( damageDefName ) ) ) ) {
 			corpseGore::shotBlood_t kind = corpseGore::BULLET_HIT;
 			if ( !idStr::Icmp( GetEntityDefName(), "projectile_chaingunbullet" ) ) kind = corpseGore::CHAINGUN_HIT;
 			else if ( IsShotgunPellet( GetEntityDefName() ) ) kind = corpseGore::PELLET_HIT;
 			else if ( *spawnArgs.GetString( "def_splash_damage" ) ) kind = corpseGore::BLAST_HIT;
-			vestHit = playerOwned && ent == body && CorpseShotSpeed(GetEntityDefName()) > 0.0f &&
+			vestHit = !coop && playerOwned && ent == body && CorpseShotSpeed(GetEntityDefName()) > 0.0f &&
 				corpseGore::VestImpact( ent, collision.c.point, dir );
 			if ( !vestHit ) corpseGore::ShotSpray( ent, woundHit, dir, kind, entityNumber );
 		}
@@ -1608,10 +1611,10 @@ bool idProjectile::Impact( const trace_t &collision, const idVec3 &velocity, boo
 			const renderEntity_t &torso = *(body ? body : ent)->GetRenderEntity();
 			const bool hadChestWound = torso.chestWound.radius > 0.0f;
 			const bool hadBellyWound = torso.bellyWound.radius > 0.0f;
-			idAI *livingAI = playerOwned && !gameLocal.isMultiplayer && !protectedJoint && !thermalImpact &&
+			idAI *livingAI = playerOwned && CoopScenery::GoreRules() && !( gameLocal.isMultiplayer && corpseGore::IsThermalBreakDamage( damageDefName ) ) && !protectedJoint && !thermalImpact &&
 				body && body->IsType( idAI::Type ) && body->health > 0 && CorpseShotSpeed( GetEntityDefName() ) > 0.0f ?
 				static_cast<idAI *>( body ) : NULL;
-			const int limbPart = livingAI && ent == body ? corpseGore::LivingLimbContact( *livingAI, woundHit, dir, damageDefName ) : 0;
+			const int limbPart = livingAI && !gameLocal.isMultiplayer && ent == body ? corpseGore::LivingLimbContact( *livingAI, woundHit, dir, damageDefName ) : 0;
 			const bool optic = livingAI && spawnArgs.GetBool( "reprisal_optic_pellet" );
 			const int headPart = livingAI ? corpseGore::HeadContact( livingAI, ent, collision, dir, optic ) : 0;
 			const int beforeHead = headPart>0 ? livingAI->health : 0;
@@ -1659,11 +1662,11 @@ bool idProjectile::Impact( const trace_t &collision, const idVec3 &velocity, boo
 				corpseGore::LethalHeadshot( livingAI, headPart, collision, dir, damageDefName );
 			}
 			if ( playerOwned && ent == body && ent->IsType( idAI::Type ) && ent->health > 0 && ent->health < beforeHit ) {
-				if ( !protectedJoint && !metalHit && livingAI && livingAI==ent )
+				if ( !gameLocal.isMultiplayer && !protectedJoint && !metalHit && livingAI && livingAI==ent )
 					livingAI->DemonImpact(collision,dir,beforeHit-ent->health);
 				if ( !protectedJoint && !metalHit && !gameLocal.isMultiplayer )
 					static_cast<idAI *>(ent)->RecordWound(dir,beforeHit-ent->health,joint,limbPart,collision.c.point);
-				if ( livingAI && ent==livingAI && livingAI->health>0 && beforeHit>ent->health &&
+				if ( !gameLocal.isMultiplayer && livingAI && ent==livingAI && livingAI->health>0 && beforeHit>ent->health &&
 				     !idStr::Icmpn(GetEntityDefName(),"projectile_bullet_shotgun",25) &&
 				     !livingAI->spawnArgs.GetBool("reprisal_impact_dummy") && !livingAI->spawnArgs.GetBool("boss") &&
 				     (!idStr::Icmp(livingAI->spawnArgs.GetString("scriptobject"),"monster_zombie") ||
