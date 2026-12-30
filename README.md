@@ -32,7 +32,7 @@ git clone https://github.com/dhewm/dhewm3-libs sources/dhewm3-libs
 ./tools/Build-Installer.ps1                     # installer, needs Inno Setup 7
 ```
 
-Exact revisions and checksums are in `SOURCES.json`, the changes against the original kit in `patches/reprisal-coop-03.patch`. The `tools/*.cjs` scripts and older tests document the development and are not needed to build.
+Commit hashes in `SOURCES.json` for this project refer to the private development copy; the `engine` branch holds the same files. Upstream revisions and checksums are there too, the changes against the original kit in `patches/reprisal-coop-03.patch`. The `tools/*.cjs` scripts and older tests document the development and are not needed to build.
 
 ## Licence
 GNU GPL version 3 with the additional id Software terms, see [COPYING.txt](COPYING.txt). Third-party authors and licences: [package/NOTICE.md](package/NOTICE.md). Game data, music, Reprisal data and Hellraiser are not here and must not be uploaded here.
