@@ -845,6 +845,7 @@ private:
 	idEntityPtr<idEntity> coopPressedPanel;
 	int coopPressedSlot = 0;
 	bool coopRemotePda = false;
+	bool coopHurtPda = false;		// close the PDA in the next new frame
 	void					UpdateWeapon( void );
 	void					UpdateSpectating( void );
 	void					SpectateFreeFly( bool force );	// ignore the timeout to force when followed spec is no longer valid

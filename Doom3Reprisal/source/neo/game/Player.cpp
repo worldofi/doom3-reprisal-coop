@@ -5500,6 +5500,8 @@ void idPlayer::GivePDA( const char *pdaName, idDict *item)
 
 	const idDeclPDA *pda = static_cast< const idDeclPDA* >( declManager->FindType( DECL_PDA, pdaName ) );
 
+	// The first record is always the player's own. A game started on a later map skips that pickup.
+	if ( gameLocal.gameType == GAME_COOP && !inventory.pdas.Num() ) inventory.pdas.Append( "personal" );
 	inventory.pdas.AddUnique( pdaName );
 
 	// Copy any videos over
@@ -9642,7 +9644,7 @@ void idPlayer::UpdateViewAngles( void ) {
 	int i;
 	idAngles delta;
 
-	if ( !noclip && ( gameLocal.inCinematic || privateCameraView || gameLocal.GetCamera() || influenceActive == INFLUENCE_LEVEL2 || objectiveSystemOpen ) ) {
+	if ( !noclip && ( gameLocal.inCinematic || privateCameraView || gameLocal.GetCamera() || influenceActive == INFLUENCE_LEVEL2 || objectiveSystemOpen || coopRemotePda ) ) {
 		// no view changes at all, but we still want to update the deltas or else when
 		// we get out of this mode, our view will snap to a kind of random angle
 		UpdateDeltaViewAngles( viewAngles );
@@ -11534,6 +11536,8 @@ void idPlayer::Think( void ) {
         buttonMask |= BUTTON_6;
     }
 	if ( !bench.active && !rangeRun.GetInteger() ) MapDualTriggers();
+	// Clicks in a remote player's PDA must not reach the weapon. Hold them until released.
+	if ( coopRemotePda ) buttonMask |= usercmd.buttons;
 	buttonMask &= usercmd.buttons;
 	usercmd.buttons &= ~buttonMask;
     // The seat sees only unconsumed requests to stand. Keep buttonMask
@@ -11555,7 +11559,7 @@ void idPlayer::Think( void ) {
 		oldFlags = usercmd.flags;
 	}
 
-	if ( objectiveSystemOpen || gameLocal.inCinematic || influenceActive ) {
+	if ( objectiveSystemOpen || coopRemotePda || gameLocal.inCinematic || influenceActive ) {
 		if ( objectiveSystemOpen && AI_PAIN ) {
 			TogglePDA();
 		}
@@ -13625,6 +13629,15 @@ void idPlayer::ClientPredictionThink( void ) {
 	buttonMask &= usercmd.buttons;
 	usercmd.buttons &= ~buttonMask;
 
+	// Being hurt closes the PDA, as in single player.
+	// Snapshots report pain in predicted frames, which cannot send events. Wait for a new one.
+	if ( gameLocal.gameType == GAME_COOP && entityNumber == gameLocal.localClientNum ) {
+		coopHurtPda = objectiveSystemOpen && ( coopHurtPda || AI_PAIN || health <= 0 || spectating );
+		if ( coopHurtPda && gameLocal.isNewFrame ) {
+			coopHurtPda = false;
+			TogglePDA();
+		}
+	}
 	if ( objectiveSystemOpen ) {
 		usercmd.forwardmove = 0;
 		usercmd.rightmove = 0;
@@ -18660,6 +18673,8 @@ void idPlayer::CS_GivePDA( const char *pdaName, idDict *item) {
 
 	const idDeclPDA *pda = static_cast< const idDeclPDA* >( declManager->FindType( DECL_PDA, pdaName ) );
 
+	// The first record is always the player's own. A game started on a later map skips that pickup.
+	if ( gameLocal.gameType == GAME_COOP && !inventory.pdas.Num() ) inventory.pdas.Append( "personal" );
 	inventory.pdas.AddUnique( pdaName );
 
 	// Copy any videos over

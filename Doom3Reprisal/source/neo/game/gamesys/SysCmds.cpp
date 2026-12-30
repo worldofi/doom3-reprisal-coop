@@ -2449,12 +2449,43 @@ static bool CoopTestAim( idPlayer *player, idEntity *panel, float x, float y ) {
 	return false;
 }
 
+// Client side: point at one place of the open PDA.
+static void Cmd_CoopTestPda_f( const idCmdArgs &args ) {
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	if ( !player || !player->objectiveSystem ) return;
+	idUserInterface *pda = player->objectiveSystem;
+	pda->SetCursor( atof( args.Argv( 1 ) ), atof( args.Argv( 2 ) ) );
+	sysEvent_t move = sys->GenerateMouseMoveEvent( 0, 0 );
+	pda->HandleEvent( &move, gameLocal.time );
+	gameLocal.Printf( "PDA at %.0f,%.0f open=%d pdas=%d videos=%d emails=%d sel=%d name=%s title=%s video=%s\n", pda->CursorX(), pda->CursorY(), player->objectiveSystemOpen, player->inventory.pdas.Num(), player->inventory.videos.Num(), player->inventory.emails.Num(),
+		pda->State().GetInt( "listPDA_sel_0" ), pda->State().GetString( "pda_name" ), pda->State().GetString( "PDAEmailTitle" ), pda->State().GetString( "PDAVideoTitle" ) );
+}
+
 static void Cmd_CoopTestState_f( const idCmdArgs &args ) {
 	if ( !idStr::Icmp( args.Argv( 1 ), "aim" ) ) {
 		idPlayer *player = gameLocal.entities[atoi( args.Argv( 2 ) )] ? gameLocal.GetClientByNum( atoi( args.Argv( 2 ) ) ) : NULL;
 		idEntity *panel = gameLocal.FindEntity( args.Argv( 3 ) );
 		if ( player && panel ) CoopTestAim( player, panel, atof( args.Argv( 4 ) ), atof( args.Argv( 5 ) ) );
 		else gameLocal.Printf( "AIM missing player or panel\n" );
+		return;
+	}
+	if ( !idStr::Icmp( args.Argv( 1 ), "pda" ) ) {
+		for ( int i = 0; i < 2; ++i ) {
+			idPlayer *player = gameLocal.entities[i] ? gameLocal.GetClientByNum( i ) : NULL;
+			if ( !player || idStr::Icmp( player->GetUserInfo()->GetString( "ui_name" ), "two" ) ) continue;
+			player->GivePDA( args.Argv( 2 ), NULL );
+			player->GiveVideo( args.Argv( 3 ), NULL );
+		}
+		return;
+	}
+	if ( !idStr::Icmp( args.Argv( 1 ), "ammo" ) || !idStr::Icmp( args.Argv( 1 ), "hurt" ) ) {
+		for ( int i = 0; i < 2; ++i ) {
+			idPlayer *player = gameLocal.entities[i] ? gameLocal.GetClientByNum( i ) : NULL;
+			if ( !player || idStr::Icmp( player->GetUserInfo()->GetString( "ui_name" ), "two" ) ) continue;
+			if ( !idStr::Icmp( args.Argv( 1 ), "hurt" ) ) player->Damage( NULL, NULL, idVec3( 1, 0, 0 ), "damage_triggerhurt_10", 1.0f, INVALID_JOINT );
+			gameLocal.Printf( "AMMO clip=%d health=%d yaw=%.1f pitch=%.1f at=%s\n", player->weapon.GetEntity() ? player->weapon.GetEntity()->AmmoInClip() : -1, player->health,
+				player->viewAngles.yaw, player->viewAngles.pitch, player->GetPhysics()->GetOrigin().ToString( 0 ) );
+		}
 		return;
 	}
 	if ( !idStr::Icmp( args.Argv( 1 ), "skip" ) ) {
@@ -2665,6 +2696,7 @@ static void Cmd_CoopSave_f( const idCmdArgs &args ) {
 
 void idGameLocal::InitConsoleCommands( void ) {
 #ifdef COOP_TEST
+	cmdSystem->AddCommand( "coop_test_pda", Cmd_CoopTestPda_f, CMD_FL_GAME, "test build only" );
 	cmdSystem->AddCommand( "coop_test_state", Cmd_CoopTestState_f, CMD_FL_GAME, "test build only" );
 #endif
 	cmdSystem->AddCommand( "coop_save", Cmd_CoopSave_f, CMD_FL_GAME, "save the current cooperative server world" );
