@@ -1523,6 +1523,10 @@ idTarget_SetPrimaryObjective::Event_Activate
 ================
 */
 void idTarget_SetPrimaryObjective::Event_Activate( idEntity *activator ) {
+	// A dedicated server has no local player. Everyone receives the text with the shared PDA records.
+	if ( gameLocal.gameType == GAME_COOP && gameLocal.isServer ) {
+		gameLocal.world->spawnArgs.Set( "coop_primary", spawnArgs.GetString( "text", common->GetLanguageDict()->GetString( "#str_04253" ) ) );
+	}
 	idPlayer *player = gameLocal.GetLocalPlayer();
 	if ( player && player->objectiveSystem ) {
 		player->objectiveSystem->SetStateString( "missionobjective", spawnArgs.GetString( "text", common->GetLanguageDict()->GetString( "#str_04253" ) ) );

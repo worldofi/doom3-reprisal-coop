@@ -1587,12 +1587,7 @@ void idGameLocal::ClientProcessReliableMessage( int clientNum, const idBitMsg &m
 			msg.ReadDeltaDict( records, NULL );
 			idPlayer *local = GetLocalPlayer();
 			if ( local ) {
-				for ( int i = 0; i < records.GetNumKeyVals(); ++i ) {
-					const char *entry = records.GetKeyVal( i )->GetKey();
-					if ( !idStr::Icmpn( entry, "pda:", 4 ) ) local->inventory.pdas.AddUnique( entry + 4 );
-					else if ( !idStr::Icmpn( entry, "email:", 6 ) ) local->inventory.emails.AddUnique( entry + 6 );
-					else if ( !idStr::Icmpn( entry, "video:", 6 ) ) local->inventory.videos.AddUnique( entry + 6 );
-				}
+				local->ReceiveCoopRecords( records );
 			}
 			for(int i=0;i<panelKeys.GetNumKeyVals();++i){
 				const char *key=panelKeys.GetKeyVal(i)->GetKey();

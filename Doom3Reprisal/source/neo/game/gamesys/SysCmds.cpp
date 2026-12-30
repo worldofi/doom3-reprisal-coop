@@ -2457,8 +2457,8 @@ static void Cmd_CoopTestPda_f( const idCmdArgs &args ) {
 	pda->SetCursor( atof( args.Argv( 1 ) ), atof( args.Argv( 2 ) ) );
 	sysEvent_t move = sys->GenerateMouseMoveEvent( 0, 0 );
 	pda->HandleEvent( &move, gameLocal.time );
-	gameLocal.Printf( "PDA at %.0f,%.0f open=%d pdas=%d videos=%d emails=%d sel=%d name=%s title=%s video=%s\n", pda->CursorX(), pda->CursorY(), player->objectiveSystemOpen, player->inventory.pdas.Num(), player->inventory.videos.Num(), player->inventory.emails.Num(),
-		pda->State().GetInt( "listPDA_sel_0" ), pda->State().GetString( "pda_name" ), pda->State().GetString( "PDAEmailTitle" ), pda->State().GetString( "PDAVideoTitle" ) );
+	gameLocal.Printf( "PDA at %.0f,%.0f open=%d pdas=%d videos=%d emails=%d sel=%d name=%s title=%s video=%s objectives=%d primary=%s\n", pda->CursorX(), pda->CursorY(), player->objectiveSystemOpen, player->inventory.pdas.Num(), player->inventory.videos.Num(), player->inventory.emails.Num(),
+		pda->State().GetInt( "listPDA_sel_0" ), pda->State().GetString( "pda_name" ), pda->State().GetString( "PDAEmailTitle" ), pda->State().GetString( "PDAVideoTitle" ), player->inventory.objectiveNames.Num(), pda->State().GetString( "missionobjective" ) );
 }
 
 static void Cmd_CoopTestState_f( const idCmdArgs &args ) {

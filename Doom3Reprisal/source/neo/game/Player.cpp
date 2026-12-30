@@ -5357,7 +5357,12 @@ void idPlayer::GiveObjective( const char *title, const char *text, const char *s
 	info.title = title;
 	info.text = text;
 	info.screenshot = screenshot;
-	inventory.objectiveNames.Append( info );
+	bool known = false;
+	for ( int i = 0; gameLocal.gameType == GAME_COOP && i < inventory.objectiveNames.Num(); i++ ) {
+		known |= idStr::Icmp( inventory.objectiveNames[i].title, title ) == 0;
+	}
+	if ( !known ) inventory.objectiveNames.Append( info );
+	if ( gameLocal.gameType == GAME_COOP && objectiveSystemOpen ) UpdateObjectiveInfo();
 	ShowObjective( "newObjective" );
 	
 }
@@ -5375,9 +5380,63 @@ void idPlayer::CompleteObjective( const char *title ) {
 			break;
 		}
 	}
+	if ( gameLocal.gameType == GAME_COOP && objectiveSystemOpen ) UpdateObjectiveInfo();
 	ShowObjective( "newObjectiveComplete" );
 
 	
+}
+
+/*
+===============
+idPlayer::ReceiveCoopRecords
+
+The server repeats the shared PDA contents to everyone, including late joiners and restored games.
+===============
+*/
+void idPlayer::ReceiveCoopRecords( const idDict &records ) {
+	for ( int i = 0; i < records.GetNumKeyVals(); ++i ) {
+		const idKeyValue *kv = records.GetKeyVal( i );
+		const char *entry = kv->GetKey();
+		if ( !idStr::Icmpn( entry, "pda:", 4 ) ) {
+			// Records arrive sorted. The first one must still be the player's own.
+			if ( !inventory.pdas.Num() ) inventory.pdas.Append( "personal" );
+			inventory.pdas.AddUnique( entry + 4 );
+		} else if ( !idStr::Icmpn( entry, "video:", 6 ) ) {
+			inventory.videos.AddUnique( entry + 6 );
+		} else if ( !idStr::Icmpn( entry, "objective:", 10 ) ) {
+			const idEntity *ent = gameLocal.FindEntity( entry + 10 );
+			if ( !ent ) continue;
+			const char *title = ent->spawnArgs.GetString( "objectivetitle" );
+			bool known = false;
+			for ( int j = 0; j < inventory.objectiveNames.Num(); ++j ) known |= idStr::Icmp( inventory.objectiveNames[j].title, title ) == 0;
+			if ( known ) continue;
+			idObjectiveInfo info;
+			info.title = title;
+			info.text = ent->spawnArgs.GetString( "objectivetext" );
+			info.screenshot = gameLocal.GetMapName();
+			info.screenshot.StripFileExtension();
+			info.screenshot += "/";
+			info.screenshot += ent->spawnArgs.GetString( "screenshot" );
+			info.screenshot.SetFileExtension( ".tga" );
+			inventory.objectiveNames.Append( info );
+			for ( int j = 0; j < gameLocal.num_entities; ++j ) {
+				idEntity *done = gameLocal.entities[j];
+				if ( done && done->IsType( idObjectiveComplete::Type ) && !idStr::Icmp( title, done->spawnArgs.GetString( "objectivetitle" ) ) ) {
+					done->spawnArgs.SetBool( "objEnabled", true );
+				}
+			}
+		} else if ( !idStr::Icmp( entry, "primary" ) && objectiveSystem ) {
+			objectiveSystem->SetStateString( "missionobjective", kv->GetValue() );
+		}
+	}
+	// Messages belong to the first record, which has to exist by now.
+	for ( int i = 0; i < records.GetNumKeyVals(); ++i ) {
+		const char *entry = records.GetKeyVal( i )->GetKey();
+		if ( idStr::Icmpn( entry, "email:", 6 ) || inventory.emails.FindIndex( entry + 6 ) >= 0 ) continue;
+		inventory.emails.Append( entry + 6 );
+		if ( GetPDA() ) GetPDA()->AddEmail( entry + 6 );
+	}
+	if ( objectiveSystemOpen ) UpdateObjectiveInfo();
 }
 
 /*
@@ -11404,6 +11463,10 @@ void idPlayer::Think( void ) {
 			for ( int j = 0; j < other->inventory.emails.Num(); ++j ) records.Set( va( "email:%s", other->inventory.emails[j].c_str() ), "1" );
 			for ( int j = 0; j < other->inventory.videos.Num(); ++j ) records.Set( va( "video:%s", other->inventory.videos[j].c_str() ), "1" );
 		}
+		for ( const idKeyValue *kv = gameLocal.world->spawnArgs.MatchPrefix( "coop_objective:" ); kv; kv = gameLocal.world->spawnArgs.MatchPrefix( "coop_objective:", kv ) ) {
+			records.Set( kv->GetKey().c_str() + 5, "1" );
+		}
+		if ( gameLocal.world->spawnArgs.FindKey( "coop_primary" ) ) records.Set( "primary", gameLocal.world->spawnArgs.GetString( "coop_primary" ) );
 		const int sum=keys.Checksum() ^ records.Checksum();
 		if(!panelSent || panelChecksum!=sum){
 			byte buf[MAX_GAME_MESSAGE_SIZE];

@@ -1308,6 +1308,7 @@ void idObjective::Event_Trigger( idEntity *activator ) {
 	}
 	if (gameLocal.mpGame.IsGametypeCoopBased() && gameLocal.isServer) {
 		ServerSendEvent( EVENT_TRIGGER, NULL, true, -1 );
+		if ( spawnArgs.GetString( "inv_objective", NULL ) ) gameLocal.world->spawnArgs.Set( va( "coop_objective:%s", name.c_str() ), spawnArgs.GetString( "objectivetitle" ) );
 	}
 	gameLocal.Printf("[COOP] idObjective Event_Trigger...\n");
 
@@ -2074,6 +2075,13 @@ void idObjectiveComplete::Event_Trigger( idEntity *activator ) {
 	}
 	if (gameLocal.mpGame.IsGametypeCoopBased() && gameLocal.isServer) {
 		ServerSendEvent( EVENT_TRIGGER, NULL, true, -1 );
+		idDict &shared = gameLocal.world->spawnArgs;
+		for ( int i = shared.GetNumKeyVals() - 1; i >= 0; --i ) {
+			const idKeyValue *kv = shared.GetKeyVal( i );
+			if ( kv->GetKey().Icmpn( "coop_objective:", 15 ) || kv->GetValue().Icmp( spawnArgs.GetString( "objectivetitle" ) ) ) continue;
+			const idStr key = kv->GetKey();
+			shared.Delete( key );
+		}
 	}
 
 	if ( !spawnArgs.GetBool( "objEnabled" ) ) {

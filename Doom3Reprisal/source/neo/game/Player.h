@@ -553,6 +553,7 @@ public:
 	void					GiveSecurity( const char *security );
 	void					GiveObjective( const char *title, const char *text, const char *screenshot );
 	void					CompleteObjective( const char *title );
+	void					ReceiveCoopRecords( const idDict &records );
 
 	bool					GivePowerUp( int powerup, int time );
 	void					ClearPowerUps( void );
