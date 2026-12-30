@@ -38,6 +38,9 @@ namespace CoopScenery {
 	bool Pool( const idVec3 &center, const idVec3 &gravity, float radius, int seed, float fall, bool charred );
 	bool Drop( const idVec3 &origin, const idVec3 &velocity, const idVec3 &gravity, int seed );
 	bool Mist( const idVec3 &at, const idVec3 &dir, int energy );
+	bool Crawl( const idVec3 &from, const idVec3 &gravity, const idVec3 &travel, bool palm, bool right );
+	bool Remains( const idEntity &source, bool torso );
+	void Scorch( const idEntity &skin, const idVec3 &point, const idVec3 &normal, const idVec3 &dir, int type, float size, int joint, bool stamp, bool heat );
 	bool Fragments( const idVec3 &point, const idVec3 &dir, const idVec3 &inherited, float volume, int limit, int region,
 	                bool crumbs, int seed, int heat, bool transient, const char *rig, int missing, bool mandible, bool organs );
 }

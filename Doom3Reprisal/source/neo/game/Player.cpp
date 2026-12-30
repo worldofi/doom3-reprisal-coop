@@ -135,7 +135,7 @@ static const char *const OTHER_CAMPAIGN_HUDS = "guis/reprisal_save_huds/";
 
 static void ConfigureCampaignWeaponSlots( idDict &args ) {
 	const char *rifle=args.GetString("def_weapon15");
-	if ( !gameLocal.isMultiplayer && (!*rifle || !idStr::Icmp(rifle,"weapon_reaper")) &&
+	if ( CoopScenery::Gore() && (!*rifle || !idStr::Icmp(rifle,"weapon_reaper")) &&
 	     gameLocal.FindEntityDef("weapon_reaper",false) ) {
 		args.Set("def_weapon15","weapon_reaper");
 		args.SetBool("weapon15_cycle",true);
@@ -144,17 +144,17 @@ static void ConfigureCampaignWeaponSlots( idDict &args ) {
 	}
 	// Keep the save bitset, custom add-on slots, and multiplayer unchanged.
 	const char *slot = args.GetString("def_weapon14");
-	if ( !gameLocal.isMultiplayer && (!*slot || !idStr::Icmp(slot,"weapon_fireaxe")) &&
+	if ( CoopScenery::Gore() && (!*slot || !idStr::Icmp(slot,"weapon_fireaxe")) &&
 	     gameLocal.FindEntityDef("weapon_fireaxe",false) ) {
 		args.Set("def_weapon14","weapon_fireaxe");
 		args.SetBool("weapon14_cycle",true);
 		args.SetBool("weapon14_allowempty",true);
 		args.SetBool("weapon14_best",false);
 	}
-	if ( !gameLocal.isMultiplayer && gameLocal.FindEntityDef( "weapon_shotgun_double", false ) ) {
+	if ( CoopScenery::Gore() && gameLocal.FindEntityDef( "weapon_shotgun_double", false ) ) {
 		args.Set( "def_weapon13", "weapon_shotgun_double" );
 		args.SetBool( "weapon13_cycle", true );
-	} else if ( !gameLocal.isMultiplayer && !idStr::Icmp( args.GetString( "def_weapon13" ), "weapon_shotgun_double" ) ) {
+	} else if ( CoopScenery::Gore() && !idStr::Icmp( args.GetString( "def_weapon13" ), "weapon_shotgun_double" ) ) {
 		args.Set( "def_weapon13", "" );
 		args.SetBool( "weapon13_cycle", false );
 	}
@@ -4288,7 +4288,7 @@ void idPlayer::UpdateHudAmmo( idUserInterface *_hud ) {
 
 	// The underbarrel tube consumes one hand grenade at launch. Show the
 	// live stock through both the reload and the last empty breech cycle.
-	if ( currentWeapon == REAPER_SLOT && !gameLocal.isMultiplayer && quickProjectileDef &&
+	if ( currentWeapon == REAPER_SLOT && CoopScenery::Gore() && quickProjectileDef &&
 	     weapon.GetEntity()->spawnArgs.GetBool("rp_tube_cycle") ) {
 		const int grenades = Max( 0, inventory.ammo[quickAmmo] );
 		idWeapon::SetAmmoCounter( _hud, grenades, 0, true );
@@ -6168,7 +6168,7 @@ int idPlayer::GaussShots() const {
 }
 
 void idPlayer::RecordPlasmaBolts( int count ) {
-	if ( count <= 0 || !HasWeaponModule( "reprisal_plasma_gauss_owned" ) ) return;
+	if ( gameLocal.isClient || count <= 0 || !HasWeaponModule( "reprisal_plasma_gauss_owned" ) ) return;
 	const idDict *module = gameLocal.FindEntityDefDict( "item_reprisal_plasma_gauss", false );
 	if ( !module ) return;
 	const int capacity = GaussCapacity( module );
@@ -6180,7 +6180,7 @@ void idPlayer::RecordPlasmaBolts( int count ) {
 	if ( charged != shots ) {
 		spawnArgs.SetInt( "reprisal_gauss_shots", charged );
 		const char *cue = module->GetString( "snd_charged" );
-		if ( *cue ) StartSoundShader( declManager->FindSound( cue ), SND_CHANNEL_ANY, 0, false, NULL );
+		if ( *cue ) StartSoundShader( declManager->FindSound( cue ), SND_CHANNEL_ANY, 0, CoopScenery::Host(), NULL );
 	}
 	spawnArgs.SetInt( "reprisal_gauss_progress", charged == capacity ? 0 : progress % cost );
 }
@@ -6199,14 +6199,25 @@ bool idPlayer::HasAmmoForSelection( const char *weaponName ) {
 }
 
 bool idPlayer::CanUseGauss() const {
-	return !gameLocal.isMultiplayer && currentWeapon >= 0 && currentWeapon == idealWeapon &&
+	return CoopScenery::Gore() && currentWeapon >= 0 && currentWeapon == idealWeapon &&
 	       !idStr::Icmp( spawnArgs.GetString( va( "def_weapon%d", currentWeapon ) ), "weapon_plasmagun" ) &&
 	       HasWeaponModule( "reprisal_plasma_gauss_owned" ) && dualSlot < 0 && !SoulCubeOffhandSelected() &&
 	       !SoulCubeOffhandPresented() && (!ownsSecurityShield || shieldStowed) && !gameLocal.inCinematic &&
 	       !objectiveSystemOpen && weaponEnabled && !hiddenWeapon && !spectating && !privateCameraView && health > 0;
 }
 
+// Client: module state that only the server may decide.
+void idPlayer::UnpackModules() {
+	if ( spawnArgs.FindKey( "coop_epd_ms" ) && ( !weapon.GetEntity() || !weapon.GetEntity()->BeamActive() ) )
+		spawnArgs.SetInt( "reprisal_epd_ms", spawnArgs.GetInt( "coop_epd_ms" ) );
+	const int number = spawnArgs.GetInt( "coop_rocket_target", "-1" );
+	idEntity *target = number >= 0 && number < MAX_GENTITIES ? gameLocal.coopentities[number] : NULL;
+	if ( target ) spawnArgs.SetInt( "reprisal_rocket_target", gameLocal.GetSpawnId( target ) );
+	else spawnArgs.Delete( "reprisal_rocket_target" );
+}
+
 void idPlayer::ToggleRocketLock() {
+	if ( gameLocal.isClient ) return;
 	if ( !CanUseRocketLock() || quickStart >= 0 || !weapon.GetEntity()->IsReady() || ActiveGui() || focusCharacter ) return;
 	const idVec3 eye = GetEyePosition();
 	trace_t hit;
@@ -6225,7 +6236,7 @@ void idPlayer::ToggleRocketLock() {
 	if ( !target || target == previous || !target->IsType( idAI::Type ) ) return;
 	spawnArgs.SetInt( "reprisal_rocket_target", gameLocal.GetSpawnId( target ) );
 	if ( RocketLockTarget() ) {
-		StartSoundShader( declManager->FindSound( "sound/ed/gui/beep1.ogg" ), SND_CHANNEL_ITEM, 0, false, NULL );
+		StartSoundShader( declManager->FindSound( "sound/ed/gui/beep1.ogg" ), SND_CHANNEL_ITEM, 0, CoopScenery::Host(), NULL );
 	} else {
 		spawnArgs.Delete( "reprisal_rocket_target" );
 	}
@@ -6249,6 +6260,8 @@ void idPlayer::Weapon_Combat( void ) {
 	if ( influenceActive || !weaponEnabled || gameLocal.inCinematic || privateCameraView ) {
 		return;
 	}
+	// Module triggers have edges and charge clocks. A client runs them once, on the new tick of its own marine.
+	const bool moduleInput = CoopScenery::Gore() && ( !gameLocal.isClient || ( gameLocal.isNewFrame && entityNumber == gameLocal.localClientNum ) );
 
 	if ( !DualWielding() ) weapon.GetEntity()->RaiseWeapon();
 	if ( weapon.GetEntity()->IsReloading() ) {
@@ -6314,7 +6327,7 @@ void idPlayer::Weapon_Combat( void ) {
 				animPrefix.Strip( "weapon_" );
 				if ( !animPrefix.Icmp("reaper") ) animPrefix = "machinegun";
 				if ( !animPrefix.Icmp("fireaxe") ) animPrefix = "pistol";
-				if ( !gameLocal.isMultiplayer && currentWeapon == DOUBLE_SHOTGUN_SLOT ) {
+				if ( CoopScenery::Gore() && currentWeapon == DOUBLE_SHOTGUN_SLOT ) {
 					// The original campaign marine has the two-handed shotgun poses.
 					animPrefix = "shotgun";
 				}
@@ -6355,7 +6368,7 @@ void idPlayer::Weapon_Combat( void ) {
 			Reload();
 		}
 	}
-	if ( !gameLocal.isMultiplayer && (usercmd.buttons & BUTTON_6) && currentWeapon == idealWeapon &&
+	if ( moduleInput && (usercmd.buttons & BUTTON_6) && currentWeapon == idealWeapon &&
 	     !hiddenWeapon && !weaponGone && !objectiveSystemOpen && quickStart < 0 &&
 	     (gameLocal.time < meleeStartTime || gameLocal.time >= meleeEndTime) ) {
 		const bool sprinting = (usercmd.buttons & BUTTON_RUN) && (usercmd.forwardmove || usercmd.rightmove) &&
@@ -6363,18 +6376,18 @@ void idPlayer::Weapon_Combat( void ) {
 		if ( !sprinting ) weapon.GetEntity()->RequestSpinMotor();
 	}
 	// Process both edges once per input change, even while primary fire is held.
-	if ( ((usercmd.buttons ^ oldButtons) & BUTTON_6) && currentWeapon == idealWeapon &&
+	if ( moduleInput && ((usercmd.buttons ^ oldButtons) & BUTTON_6) && currentWeapon == idealWeapon &&
 	     !hiddenWeapon && !weaponGone && !objectiveSystemOpen && quickStart < 0 &&
 	     (gameLocal.time < meleeStartTime || gameLocal.time >= meleeEndTime) ) {
 		weapon.GetEntity()->PlaySlugSwitch();
 	}
 	bool suctionThrow = false;
-	if ( ( usercmd.buttons & BUTTON_6 ) && !(oldButtons & BUTTON_6) ) {
+	if ( moduleInput && ( usercmd.buttons & BUTTON_6 ) && !(oldButtons & BUTTON_6) ) {
 		if ( currentWeapon == idealWeapon && !hiddenWeapon && !weaponGone && !objectiveSystemOpen &&
 		     !ActiveGui() && !focusCharacter && quickStart < 0 && !(usercmd.buttons & BUTTON_ATTACK) &&
 		     (gameLocal.time < meleeStartTime || gameLocal.time >= meleeEndTime) ) {
 			suctionThrow = weapon.GetEntity()->QueueSuctionThrow();
-			if ( !gameLocal.isMultiplayer && currentWeapon==REAPER_SLOT && !influenceActive &&
+			if ( currentWeapon==REAPER_SLOT && !influenceActive &&
 			     !DualWielding() && !SoulCubeOffhandSelected() && !HasSecurityShieldEquipped() &&
 			     (!ownsSecurityShield || shieldHolster>=.96f) && quickProjectileDef &&
 			     weapon.GetEntity()->LaunchRifleGrenade(quickAmmo) ) handling.fired=gameLocal.time;
@@ -6391,7 +6404,7 @@ void idPlayer::Weapon_Combat( void ) {
 	AI_WEAPON_FIRED = false;
 	// The phase module shares the existing offhand binding. The scripted BFG
 	// retains priority while a primary shot is charging or being released.
-	if ( !gameLocal.isMultiplayer && (usercmd.buttons & BUTTON_6) && !(usercmd.buttons & BUTTON_ATTACK) &&
+	if ( moduleInput && (usercmd.buttons & BUTTON_6) && !(usercmd.buttons & BUTTON_ATTACK) &&
 	     currentWeapon == idealWeapon && !hiddenWeapon && !weaponGone && !objectiveSystemOpen &&
 	     !ActiveGui() && !focusCharacter && quickStart < 0 && !DualWielding() &&
 	     !HasSecurityShieldEquipped() && !SoulCubeOffhandPresented() &&
@@ -6437,10 +6450,13 @@ void idPlayer::Weapon_Combat( void ) {
 				}
 			}
 		}
-		const bool feeder = !gameLocal.isMultiplayer && currentWeapon >= 0 &&
+		const bool feeder = CoopScenery::Gore() && currentWeapon >= 0 &&
 			!idStr::Icmp( spawnArgs.GetString( va("def_weapon%d", currentWeapon) ), "weapon_rocketlauncher" ) &&
 			HasWeaponModule( "reprisal_rocket_feeder_owned" );
-		if ( feeder ) {
+		// Old ticks predicted again must neither restart a charge nor release it.
+		const bool charging = feeder || ( currentWeapon==FIRE_AXE_SLOT && CoopScenery::Gore() );
+		const bool replay = charging && !moduleInput && ( entityNumber == gameLocal.localClientNum );
+		if ( feeder && moduleInput ) {
 			if ( currentWeapon != idealWeapon || hiddenWeapon || weaponGone || quickStart >= 0 ||
 			     objectiveSystemOpen || bashing || shieldReloadSlot >= 0 || cubeBlocksFire ||
 			     (gameLocal.time >= meleeStartTime && gameLocal.time < meleeEndTime) ) {
@@ -6450,7 +6466,7 @@ void idPlayer::Weapon_Combat( void ) {
 				fire = weapon.GetEntity()->RocketFeedTrigger( fire, (oldButtons & BUTTON_ATTACK) != 0 );
 			}
 		}
-		if ( currentWeapon==FIRE_AXE_SLOT && !gameLocal.isMultiplayer ) {
+		if ( currentWeapon==FIRE_AXE_SLOT && moduleInput ) {
 			const bool held=(usercmd.buttons & BUTTON_6)!=0;
 			const bool enabled=!fire && !weaponGone && currentWeapon==idealWeapon && !hiddenWeapon && !privateCameraView &&
 				!objectiveSystemOpen && !ActiveGui() && !focusCharacter && !gameLocal.inCinematic && health>0 &&
@@ -6463,7 +6479,9 @@ void idPlayer::Weapon_Combat( void ) {
 				lastExertionTime=gameLocal.time;
 			}
 		}
-		if ( ( fire || suctionThrow ) && !weaponGone && shieldReloadSlot < 0 && !cubeBlocksFire && !bashing ) {
+		if ( replay ) {
+			// Nothing to do until the new tick.
+		} else if ( ( fire || suctionThrow ) && !weaponGone && shieldReloadSlot < 0 && !cubeBlocksFire && !bashing ) {
 			FireWeapon();
 		} else if ( oldButtons & BUTTON_ATTACK || (AI_ATTACK_HELD && (feeder || currentWeapon==FIRE_AXE_SLOT || (oldButtons & BUTTON_6))) || shieldReloadSlot >= 0 || cubeBlocksFire || bashing ) {
 			if ( cubeBlocksFire && currentWeapon != weapon_soulcube && ( usercmd.buttons & BUTTON_ATTACK ) &&
@@ -6683,6 +6701,11 @@ idPlayer::UpdateWeapon
 */
 void idPlayer::UpdateWeapon( void ) {
 	if ( spawnArgs.FindKey( "reprisal_rocket_target" ) && !RocketLockTarget() ) spawnArgs.Delete( "reprisal_rocket_target" );
+	if ( CoopScenery::Host() ) {
+		const idActor *locked = RocketLockTarget();
+		if ( locked ) spawnArgs.SetInt( "coop_rocket_target", locked->entityCoopNumber );
+		else if ( spawnArgs.FindKey( "coop_rocket_target" ) ) spawnArgs.Delete( "coop_rocket_target" );
+	}
     // A cutscene can end a few frames before the script gives back
     // weapon control. Use the normal draw path once the same gun is ready.
     if(spawnArgs.FindKey("rp_cutscene_dual") && !gameLocal.inCinematic && !gameLocal.GetCamera()) {
@@ -10801,18 +10824,18 @@ void idPlayer::PerformImpulse( int impulse ) {
 			return;
 		}
 		// Press the existing fists key a second time to take the axe.
-		if ( !gameLocal.isMultiplayer && impulse == weapon_fists && idealWeapon == weapon_fists &&
+		if ( CoopScenery::Gore() && impulse == weapon_fists && idealWeapon == weapon_fists &&
 		     (inventory.weapons & (1<<FIRE_AXE_SLOT)) && !idStr::Icmp(spawnArgs.GetString("def_weapon14"),"weapon_fireaxe") ) {
 			SelectWeapon(FIRE_AXE_SLOT,false);
 			return;
 		}
-		if ( !gameLocal.isMultiplayer && impulse==IMPULSE_3 && (idealWeapon==3 || !(inventory.weapons & (1<<3))) &&
+		if ( CoopScenery::Gore() && impulse==IMPULSE_3 && (idealWeapon==3 || !(inventory.weapons & (1<<3))) &&
 		     (inventory.weapons & (1<<REAPER_SLOT)) && !idStr::Icmp(spawnArgs.GetString("def_weapon15"),"weapon_reaper") ) {
 			SelectWeapon(REAPER_SLOT,false);
 			return;
 		}
 		// The shotgun binding also works when only the double has been found.
-		if ( !gameLocal.isMultiplayer && impulse == IMPULSE_2 &&
+		if ( CoopScenery::Gore() && impulse == IMPULSE_2 &&
 				( inventory.weapons & ( 1 << DOUBLE_SHOTGUN_SLOT ) ) &&
 				( idealWeapon == 2 || !( inventory.weapons & ( 1 << 2 ) ) ) ) {
 			SelectWeapon( DOUBLE_SHOTGUN_SLOT, false );
@@ -13903,6 +13926,7 @@ void idPlayer::ClientPredictionThink( void ) {
 	if ( !gameLocal.inCinematic && weapon.GetEntity() && ( health > 0 ) && !( gameLocal.isMultiplayer && spectating ) ) {
 		UpdateWeapon();
 	}
+	if ( CoopScenery::Coop() && weapon.GetEntity() ) weapon.GetEntity()->FinishPhaseFrame();
 
 	if ( gameLocal.gameType == GAME_COOP && gameLocal.isNewFrame ) UpdateArmorFlashlight();
 	if (gameLocal.mpGame.IsGametypeCoopBased() && gameLocal.isNewFrame) {
@@ -14671,7 +14695,7 @@ void idPlayer::WritePlayerStateToSnapshot( idBitMsgDelta &msg ) const {
 	msg.WriteByte( bobCycle );
 	msg.WriteInt( stepUpTime );
 	msg.WriteFloat( stepUpDelta );
-	msg.WriteShort( inventory.weapons );
+	msg.WriteBits( inventory.weapons, MAX_WEAPONS ); // slot 15 does not fit a signed short
 	msg.WriteByte( inventory.armor );
 
 	for( i = 0; i < AMMO_NUMTYPES; i++ ) {
@@ -14699,7 +14723,7 @@ void idPlayer::ReadPlayerStateFromSnapshot( const idBitMsgDelta &msg ) {
 		stepUpTime = msg.ReadInt();
 		stepUpDelta = msg.ReadFloat();
 	}
-	inventory.weapons = msg.ReadShort();
+	inventory.weapons = msg.ReadBits( MAX_WEAPONS );
 	inventory.armor = msg.ReadByte();
 
 	for( i = 0; i < AMMO_NUMTYPES; i++ ) {
@@ -15213,7 +15237,7 @@ bool idPlayer::ShieldShotgun( int slot ) const {
 }
 bool idPlayer::SupportsShield( int slot ) const {
 	return SupportsOffhandItem(slot) || ShieldShotgun(slot) ||
-	       (!gameLocal.isMultiplayer && slot==FIRE_AXE_SLOT && !idStr::Icmp(spawnArgs.GetString("def_weapon14"),"weapon_fireaxe"));
+	       (CoopScenery::Gore() && slot==FIRE_AXE_SLOT && !idStr::Icmp(spawnArgs.GetString("def_weapon14"),"weapon_fireaxe"));
 }
 
 bool idPlayer::HasSecurityShieldEquipped() const {
@@ -15310,7 +15334,7 @@ void idPlayer::UpdateShieldGuard()
 	const bool togglePressed = usercmd.impulse == IMPULSE_31 && ( ( usercmd.flags ^ oldFlags ) & UCF_IMPULSE_SEQUENCE );
 	// Guard evaluation precedes the weapon script by one tick. Cover both
 	// the initial trigger and the entire Fire state, including recovery.
-	const bool axe = currentWeapon == FIRE_AXE_SLOT && !gameLocal.isMultiplayer;
+	const bool axe = currentWeapon == FIRE_AXE_SLOT && CoopScenery::Gore();
 	const bool swinging = axe && weapon.GetEntity() &&
 		(weapon.GetEntity()->AxeSwingActive() || ((usercmd.buttons & BUTTON_ATTACK) && !ShieldBashActive() &&
 		 weapon.GetEntity()->IsReady() && !ActiveGui() && !focusCharacter && !hiddenWeapon && quickStart<0));
@@ -15320,7 +15344,7 @@ void idPlayer::UpdateShieldGuard()
 		// An equipped shield still uses the same button to guard.
 		// With the plate stowed, reserve the offhand input for the launcher,
 		// including on an empty chamber. The shield key still equips it.
-		const bool launcher = currentWeapon == REAPER_SLOT && !gameLocal.isMultiplayer &&
+		const bool launcher = currentWeapon == REAPER_SLOT && CoopScenery::Gore() &&
 			HasWeaponModule( "reprisal_reaper_launcher_owned" );
 		if ( shieldStowed && !axe && !launcher && !CanUseGauss() && !ShieldShotgun(currentWeapon) ) ToggleSecurityShield();
 		// Check the press even if the shield is still drawing and stamina is regenerating.
@@ -15998,6 +16022,47 @@ static void SubmitHeldModel( renderEntity_t& model, int& handle )
 	{
 		gameRenderWorld->UpdateEntityDef( handle, &model );
 	}
+}
+
+static float KickRamp( float time, float begin, float end );
+// The can, cup or bar in the hand of another marine. The first person rig is never drawn for him.
+void idPlayer::PresentPartnerCan()
+{
+	const float clock = float( gameLocal.time - fixtureStart );
+	const int refresh = spawnArgs.GetInt( "rp_refresh" );
+	const renderEntity_t &body = *GetRenderEntity();
+	const jointHandle_t hand = body.hModel ? body.hModel->GetJointHandle( "Lhand" ) : INVALID_JOINT;
+	idVec3 origin;
+	idMat3 axis;
+	const idJointMat *joints = CoopPresentation::Shown( *this, origin, axis );
+	if ( fixtureKind != -Station::Can || health <= 0 || spectating || IsHidden() || !joints || hand == INVALID_JOINT ||
+	     clock < 120.0f || clock >= ( refresh == Station::Giving ? 1318.0f : refresh == Station::Soda ? 2742.0f : 2790.0f ) ) {
+		FreeHeldModelHandle( drinkModelHandle );
+		return;
+	}
+	const int left = refresh == Station::Java ? spawnArgs.GetInt( "rp_coffee_left", "3" ) : 3;
+	const char *const cups[] = { "mocha0", "mocha1", "mocha2", "mocha" };
+	const char *cup = cups[idMath::ClampInt( 0, 3, left )];
+	const int offer = refresh == Station::Giving ? spawnArgs.GetInt( "rp_gift" ) : 0;
+	const bool candy = refresh == Station::Chocolate;
+	const char *prop = offer == Station::Chocolate ? "idbar" : offer == Station::Java ? "mocha" : refresh == Station::Java ? cup :
+		candy ? ( clock < 892 ? "idbar" : "bite" ) : refresh == Station::Soda && clock >= 2410 ? "dent2" : refresh == Station::Soda && clock >= 2335 ? "dent1" : "drink";
+	renderEntity_t can = {};
+	const float lift = candy ? 0.0f : KickRamp( clock, 438, 1440 ) * ( 1 - KickRamp( clock, 2103, 2560 ) );
+	const idVec3 wrist = joints[hand].ToVec3();
+	idVec3 grip = joints[hand].ToMat3()[0];
+	const jointHandle_t forearm = body.hModel->GetJointHandle( "Lloarm" );
+	if ( forearm != INVALID_JOINT ) { grip = wrist - joints[forearm].ToVec3(); grip.Normalize(); }
+	can.axis = idAngles( -52.0f * lift, 0, 0 ).ToMat3() * axis;
+	// The fist of the body closes further than the articulated hand. Let the can stand out of it, on the palm side.
+	const float size = candy || offer == Station::Chocolate ? 1.05f : 1.2f;
+	can.axis *= size;
+	can.origin = origin + ( wrist + grip * 4.6f + idVec3( 0.8f, -0.6f, 1.2f ) ) * axis;
+	can.hModel = renderModelManager->FindModel( Station::Prop( prop ) );
+	for ( int i = 0; i < 4; ++i ) can.shaderParms[i] = 1.0f;
+	can.bounds = can.hModel->Bounds( &can );
+	can.origin -= can.bounds.GetCenter() * can.axis;
+	SubmitHeldModel( can, drinkModelHandle );
 }
 
 void idPlayer::ClearQuickGrenade()
@@ -17235,7 +17300,7 @@ static void PoseReaperTrigger( idAnimator &body ) {
 // using the player's own three aim poses before solving the support arm.
 int idPlayer::ReaperSwitchPose( const idAnimBlend &clip, int now, float &pitch ) const {
 	const bool rifle = currentWeapon == REAPER_SLOT;
-	if ( (!rifle && idealWeapon != REAPER_SLOT) || !clip.AnimNum() || gameLocal.isMultiplayer ||
+	if ( (!rifle && idealWeapon != REAPER_SLOT) || !clip.AnimNum() || !CoopScenery::Gore() ||
 	     health <= 0 || gameLocal.inCinematic || !weapon.GetEntity() ) return 0;
 	const char *name = clip.AnimName();
 	const bool raising = rifle && !idStr::Icmp( name, "machinegun_raise" );
@@ -17345,10 +17410,10 @@ bool idPlayer::PoseWorldOffhand() {
 	const float shield = CanPoseShield() ? 1.0f - shieldHolster : 0.0f;
 	idWeapon *dual = dualWeapon.GetEntity();
 	const float blend = dual ? DualDrawFraction( now ) : Max( cube, shield );
-	const bool axe = currentWeapon==FIRE_AXE_SLOT && !dual && !gameLocal.isMultiplayer && health>0 &&
+	const bool axe = currentWeapon==FIRE_AXE_SLOT && !dual && CoopScenery::Gore() && health>0 &&
 		!gameLocal.inCinematic && weapon.GetEntity() && !spawnArgs.FindKey(gloryStyle) &&
 		!idStr::Icmp(spawnArgs.GetString("def_weapon14"),"weapon_fireaxe");
-	const bool reaper = currentWeapon==REAPER_SLOT && !gameLocal.isMultiplayer &&
+	const bool reaper = currentWeapon==REAPER_SLOT && CoopScenery::Gore() &&
 		health>0 && !gameLocal.inCinematic && weapon.GetEntity() && !spawnArgs.FindKey(gloryStyle) &&
 		!idStr::Icmp(spawnArgs.GetString("def_weapon15"),"weapon_reaper");
 	const bool reaching=fixtureKind && abs(fixtureKind)!=Station::DryPalms && abs(fixtureKind)!=Station::Salute && abs(fixtureKind)!=Station::Lean && abs(fixtureKind)!=Station::Stretch && !dual && blend<=0 && HasFixtureControl();
@@ -18057,7 +18122,7 @@ static float KickImpulseScale( const idPlayer &player ) {
 // Tune knockback separately from damage. Use the combat class, not the
 // ragdoll mass, which can change during the killing blow.
 static bool LightKickTarget( const idEntity &actor ) {
-	if ( gameLocal.isMultiplayer || actor.spawnArgs.GetBool("boss") || actor.spawnArgs.GetBool("big_monster") ||
+	if ( !CoopScenery::Gore() || actor.spawnArgs.GetBool("boss") || actor.spawnArgs.GetBool("big_monster") ||
 	     actor.spawnArgs.GetBool("reprisal_portal_baron") ) return false;
 	const char *def=actor.GetEntityDefName();
 	const char *script=actor.spawnArgs.GetString("scriptobject");
@@ -18074,7 +18139,7 @@ void idPlayer::UpdateShieldCharge() {
 	const bool input=(usercmd.buttons & BUTTON_RUN) && (usercmd.buttons & BUTTON_6) && usercmd.forwardmove>80;
 	if ( !input && !spawnArgs.FindKey("reprisal_ram_latched") && !spawnArgs.FindKey("reprisal_ram_start") ) return;
 	if ( !input ) spawnArgs.Delete("reprisal_ram_latched");
-	const bool valid=input && (cvarSystem->GetCVarBool("g_allowCharge") && cvarSystem->GetCVarInteger("g_campaignStyle")!=2) && !gameLocal.isMultiplayer && shieldGuard && !ShieldBashActive() && !noclip &&
+	const bool valid=input && (cvarSystem->GetCVarBool("g_allowCharge") && cvarSystem->GetCVarInteger("g_campaignStyle")!=2) && CoopScenery::GoreRules() && shieldGuard && !ShieldBashActive() && !noclip &&
 		CanMelee() && !weapon.GetEntity()->IsReloading() && quickStart<0 && !physicsObj.OnLadder() &&
 		physicsObj.HasGroundContacts() && !physicsObj.IsCrouching() && usercmd.upmove==0 && !spawnArgs.FindKey(stompKey);
 	if ( !valid ) {

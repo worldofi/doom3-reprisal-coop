@@ -290,6 +290,7 @@ void idPlayer::PackFixture(idDict &out) const {
     else out.SetInt("fx_start",fixtureStart);
 }
 void idPlayer::UnpackFixture() {
+    UnpackModules();
     const int kind=spawnArgs.GetInt("fx_kind");
     if(kind!=fixtureKind) {
         if(kind && abs(kind)!=abs(fixtureKind)) {Washroom::Hands(meleeAnimator,abs(kind));gripJoint=INVALID_JOINT;}

@@ -359,8 +359,10 @@ static bool GaussWounds( idEntity *target, idEntity *body, const idVec3 &contact
 	const float angle = rng.RandomFloat() * idMath::TWO_PI;
 	auto mark = [&]( idEntity *skin, const modelTrace_t &hit, float size ) {
 		if ( pinkyLegs::IsMetal(hit.material) ) return;
-		if ( g_decals.GetBool() && !idAI::UsesRetailDeath( body ) )
-			skin->ProjectOverlayRotated( hit.point, -hit.normal, size, ModelWoundMaterial(WOUND_GAUSS), angle );
+		if ( g_decals.GetBool() && !idAI::UsesRetailDeath( body ) ) {
+			if ( CoopScenery::Host() ) CoopScenery::Scorch( *skin, hit.point, hit.normal, dir, WOUND_GAUSS, size, hit.jointNumber, true, false );
+			else skin->ProjectOverlayRotated( hit.point, -hit.normal, size, ModelWoundMaterial(WOUND_GAUSS), angle );
+		}
 		corpseGore::EmitDrops( "reprisal_gauss_puncture", hit.point + hit.normal * 0.65f, hit.normal, skin->entityNumber );
 	};
 	mark( entrySkin, entry, 7.5f );
@@ -566,7 +568,7 @@ static bool ReceivesShotBlood( idEntity *body, bool directContact ) {
 
 static bool CanScorch( idEntity *target, idEntity *body ) {
 	if ( !target || !body || target->IsHidden() || body->IsHidden() || target->GetModelDefHandle() < 0 ||
-	     gameLocal.isMultiplayer || ( !g_decals.GetBool() && !g_bloodEffects.GetBool() ) || body->IsType( idPlayer::Type ) ) return false;
+	     !CoopScenery::GoreRules() || ( !g_decals.GetBool() && !g_bloodEffects.GetBool() ) || body->IsType( idPlayer::Type ) ) return false;
 	if ( body->IsType( idAI::Type ) ) return !idAI::UsesRetailDeath( body ) && (body->health <= 0 || body->fl.takedamage);
 	if ( target->spawnArgs.GetBool( "remakeCorpse" ) ) return true;
 	idAFEntity_Base *corpse = Corpse( body );
@@ -633,6 +635,7 @@ bool corpseGore::MarkDragonHit( idAI &actor, const idVec3 &from, const idVec3 &a
 // A heat hit leaves one persistent geometric change per anatomical part.
 static bool BurnSurface( idEntity *target, const idVec3 &point, const idVec3 &normal,
                          int jointNumber, modelWoundType_t type, float size );
+static void PaintScorch( idEntity *target, const idVec3 &point, const idVec3 &normal, idVec3 dir, modelWoundType_t type, float size, int joint, bool stamp, bool glow );
 static void ProjectScorch( idEntity *target, const idVec3 &point, const idVec3 &normal, idVec3 dir, modelWoundType_t type, float size, const modelTrace_t &surface, bool contactHeat ) {
 	bool stamp = true;
 	const woundHeatKind_t kind = type == WOUND_BEAM ? HEAT_BEAM : type == WOUND_BFG ? HEAT_CORE : HEAT_BOLT;
@@ -643,10 +646,25 @@ static void ProjectScorch( idEntity *target, const idVec3 &point, const idVec3 &
 	if ( surface.material ) {
 		const char *material = surface.material->GetName();
 		if ( strstr( material, "/weapons/" ) || strstr( material, "shield" ) || strstr( material, "sheild" ) ) return;
+		if ( CoopScenery::Host() ) {
+			// The burnt parts travel with the body. Only the surface mark needs a message.
+			const bool torsoScorch = !(target->GetRenderEntity()->burnedParts & MODEL_BURN_TORSO) && Corpse(target) == target;
+			if ( type != WOUND_BEAM || torsoScorch ) stamp = BurnSurface( target, point, normal, surface.jointNumber, type, size );
+			if ( idEntity *body = WoundBody(target) ) CoopScenery::Wounds( body );
+			CoopScenery::Scorch( *target, point, normal, dir, type, size, surface.jointNumber, stamp, glow );
+			return;
+		}
 		const bool needsCorpseScorch = !(target->GetRenderEntity()->burnedParts & MODEL_BURN_TORSO) && Corpse(target) == target;
 		if ( glow && !needsCorpseScorch && target->RefreshWoundHeat( kind, point, normal ) ) return;
 		if ( type != WOUND_BEAM || needsCorpseScorch ) stamp = BurnSurface( target, point, normal, surface.jointNumber, type, size );
 	}
+	if ( CoopScenery::Host() ) return;
+	PaintScorch( target, point, normal, dir, type, size, surface.jointNumber, stamp, glow );
+}
+
+// A client draws the mark that its server has already judged.
+static void PaintScorch( idEntity *target, const idVec3 &point, const idVec3 &normal, idVec3 dir, modelWoundType_t type, float size, int joint, bool stamp, bool glow ) {
+	const woundHeatKind_t kind = type == WOUND_BEAM ? HEAT_BEAM : type == WOUND_BFG ? HEAT_CORE : HEAT_BOLT;
 	if ( (!stamp || !g_decals.GetBool()) && !glow ) return;
 	// Keep the mark aligned with the incoming energy across ribs and armor seams.
 	idVec3 face = normal;
@@ -657,13 +675,26 @@ static void ProjectScorch( idEntity *target, const idVec3 &point, const idVec3 &
 	idRandom rotation( gameLocal.time ^ (target->entityNumber << 8) );
 	const float angle = type == WOUND_BEAM ? 0.40f : rotation.RandomFloat() * idMath::TWO_PI;
 	if ( stamp && g_decals.GetBool() ) target->ProjectOverlayRotated( point, type == WOUND_BEAM ? -normal : dir, size, ModelWoundMaterial(type), angle, type == WOUND_BEAM ? 4.5f : 1.0f );
-	if ( glow ) target->StartWoundHeat( kind, static_cast<jointHandle_t>(surface.jointNumber), point, normal,
+	if ( glow ) target->StartWoundHeat( kind, static_cast<jointHandle_t>(joint), point, normal,
 		type == WOUND_BEAM ? size : size * (type == WOUND_BFG ? 1.42f : 1.56f), angle );
+}
+
+namespace corpseGore {
+void ReplayScorch( idEntity &skin, const idVec3 &point, const idVec3 &normal, const idVec3 &dir, int type, float size, int joint, bool stamp, bool heat ) {
+	if ( type == WOUND_GAUSS ) {
+		if ( g_decals.GetBool() ) skin.ProjectOverlayRotated( point, -normal, size, ModelWoundMaterial(WOUND_GAUSS), gameLocal.random.RandomFloat() * idMath::TWO_PI );
+		return;
+	}
+	const modelWoundType_t wound = static_cast<modelWoundType_t>(type);
+	const bool glow = heat && joint >= 0 && g_bloodEffects.GetBool();
+	if ( glow && skin.RefreshWoundHeat( wound == WOUND_BEAM ? HEAT_BEAM : wound == WOUND_BFG ? HEAT_CORE : HEAT_BOLT, point, normal ) ) return;
+	PaintScorch( &skin, point, normal, dir, wound, size, joint, stamp, glow );
+}
 }
 
 bool corpseGore::SealPlasmaCut( idEntity *target, const trace_t &impact ) {
 	if ( !g_bloodEffects.GetBool() || !target->IsType(idAFEntity_Base::Type) ||
-	     !target->spawnArgs.GetInt("reprisal_stump_active") ) return false;
+	     !target->spawnArgs.GetInt(CoopScenery::Host() ? MASK_KEY : "reprisal_stump_active") ) return false;
 	// The physics contact can lie on a corner of the bolt's hull. Start with its flight axis.
 	const idVec3 dir = impact.endAxis[2];
 	const idVec3 rays[] = { impact.endpos, impact.c.point };
@@ -683,17 +714,18 @@ bool corpseGore::SealPlasmaCut( idEntity *target, const trace_t &impact ) {
 static void SmolderContact( idEntity &body, const idVec3 &point, const idVec3 &normal, bool plasma ) {
 	const int now = gameLocal.time;
 	const idPlayer *viewer = gameLocal.GetLocalPlayer();
-	if ( !viewer || !gameLocal.world || !g_bloodEffects.GetBool() ||
+	const bool host = CoopScenery::Host();
+	if ( (!viewer && !host) || !gameLocal.world || !g_bloodEffects.GetBool() ||
 	     body.spawnArgs.GetInt( "reprisal_next_cinders" ) > now ||
 	     gameLocal.world->spawnArgs.GetInt( "reprisal_next_cinders" ) > now ||
-	     (point - viewer->GetEyePosition()).LengthSqr() > Square( 850.0f ) || !gameLocal.InPlayerPVS( &body ) ) return;
+	     (viewer && (point - viewer->GetEyePosition()).LengthSqr() > Square( 850.0f )) || (viewer && !gameLocal.InPlayerPVS( &body )) ) return;
 	body.spawnArgs.SetInt( "reprisal_next_cinders", now + 380 );
 	gameLocal.world->spawnArgs.SetInt( "reprisal_next_cinders", now + 90 );
 	const idVec3 origin = point + 2.0f * normal;
 	if ( plasma ) corpseGore::EmitDrops( "reprisal_plasma_contact", origin, normal, body.entityNumber );
 	corpseGore::EmitDrops( "reprisal_remains_cinders", origin, normal, body.entityNumber );
 	if ( body.spawnArgs.GetInt( "reprisal_next_crackle" ) <= now && gameLocal.world->spawnArgs.GetInt( "reprisal_next_crackle" ) <= now ) {
-		body.StartSoundShader( declManager->FindSound( "reprisal_remains_crackle" ), SND_CHANNEL_ANY, 0, false, NULL );
+		body.StartSoundShader( declManager->FindSound( "reprisal_remains_crackle" ), SND_CHANNEL_ANY, 0, host, NULL );
 		body.spawnArgs.SetInt( "reprisal_next_crackle", now + 1450 );
 		gameLocal.world->spawnArgs.SetInt( "reprisal_next_crackle", now + 360 );
 	}
@@ -2550,6 +2582,14 @@ static void SpillOrgans( idAFEntity_Base &body, const idVec3 &point, const idVec
 }
 
 void CoopPieces(idAI &actor,int added,const idVec3 &direction);
+// The bind mesh of each waist cut, in the order sent to the clients.
+enum { SAW_CUT, AXE_RIGHT_CUT, AXE_LEFT_CUT, AXE_VERTICAL_CUT };
+static const char *const axePlanes[] = { "mesh", "axeRight", "axeLeft", "axeVertical" };
+static int AxePlane( const idAI &actor ) {
+	const char *name = actor.spawnArgs.GetString("reprisal_axe_plane");
+	for ( int i = AXE_RIGHT_CUT; i <= AXE_VERTICAL_CUT; ++i ) if ( !idStr::Icmp(name,axePlanes[i]) ) return i;
+	return SAW_CUT;
+}
 void SplitSawWaist( idAI &victim, const idVec3 &side, int axe ) {
 	if ( !victim.KeepsCorpse() || victim.IsHidden() ) return;
 	const int old = victim.spawnArgs.GetInt(MASK_KEY);
@@ -2559,8 +2599,23 @@ void SplitSawWaist( idAI &victim, const idVec3 &side, int axe ) {
 	if ( gameLocal.isMultiplayer ) {
 		// One clean cut, whose lower half travels like any other severed part.
 		if ( !CoopScenery::Host() || !g_bloodEffects.GetBool() ) return;
-		victim.spawnArgs.SetInt(MASK_KEY, old | MODEL_IMP_WAIST | MODEL_IMP_LEGS);
-		CoopPieces(victim,MODEL_IMP_WAIST,side);
+		int plane = axe == 2 ? AXE_VERTICAL_CUT : axe > 0 ? AXE_RIGHT_CUT : axe < 0 ? AXE_LEFT_CUT : 0;
+		if ( plane && !profile->FindKey(axePlanes[plane]) ) plane = 0;
+		const bool upright = plane == AXE_VERTICAL_CUT;
+		if ( plane ) victim.spawnArgs.Set("reprisal_axe_plane",axePlanes[plane]);
+		if ( upright ) {
+			// Separate faces have a different skeleton and shatter instead.
+			if ( victim.CorpseHead() && !(old & HEAD) ) {
+				const idVec3 face=victim.CorpseHead()->GetPhysics()->GetAbsBounds().GetCenter(), rise=-victim.GetPhysics()->GetGravityNormal();
+				ThrowFragments(face,rise,vec3_origin,102.f,6,HEAD_TISSUE,false,victim.entityNumber^882);
+				EmitDrops("reprisal_headshot_crown",face,rise,victim.entityNumber);
+			}
+			victim.StopSound(SND_CHANNEL_VOICE,true);
+		}
+		victim.spawnArgs.SetInt("coop_waist_side",upright ? old & MODEL_AXE_RIGHT : old & MODEL_IMP_LEGS);
+		victim.spawnArgs.SetInt(MASK_KEY, old | MODEL_IMP_WAIST | (upright ? MODEL_AXE_VERTICAL | MODEL_AXE_RIGHT | HEAD : MODEL_IMP_LEGS));
+		CoopPieces(victim,MODEL_IMP_WAIST,upright ? -victim.GetRenderEntity()->axis[1] : side);
+		CoopScenery::Wounds(&victim);
 		const jointHandle_t hip=victim.GetAnimator()->GetJointHandle("Waist");
 		idVec3 seam=victim.GetPhysics()->GetAbsBounds().GetCenter(); idMat3 rot;
 		if ( hip!=INVALID_JOINT ) victim.GetJointWorldTransform(hip,gameLocal.time,seam,rot);
@@ -2846,7 +2901,13 @@ void CoopPieces(idAI &actor,int added,const idVec3 &direction) {
 		idAFAttachment *head=bit==HEAD?actor.CorpseHead():NULL;
 		idEntity *source=head?static_cast<idEntity*>(head):&actor;
 		idRenderModel *pieceMesh=head?CappedHeadModel(head->GetAnimator()->ModelHandle()):mesh;
-		int pieceMask=head?0:waist?MODEL_IMP_WAIST:bit|(actor.spawnArgs.GetInt(MASK_KEY)&profile->GetInt(va("child%d",bit)));
+		if(waist){
+			const int plane=AxePlane(actor);
+			idRenderModel *cut=plane?renderModelManager->CheckModel(profile->GetString(axePlanes[plane])):NULL;
+			if(cut && !cut->IsDefaultModel())pieceMesh=cut;
+		}
+		const int lost=waist?actor.spawnArgs.GetInt("coop_waist_side"):0;
+		int pieceMask=head?0:waist?MODEL_IMP_WAIST|(AxePlane(actor)==AXE_VERTICAL_CUT?MODEL_AXE_VERTICAL:0)|lost:bit|(actor.spawnArgs.GetInt(MASK_KEY)&profile->GetInt(va("child%d",bit)));
 		if(!piece->Init(source,pieceMesh,pieceMask,direction,true)){
 			delete piece;continue;
 		}
@@ -2881,6 +2942,10 @@ void WritePieces(const idAI &actor,idBitMsgDelta &msg){
 	for(int bit=1;bit<=MODEL_IMP_WAIST;bit<<=1){
 		if(!(cuts&bit) || !TravellingPart(bit))continue;
 		idEntity *piece=CoopPiece(actor,bit);
+		if(bit==MODEL_IMP_WAIST){
+			msg.WriteBits(AxePlane(actor),2);
+			msg.WriteInt(actor.spawnArgs.GetInt("coop_waist_side"));
+		}
 		msg.WriteBits(piece!=NULL,1);
 		if(!piece)continue;
 		const idVec3 p=piece->GetPhysics()->GetOrigin();
@@ -2906,8 +2971,18 @@ static void ClientCut(idAI &actor,int bit,const idVec3 &dir,idEntity *piece) {
 }
 void ReadPieces(idAI &actor,const idBitMsgDelta &msg,int added,const idVec3 &dir){
 	const int cuts=actor.spawnArgs.GetInt(MASK_KEY);
+	// The far half of an upright cut keeps its own arm and leg. Nothing bleeds there.
+	if(cuts&MODEL_AXE_VERTICAL)added&=~(MODEL_AXE_RIGHT|HEAD);
 	for(int bit=1;bit<=MODEL_IMP_WAIST;bit<<=1){
 		if(!(cuts&bit) || !TravellingPart(bit))continue;
+		if(bit==MODEL_IMP_WAIST){
+			const int plane=msg.ReadBits(2),side=msg.ReadInt();
+			actor.spawnArgs.SetInt("coop_waist_side",side);
+			if(plane!=AxePlane(actor)){
+				actor.spawnArgs.Set("reprisal_axe_plane",axePlanes[plane]);
+				if(g_bloodEffects.GetBool())ApplyAppearance(&actor);
+			}
+		}
 		if(!msg.ReadBits(1)){
 			if(idEntity *e=CoopPiece(actor,bit))e->PostEventMS(&EV_Remove,0);
 			if(added&bit)ClientCut(actor,bit,dir,NULL);
@@ -2930,6 +3005,8 @@ void ReadPieces(idAI &actor,const idBitMsgDelta &msg,int added,const idVec3 &dir
 // Client: rebuild the visible wounds from the keys of the server.
 void ShowWounds( idAI &actor ) {
 	if ( !g_bloodEffects.GetBool() ) return;
+	const int sealed = actor.spawnArgs.GetInt("reprisal_sealed_stumps") & actor.spawnArgs.GetInt("reprisal_stump_active");
+	for ( int bits = sealed; bits; bits &= bits-1 ) actor.CauterizeStump(bits & -bits);
 	ReadChestWound(actor.spawnArgs,*actor.GetRenderEntity());
 	if ( idAFAttachment *head=actor.CorpseHead() ) {
 		ReadChestWound(head->spawnArgs,*head->GetRenderEntity());
@@ -3706,6 +3783,15 @@ void CoopWound(idAI &actor,const idProjectile &shot,int location,int damage,cons
 	const idStr key=va("reprisal_limb_damage_%d",upper);
 	const int total=Min(65535,actor.spawnArgs.GetInt(key)+damage);
 	actor.spawnArgs.SetInt(key,total);
+	// A shambler that loses a leg falls and keeps crawling after the nearest marine.
+	if(upper>=8 && actor.health>0 && actor.CanCrawl() && actor.AllowsLimbWound()) {
+		if(total<Min(Threshold(false,upper),Max(1,actor.spawnArgs.GetInt("health","80")*65/100)))return;
+		actor.spawnArgs.SetInt(MASK_KEY,actor.spawnArgs.GetInt(MASK_KEY)|part);
+		CoopPieces(actor,part,dir);
+		ApplyAppearance(&actor);
+		actor.BeginCrawl(upper==8);
+		return;
+	}
 	if(total<Threshold(profile->GetBool("limbsOnly"),upper))return;
 	// Preserve the casting arm on an imp and leg support until a lethal hit.
 	if(upper>=8 || idStr::Icmp(actor.GetEntityDefName(),"monster_demon_imp") ||
@@ -5042,7 +5128,7 @@ void AshStep( idEntity &remains, const idVec3 &center, bool close ) {
 }
 
 static bool AshSkeleton(idAFEntity_Base *body) {
-	if ( gameLocal.isMultiplayer || !g_bloodEffects.GetBool() || !body || body->health>0 || body->IsHidden() ) return false;
+	if ( !CoopScenery::GoreRules() || !g_bloodEffects.GetBool() || !body || body->health>0 || body->IsHidden() ) return false;
 	if ( body->spawnArgs.FindKey("rp_ash_due") ) return true;
 	const char *type=body->GetEntityDefName();
 	if ( g_goreExtras.GetBool() && !gameLocal.inCinematic &&
@@ -5073,7 +5159,7 @@ static bool AshSkeleton(idAFEntity_Base *body) {
 }
 
 bool Hit( idEntity *target, const idVec3 &point, const idVec3 &dir, const char *damageName, float scale, int clipId, bool throwPiece ) {
-	if ( scale > 0.0f && !gameLocal.isMultiplayer && g_bloodEffects.GetBool() && IsDetachedLimb( target ) &&
+	if ( scale > 0.0f && CoopScenery::GoreRules() && g_bloodEffects.GetBool() && IsDetachedLimb( target ) &&
 	     !target->IsHidden() && BallisticLimbShot( damageName ) &&
 	     static_cast<idCorpsePiece *>( target )->SplitJoint( point, dir, clipId, damageName, scale ) ) return true;
 	// A shotgun can shatter a part as it separates from the body. A later shot
@@ -5277,7 +5363,7 @@ static void ExposeScorchedRibs( idAFEntity_Base &body, const idDict &profile ) {
 
 void ThermalKill( idAI *actor, const idEntity &inflictor, idVec3 direction, const char *damageName, int location ) {
 	if ( !actor || actor->IsHidden() || actor->health > 0 || !actor->DeathConfirmed() ||
-	     gameLocal.isMultiplayer || !g_bloodEffects.GetBool() ) return;
+	     !CoopScenery::GoreRules() || !g_bloodEffects.GetBool() ) return;
 	if ( direction.Normalize() < 0.01f ) direction = -actor->GetPhysics()->GetGravityNormal();
 	idAFEntity_Base *body = Corpse( actor );
 	const idDict *profile = body ? Profile( body ) : NULL;

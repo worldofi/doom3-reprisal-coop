@@ -38,6 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Actor.h"
 #include "Player.h"
 #include "CorpseGore.h"
+#include "CoopScenery.h"
 #include "PinkyLegs.h"
 #include "CampaignBosses.h"
 #include "framework/CampaignSkill.h"
@@ -2477,7 +2478,7 @@ void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir
 			corpseGore::chestWound_t chest = {};
 			idAI *victim = wasAlive && IsType( idAI::Type ) && attacker->IsType( idPlayer::Type ) &&
 				inflictor->IsType( idProjectile::Type ) ? static_cast<idAI *>( this ) : NULL;
-			const bool thermal = IsType( idAI::Type ) && !gameLocal.isMultiplayer && corpseGore::IsThermalBreakDamage( damageDefName );
+			const bool thermal = IsType( idAI::Type ) && CoopScenery::GoreRules() && corpseGore::IsThermalBreakDamage( damageDefName );
 			const bool chestHit = victim && !burst && !impLimit && !thermal && corpseGore::ChestContact( victim, *static_cast<idProjectile *>( inflictor ), dir, damageDefName, chest );
 			const bool thermalKill = wasAlive && thermal && attacker->IsType( idPlayer::Type );
 			if ( thermalKill ) spawnArgs.SetBool( "reprisal_thermal_death", true );
@@ -2496,7 +2497,7 @@ void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir
 			if ( damageDef->GetBool( "reprisalBerserkMelee" ) ) return;
 			// The axe owns the exact hit surface and its cut plane. A generic
 			// excess-damage amputation here would remove the same tissue twice.
-			if ( wasAlive && !gameLocal.isMultiplayer && !idStr::Icmp(damageDefName,"damage_reprisal_fireaxe") ) return;
+			if ( wasAlive && CoopScenery::GoreRules() && !idStr::Icmp(damageDefName,"damage_reprisal_fireaxe") ) return;
 			const bool openedChest = impChestHit || (chestHit && corpseGore::OpenChestWound( victim, chest, damageDefName ));
 			if ( thermal ) {
 				if ( thermalKill )

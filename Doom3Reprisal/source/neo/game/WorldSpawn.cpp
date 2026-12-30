@@ -478,7 +478,7 @@ void idWorldspawn::AddPhaseScorch( const contactInfo_t &hit ) {
 	// All three effects share the beam trace. Transient effects keep working
 	// even on a previously sampled patch or after the saved mark budget fills.
 	const int now = gameLocal.time;
-	if ( gameLocal.isMultiplayer || now < nextPhaseScorch ||
+	if ( !CoopScenery::GorePaint() || now < nextPhaseScorch ||
 	     hit.entityNum < 0 || hit.entityNum >= MAX_GENTITIES ) return;
 	nextPhaseScorch = now + 48;
 	if ( !hit.material || (hit.material->GetSurfaceFlags() & SURF_NOIMPACT) ||
@@ -1248,6 +1248,7 @@ void idWorldspawn::StorePool( BloodMark &mark, float radius, int seed, bool char
 }
 
 void idWorldspawn::CrawlMark( const idVec3 &from, const idVec3 &gravity, const idVec3 &travel, bool palm, bool right ) {
+	if ( CoopScenery::Crawl( from, gravity, travel, palm, right ) ) return;
 	if ( GetWorldBloodCount() >= g_bloodMarkLimit.GetInteger() ) return;
 	BloodMark mark;
 	if ( !FindPoolFloor( from - gravity*5, gravity, palm ? 16.0f : 30.0f, mark ) ) return;
@@ -1402,7 +1403,7 @@ static idVec3 SmolderOrigin( const idEntity &source ) {
 // Detached limbs and copied bodies have no AI think loop. One saved event
 // follows the actual piece, including when its rigid body is sleeping.
 void idWorldspawn::IgniteRemains( idEntity &part, int startTime ) {
-	if ( gameLocal.isMultiplayer || !g_bloodEffects.GetBool() || part.IsHidden() ||
+	if ( !CoopScenery::GoreRules() || !g_bloodEffects.GetBool() || part.IsHidden() ||
 	     part.spawnArgs.GetBool("reprisal_pinky_loose") || part.spawnArgs.GetBool("remake_launcher_debris") ) return;
 	if ( part.spawnArgs.FindKey("reprisal_dragon_loose") ) return;
 	part.spawnArgs.SetInt("reprisal_dragon_loose", startTime < 0 ? gameLocal.time : startTime);
@@ -1415,7 +1416,7 @@ void idWorldspawn::Event_BurnRemains( idEntity *part ) {
 	if ( !part || !part->spawnArgs.FindKey("reprisal_dragon_loose") ) return;
 	const int now = gameLocal.time;
 	const int age = now - part->spawnArgs.GetInt("reprisal_dragon_loose");
-	if ( part->IsHidden() || age < 0 || !g_bloodEffects.GetBool() || gameLocal.isMultiplayer ) {
+	if ( part->IsHidden() || age < 0 || !g_bloodEffects.GetBool() || !CoopScenery::GoreRules() ) {
 		part->spawnArgs.Delete("reprisal_dragon_loose");
 		return;
 	}
@@ -1428,8 +1429,8 @@ void idWorldspawn::Event_BurnRemains( idEntity *part ) {
 	const idVec3 center = SmolderOrigin(*part) + up * (small ? 1.0f : 2.4f);
 	if ( now >= flameWindow ) { flameWindow = now + 90; flameCount = 0; }
 	// Budget only the visible particles. Every piece reaches the final material.
-	if ( viewer && !gameLocal.inCinematic && flameCount < 7 &&
-	     (center-viewer->GetEyePosition()).LengthSqr() < Square(850.0f) && gameLocal.InPlayerPVS(part) ) {
+	const bool seen = viewer ? (center-viewer->GetEyePosition()).LengthSqr() < Square(850.0f) && gameLocal.InPlayerPVS(part) : CoopScenery::Host();
+	if ( seen && !gameLocal.inCinematic && flameCount < 7 ) {
 		const char *fx = cooling ? "reprisal_remains_wisp" : small ? "reprisal_fragment_fire" : "reprisal_dragon_burn";
 		corpseGore::EmitDrops(fx,center,up,part->entityNumber*173);
 		++flameCount;
@@ -1439,16 +1440,18 @@ void idWorldspawn::Event_BurnRemains( idEntity *part ) {
 }
 
 void idWorldspawn::StartCharredRemains( idEntity &source, bool torso ) {
-	if ( gameLocal.isMultiplayer || !g_bloodEffects.GetBool() ) return;
+	if ( !CoopScenery::Gore() || !g_bloodEffects.GetBool() ) return;
+	// The server keeps the clock of the crumbling skeleton, the clients burn and smoke.
+	const bool host = CoopScenery::Remains( source, torso );
 	const int now = gameLocal.time;
-	if ( torso && g_decals.GetBool() && !source.spawnArgs.FindKey( "reprisal_char_pool_end" ) ) {
+	if ( !host && torso && g_decals.GetBool() && !source.spawnArgs.FindKey( "reprisal_char_pool_end" ) ) {
 		const int deadline = now + 15000;
 		source.spawnArgs.SetInt( "reprisal_char_pool_end", deadline );
 		PostEventMS( &EV_CharredPool, 700 + (source.entityNumber % 8) * 37, &source, deadline );
 	}
 	const idPlayer *viewer = gameLocal.GetLocalPlayer();
 	const idVec3 center = SmolderOrigin( source );
-	if ( !viewer || (center - viewer->GetEyePosition()).LengthSqr() > Square( 850.0f ) ) return;
+	if ( !host && ( !viewer || (center - viewer->GetEyePosition()).LengthSqr() > Square( 850.0f ) ) ) return;
 	// Absolute deadlines survive saves with the existing world dictionary and event queue.
 	// Settling fragments hand their remaining time to the floor and can still be batched.
 	for ( int i = 0; i < 10; ++i ) {
@@ -1468,8 +1471,8 @@ void idWorldspawn::Event_Smolder( idEntity *anchor, idVec3 &local, int until, in
 	const idPhysics *physics = anchor->GetPhysics();
 	const idVec3 point = floor ? physics->GetOrigin() + local * physics->GetAxis() : SmolderOrigin( *anchor );
 	const idPlayer *viewer = gameLocal.GetLocalPlayer();
-	if ( !floor && anchor->spawnArgs.FindKey("rp_ash_due") && anchor->spawnArgs.GetInt("rp_ash_due")-gameLocal.time<=690 )
-		corpseGore::AshStep(*anchor,point,viewer && (point-viewer->GetEyePosition()).LengthSqr()<Square(495.f) && gameLocal.InPlayerPVS(anchor));
+	if ( !floor && CoopScenery::GoreRules() && anchor->spawnArgs.FindKey("rp_ash_due") && anchor->spawnArgs.GetInt("rp_ash_due")-gameLocal.time<=690 )
+		corpseGore::AshStep(*anchor,point,viewer ? (point-viewer->GetEyePosition()).LengthSqr()<Square(495.f) && gameLocal.InPlayerPVS(anchor) : CoopScenery::Host());
 	if ( viewer && (point - viewer->GetEyePosition()).LengthSqr() <= Square( 850.0f ) && (floor || gameLocal.InPlayerPVS( anchor )) ) {
 		// Skeletons briefly burn on the existing, capped smoke timer.
 		// No added light or thinker. Late pulses emit only the cooling plume.

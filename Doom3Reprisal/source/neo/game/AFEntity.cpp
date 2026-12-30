@@ -633,6 +633,15 @@ void idAFEntity_Base::BleedFromSever( int bit, jointHandle_t root, idVec3 cut, i
 }
 
 bool idAFEntity_Base::CauterizeStump( int bit ) {
+	if ( CoopScenery::Host() ) {
+		// The jets run on the clients, which close them when the sealed mask arrives.
+		if ( !(spawnArgs.GetInt("remake_sever_mask") & bit) || (renderEntity.sealedStumps & bit) ) return false;
+		renderEntity.sealedStumps |= bit;
+		spawnArgs.SetInt( "reprisal_sealed_stumps", renderEntity.sealedStumps );
+		CoopScenery::Wounds( this );
+		UpdateVisuals();
+		return true;
+	}
 	const int active = spawnArgs.GetInt( "reprisal_stump_active" );
 	if ( !(active & bit) || !(spawnArgs.GetInt("remake_sever_mask") & bit) ||
 	     gameLocal.time >= spawnArgs.GetInt(va("reprisal_stump_until_%d",bit)) ) return false;

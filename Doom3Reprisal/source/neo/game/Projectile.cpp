@@ -209,11 +209,11 @@ void idProjectile::Restore( idRestoreGame *savefile ) {
 		roundStart=physicsObj.GetOrigin();
 		roundFX=gameLocal.world->BeginRound(GetEntityDefName(),owner.GetEntity(),true);
 	}
-	if ( state == LAUNCHED && spawnArgs.GetBool( "reprisal_gauss" ) && !gameLocal.isMultiplayer ) {
+	if ( state == LAUNCHED && spawnArgs.GetBool( "reprisal_gauss" ) && CoopScenery::GoreRules() ) {
 		spawnArgs.SetBool( "reprisal_pierces_actors", true );
 		gaussFieldRadius = spawnArgs.GetFloat( "gauss_field_radius", "128" );
 		if ( !spawnArgs.FindKey( "reprisal_gauss_start" ) ) spawnArgs.SetVector( "reprisal_gauss_start", physicsObj.GetOrigin() );
-	} else if ( state == LAUNCHED && !gameLocal.isMultiplayer && !idStr::Icmp( GetEntityDefName(), "projectile_plasmablast" ) &&
+	} else if ( state == LAUNCHED && CoopScenery::GoreRules() && !idStr::Icmp( GetEntityDefName(), "projectile_plasmablast" ) &&
 	            owner.GetEntity() && owner.GetEntity()->IsType( idPlayer::Type ) ) {
 		// Older saves already store the remaining count, including zero after the second bounce.
 		plasmaBouncesLeft = idMath::ClampInt( -1, MAX_PLASMA_BOUNCES, spawnArgs.GetInt( "reprisal_plasma_bounce", "-1" ) );
@@ -424,7 +424,7 @@ int idProjectile::PelletVolley() const {
 }
 
 static bool IsPlayerGrenade( const idEntity *shooter, const char *kind ) {
-	return !gameLocal.isMultiplayer && shooter && shooter->IsType( idPlayer::Type ) && !idStr::Icmp( kind, "projectile_grenade" );
+	return CoopScenery::Gore() && shooter && shooter->IsType( idPlayer::Type ) && !idStr::Icmp( kind, "projectile_grenade" );
 }
 
 /*
@@ -450,7 +450,7 @@ void idProjectile::Launch( const idVec3 &start, const idVec3 &dir, const idVec3 
 	int				contents;
 	int				clipMask;
 
-	if ( !gameLocal.isMultiplayer && IsShotgunPellet(GetEntityDefName()) ) spawnArgs.SetInt("reprisal_pellet_volley",gameLocal.time);
+	if ( CoopScenery::Gore() && IsShotgunPellet(GetEntityDefName()) ) spawnArgs.SetInt("reprisal_pellet_volley",gameLocal.time);
 
 	// allow characters to throw projectiles during cinematics, but not the player
 	if ( owner.GetEntity() && !owner.GetEntity()->IsType( idPlayer::Type ) ) {
@@ -460,11 +460,11 @@ void idProjectile::Launch( const idVec3 &start, const idVec3 &dir, const idVec3 
 	}
 
 	const bool gauss = spawnArgs.GetBool( "reprisal_gauss" );
-	if ( gauss && !gameLocal.isMultiplayer ) {
+	if ( gauss && CoopScenery::Gore() ) {
 		spawnArgs.SetBool( "reprisal_pierces_actors", true );
 		gaussFieldRadius = spawnArgs.GetFloat( "gauss_field_radius", "128" );
 		spawnArgs.SetVector( "reprisal_gauss_start", start );
-	} else if ( !gameLocal.isMultiplayer && !idStr::Icmp( GetEntityDefName(), "projectile_plasmablast" ) &&
+	} else if ( CoopScenery::Gore() && !idStr::Icmp( GetEntityDefName(), "projectile_plasmablast" ) &&
 	            owner.GetEntity() && owner.GetEntity()->IsType( idPlayer::Type ) &&
 	            static_cast<idPlayer *>( owner.GetEntity() )->HasWeaponModule( "reprisal_plasma_ricochet_owned" ) ) {
 		plasmaBouncesLeft = MAX_PLASMA_BOUNCES;
@@ -505,7 +505,7 @@ void idProjectile::Launch( const idVec3 &start, const idVec3 &dir, const idVec3 
 		bounce = spawnArgs.GetFloat( "campaign_throw_bounce", ".22" );
 		contact_friction = spawnArgs.GetFloat( "campaign_throw_friction", ".48" );
 	}
-	if ( contactFraction > 0.0f && !gameLocal.isMultiplayer && owner.GetEntity() && owner.GetEntity()->IsType( idPlayer::Type ) ) {
+	if ( contactFraction > 0.0f && CoopScenery::GoreRules() && owner.GetEntity() && owner.GetEntity()->IsType( idPlayer::Type ) ) {
 		// Only a late release arms general impact detonation. An equipped grenade also checks enemy hits in Collide().
 		const bool contact = launchPower >= HANDGRENADE_BASE_POWER + fuse * contactFraction;
 		projectileFlags.detonate_on_actor = contact;
@@ -637,7 +637,7 @@ void idProjectile::Launch( const idVec3 &start, const idVec3 &dir, const idVec3 
 			smokeFlyTime = gameLocal.time;
 		}
 	}
-	if ( gauss && !gameLocal.isMultiplayer ) {
+	if ( gauss && CoopScenery::Gore() ) {
 		const char *flashName = spawnArgs.GetString( "smoke_launch" );
 		const idDeclParticle *flash = *flashName ? static_cast<const idDeclParticle *>( declManager->FindType( DECL_PARTICLE, flashName, false ) ) : NULL;
 		if ( flash ) gameLocal.smokeParticles->EmitSmoke( flash, gameLocal.time, gameLocal.random.RandomFloat(), start, physicsObj.GetAxis() );
@@ -712,7 +712,7 @@ void idProjectile::Think( void ) {
 	// if the animated host is removed, gibbed, teleported or replaced with another entity.
 	if ( suctionStuck ) {
 		FollowSuctionSurface();
-	} else if ( state == LAUNCHED && !gameLocal.isMultiplayer &&
+	} else if ( state == LAUNCHED && CoopScenery::GoreRules() &&
 	            !idStr::Icmp( GetEntityDefName(), "projectile_bullet_shotgun_double" ) &&
 	            owner.GetEntity() && owner.GetEntity()->IsType( idPlayer::Type ) ) {
 		idScopedPelletTrace pellet;
@@ -1113,7 +1113,7 @@ void idProjectile::SweepGaussField( const idVec3 &start, const idVec3 &end ) {
 
 bool idProjectile::PassGlass( const trace_t &hit ) {
 	idEntity *ent = gameLocal.entities[hit.c.entityNum];
-	if ( !ent || !ent->IsType( idBrittleFracture::Type ) || gameLocal.isMultiplayer || state != LAUNCHED ) return false;
+	if ( !ent || !ent->IsType( idBrittleFracture::Type ) || !CoopScenery::Gore() || state != LAUNCHED ) return false;
 	idBrittleFracture *pane = static_cast<idBrittleFracture *>( ent );
 	if ( !pane->IsBreakableGlass() ) return false;
 	const char *kind = GetEntityDefName();
@@ -1305,7 +1305,7 @@ bool idProjectile::Impact( const trace_t &collision, const idVec3 &velocity, boo
 
 	// A short impact is an inert bounce. Re-check the current owner position
 	// at each collision so a round returning off cover cannot arm at our feet.
-	if ( !gameLocal.isMultiplayer && !idStr::Icmp(GetEntityDefName(),"projectile_reprisal_rifle_grenade") ) {
+	if ( CoopScenery::Gore() && !idStr::Icmp(GetEntityDefName(),"projectile_reprisal_rifle_grenade") ) {
 		const float safe=spawnArgs.GetFloat("rp_safe_radius","200");
 		const idEntity *shooter=owner.GetEntity();
 		const bool armed=(collision.c.point-spawnArgs.GetVector("rp_breech")).LengthSqr()>=Square(safe) &&
@@ -1373,7 +1373,7 @@ bool idProjectile::Impact( const trace_t &collision, const idVec3 &velocity, boo
 		Station::Hit(*ent,collision.c,dir);
 	if ( (playerOwned || (roundFX&idWorldspawn::ROUND_HOSTILE)) && gameLocal.world && (ent == gameLocal.world || ent->IsType(idStaticEntity::Type)) )
 		gameLocal.world->HitUtility(collision.c);
-	if ( playerOwned && !gameLocal.isMultiplayer && ( ent->IsType( idProjectile::Type ) || ent->IsType( idAI::Type ) ) ) {
+	if ( playerOwned && CoopScenery::Gore() && ( ent->IsType( idProjectile::Type ) || ent->IsType( idAI::Type ) ) ) {
 		trace_t orbHit = collision;
 		idProjectile *orb = ent->IsType( idProjectile::Type ) ? static_cast<idProjectile *>( ent ) :
 			static_cast<idAI *>( ent )->HeldFireballOnShot( this, collision.endpos, dir, orbHit );
@@ -1539,19 +1539,19 @@ bool idProjectile::Impact( const trace_t &collision, const idVec3 &velocity, boo
 	// pellet transfers those triangles from the body to a separate piece.
 	const bool impactEffect = spawnArgs.GetBool( "impact_damage_effect" );
 	const bool bfg = IsType( idBFGProjectile::Type );
-	const bool thermalImpact = !gameLocal.isMultiplayer && ( bfg || corpseGore::IsThermalBreakDamage( damageDefName ) );
+	const bool thermalImpact = CoopScenery::GoreRules() && ( bfg || corpseGore::IsThermalBreakDamage( damageDefName ) );
 	const bool protectedJoint = !gameLocal.isMultiplayer && ent == body && body->IsType( idAI::Type ) && collision.c.id < 0 &&
 		static_cast<idAI *>( body )->GetDamageForLocation( 1, CLIPMODEL_ID_TO_JOINT_HANDLE( collision.c.id ) ) == 0;
 	bool metalHit = false;
 	bool vestHit = false;
 	trace_t woundHit = collision;
-	const bool sealedCut = playerOwned && !gameLocal.isMultiplayer && damageScale > 0.0f &&
+	const bool sealedCut = playerOwned && CoopScenery::GoreRules() && damageScale > 0.0f &&
 		!idStr::Icmp( GetEntityDefName(), "projectile_plasmablast" ) && corpseGore::SealPlasmaCut( ent, collision );
 	const bool gaussPass = playerOwned && piercing && spawnArgs.GetBool("reprisal_gauss");
 	if ( !protectedJoint && *damageDefName && damageScale > 0.0f && CoopScenery::GoreRules() ) {
 		// Hardware, armor plates and energy scorches stay single-player only.
 		const bool coop = gameLocal.isMultiplayer;
-		if ( gaussPass && !coop ) {
+		if ( gaussPass ) {
 			corpseGore::GaussImpact( ent, collision, dir );
 		}
 		metalHit = !coop && pinkyLegs::Impact( *ent, collision, dir, damageDefName, damageScale );
@@ -2307,6 +2307,13 @@ void idProjectile::WriteToSnapshot( idBitMsgDelta &msg ) const {
 	
 	msg.WriteBits( state, 3 );
 	msg.WriteBits( fl.hidden, 1 );
+	if ( gameLocal.mpGame.IsGametypeCoopBased() ) {
+		msg.WriteBits( suctionStuck, 1 );
+		if ( suctionStuck ) {
+			const idCQuat q = physicsObj.GetAxis().ToCQuat();
+			for ( int i = 0; i < 3; ++i ) msg.WriteFloat( q[i] );
+		}
+	}
 	if ( netSyncPhysics ) {
 		msg.WriteBits( 1, 1 );
 		physicsObj.WriteToSnapshot( msg );
@@ -2344,6 +2351,13 @@ void idProjectile::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 		Hide();
 	} else {
 		Show();
+	}
+
+	bool stuck = false;
+	idCQuat stuckTurn;
+	if ( gameLocal.mpGame.IsGametypeCoopBased() ) {
+		stuck = msg.ReadBits( 1 ) != 0;
+		if ( stuck ) for ( int i = 0; i < 3; ++i ) stuckTurn[i] = msg.ReadFloat();
 	}
 
 	while( state != newState ) {
@@ -2409,6 +2423,20 @@ void idProjectile::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 		physicsObj.SetAxis( axis );
 
 	}
+
+	if ( stuck ) {
+		if ( !suctionStuck ) {
+			// Held by a surface on the server. Follow its pose and never roll on.
+			physicsObj.SetContents( 0 );
+			physicsObj.SetClipMask( 0 );
+			physicsObj.SetGravity( vec3_origin );
+		}
+		physicsObj.SetLinearVelocity( vec3_origin );
+		physicsObj.SetAngularVelocity( vec3_origin );
+		physicsObj.SetAxis( stuckTurn.ToMat3() );
+		physicsObj.PutToRest();
+	}
+	suctionStuck = stuck;
 
 	if ( msg.HasChanged() ) {
 		if (gameLocal.mpGame.IsGametypeCoopBased()) {
@@ -3330,7 +3358,7 @@ void idBFGProjectile::Think( void ) {
 		// still decides independently which actor receives a damage tick.
 		const bool pulse = gameLocal.time > nextDamageTime;
 		const float tickScale = spawnArgs.GetFloat( "reprisal_bfg_beam_scale", "1" );
-		const bool playerBFG = !gameLocal.isMultiplayer && owner.GetEntity() && owner.GetEntity()->IsType( idPlayer::Type );
+		const bool playerBFG = CoopScenery::Gore() && owner.GetEntity() && owner.GetEntity()->IsType( idPlayer::Type );
 		const bool playerTethers = playerBFG &&
 			(g_bloodEffects.GetBool() || g_decals.GetBool()) && damageFreq && !idStr::Icmp(damageFreq,"damage_bfgFreq");
 		const int first = beamTargets.Num() ? ((gameLocal.time / BFG_DAMAGE_FREQUENCY) * 6) % beamTargets.Num() : 0;

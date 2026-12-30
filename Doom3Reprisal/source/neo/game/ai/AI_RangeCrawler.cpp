@@ -6,6 +6,7 @@
 #include "WorldSpawn.h"
 #include "Misc.h"
 #include "gamesys/SysCvar.h"
+#include "CoopScenery.h"
 
 namespace {
 enum crawlStage_t { STANDING, FALLING, PURSUING, SWIPING, RECOVERING };
@@ -396,14 +397,15 @@ void idAI::UpdateCrawl() {
 			physicsObj.SetMaxStepHeight( 6.0f );
 			SetEyeHeight( 15.0f );
 			spawnArgs.SetBool( "reprisal_crawl_grounded", true );
-			StartSound( "snd_thud", SND_CHANNEL_BODY, 0, false, NULL );
+			StartSound( "snd_thud", SND_CHANNEL_BODY, 0, CoopScenery::Host(), NULL );
 		}
 		if ( now >= current->GetEndTime() ) {
 			spawnArgs.SetInt( stageKey, PURSUING );
 			animator.CycleAnim( ANIMCHANNEL_ALL, animator.GetAnim( "range_rest" ), now, 65 );
 		}
 	} else if ( stage == PURSUING ) {
-		idPlayer *target = gameLocal.GetLocalPlayer();
+		idPlayer *target = NearestMarine( *this );
+		if ( target && CoopScenery::Host() && enemy.GetEntity() != target ) SetEnemy( target );
 		bool pulling = false;
 		if ( target && target->health > 0 && !target->IsHidden() && !target->fl.notarget ) {
 			const idVec3 org = physicsObj.GetOrigin();
@@ -440,7 +442,7 @@ void idAI::UpdateCrawl() {
 					spawnArgs.SetInt( stageKey, SWIPING );
 					spawnArgs.Delete( "reprisal_crawl_contact" );
 					animator.PlayAnim( ANIMCHANNEL_ALL, animator.GetAnim( "range_swipe" ), now, 100 );
-					StartSound( "snd_melee_attack_1", SND_CHANNEL_VOICE, 0, false, NULL );
+					StartSound( "snd_melee_attack_1", SND_CHANNEL_VOICE, 0, CoopScenery::Host(), NULL );
 				} else if ( !inReach ) {
 					idVec3 step = waypoint - org;
 					step.z = 0;
@@ -458,7 +460,7 @@ void idAI::UpdateCrawl() {
 		// The hand crosses the player's shins during the forward stroke. Test the live
 		// pose throughout that short window so a sidestep or intervening solid can win.
 		if ( elapsed >= 335 && elapsed <= 545 && !spawnArgs.GetBool( "reprisal_crawl_contact" ) ) {
-			idPlayer *target = gameLocal.GetLocalPlayer();
+			idPlayer *target = NearestMarine( *this );
 			idVec3 shoulder, claw; idMat3 axis;
 			if ( target && target->health > 0 && !target->IsHidden() && !target->fl.notarget &&
 			     GetJointWorldTransform( animator.GetJointHandle( "Luparm" ), now, shoulder, axis ) &&

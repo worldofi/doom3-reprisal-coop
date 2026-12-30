@@ -41,6 +41,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Misc.h"
 #include "Mover.h"
 #include "SmokeParticles.h"
+#include "CoopScenery.h"
 
 #include "ai/AI.h"
 #include "anim/GuardPitch.h"
@@ -7041,9 +7042,30 @@ bool idAI::AttackInterrupted() const {
 }
 
 bool idAI::CanTakeLimbWound() const {
-	return !gameLocal.isMultiplayer && !gameLocal.inCinematic && !num_cinematics && !IsHidden() &&
+	return !gameLocal.isMultiplayer && AllowsLimbWound();
+}
+
+// Same state test without the single player gate, for the rules a coop server also runs.
+bool idAI::AllowsLimbWound() const {
+	return !gameLocal.inCinematic && !num_cinematics && !IsHidden() &&
 	       health > 0 && fl.takedamage && !GetBindMaster() && move.moveType == MOVETYPE_ANIM &&
 	       GetPhysics() == &physicsObj && !disableGravity && !spawnArgs.GetInt("reprisal_trample_rise");
+}
+
+// Single player has one marine. A coop server picks the closest one that can be hunted.
+idPlayer *idAI::NearestMarine( const idAI &actor ) {
+	if ( !CoopScenery::Host() ) return gameLocal.GetLocalPlayer();
+	idPlayer *best = NULL;
+	float nearest = idMath::INFINITY;
+	for ( int i = 0; i < gameLocal.numClients; ++i ) {
+		idEntity *e = gameLocal.entities[i];
+		if ( !e || !e->IsType( idPlayer::Type ) ) continue;
+		idPlayer *p = static_cast<idPlayer *>( e );
+		if ( p->health <= 0 || p->spectating || p->IsHidden() || p->fl.notarget ) continue;
+		const float distance = ( p->GetPhysics()->GetOrigin() - actor.GetPhysics()->GetOrigin() ).LengthSqr();
+		if ( distance < nearest ) { nearest = distance; best = p; }
+	}
+	return best;
 }
 
 void idAI::BeginWoundedMelee() {
@@ -7062,7 +7084,7 @@ void idAI::BeginWoundedMelee() {
 	allowPain = false;
 	allowMove = true;
 	animator.ClearAllAnims( gameLocal.time, 110 );
-	if ( idPlayer *player = gameLocal.GetLocalPlayer() ) SetEnemy( player );
+	if ( idPlayer *player = NearestMarine( *this ) ) SetEnemy( player );
 	BecomeActive( TH_THINK | TH_ANIMATE );
 }
 
@@ -7456,7 +7478,7 @@ void idAI::TrackKickImpact( const idVec3 &direction, int depth ) {
 		kickImpactUntil = gameLocal.time + 650;
 		return;
 	}
-	if ( gameLocal.isMultiplayer || gameLocal.inCinematic || num_cinematics || IsHidden() ||
+	if ( !CoopScenery::GoreRules() || gameLocal.inCinematic || num_cinematics || IsHidden() ||
 			health <= 0 || !fl.takedamage || GetBindMaster() || GetPhysics() != &physicsObj ||
 			move.moveType != MOVETYPE_ANIM || disableGravity || cinematic ||
 			physicsObj.GetLinearVelocity() * direction < MIN_KICK_IMPACT_SPEED ) return;

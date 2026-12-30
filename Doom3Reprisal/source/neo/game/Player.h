@@ -442,6 +442,8 @@ public:
 	idStr CoopProfileKey();
 	void PackFixture( idDict &out ) const;
 	void UnpackFixture();
+	void UnpackModules();
+	void PresentPartnerCan();
 	bool TakeCoopWorldSpot( idVec3 &origin, idAngles &angles );
 	bool coopProfileChecked = false;
 	bool					BalanceTDM( void );

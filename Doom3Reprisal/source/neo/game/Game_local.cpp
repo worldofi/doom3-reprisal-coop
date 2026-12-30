@@ -2061,7 +2061,7 @@ static void RemoveLegacyMarsCityGuards() {
 
 // Place the campaign pickup once, including when upgrading a save already on this map.
 static void SpawnCampaignDoubleShotgun() {
-	if ( gameLocal.isMultiplayer || !gameLocal.world ) {
+	if ( ( gameLocal.isMultiplayer && !CoopScenery::Host() ) || !gameLocal.world ) {
 		return;
 	}
 	struct placement_t {
@@ -2312,7 +2312,8 @@ static void PlaceMCUReserve( const idDict &sites ) {
 
 // Both map entry and loading a pre-rifle save go through this path.
 static void PlaceCampaignReaper() {
-	if ( gameLocal.isMultiplayer || !gameLocal.world ) return;
+	if ( ( gameLocal.isMultiplayer && !CoopScenery::Host() ) || !gameLocal.world ) return;
+	const bool shared = CoopScenery::Host();
 	idStr map = gameLocal.GetMapName();
 	map.StripFileExtension();
 	if ( map.IcmpPrefix( "maps/game/" ) ) return;
@@ -2320,6 +2321,7 @@ static void PlaceCampaignReaper() {
 	const idDict *sites = gameLocal.FindEntityDefDict( "reprisal_reaper_pickups", false );
 	if ( !sites ) return;
 	if ( !map.Icmp("mars_city1") ) {
+		if ( shared ) return;
 		PlaceReaperDetail(*sites);
 		PlaceHallPatrol(*sites);
 		return;
@@ -2331,7 +2333,7 @@ static void PlaceCampaignReaper() {
 	const char *name = "reprisal_campaign_reaper";
 	if ( gameLocal.world->spawnArgs.GetBool( name ) || gameLocal.FindEntity( name ) ) return;
 	const idPlayer *player = gameLocal.GetLocalPlayer();
-	const int weapons = player ? player->inventory.weapons : gameLocal.persistentPlayerInfo[0].GetInt( "weapon_bits" );
+	const int weapons = shared ? 0 : player ? player->inventory.weapons : gameLocal.persistentPlayerInfo[0].GetInt( "weapon_bits" );
 	if ( !gameLocal.FindEntityDef( "weapon_reaper", false ) ) return;
 	// The second rifle in Recycling doubles as a catch-up pickup for missed racks.
 	const int pairs = player ? player->dualOwned : gameLocal.persistentPlayerInfo[0].GetInt( "reprisal_dual_owned" );
@@ -2359,7 +2361,7 @@ static void PlaceCampaignReaper() {
 // A used cabinet keeps its extinguisher. Remember the installation in the
 // world so loading a save after the pickup cannot create a replacement.
 static void PlaceFireAxe() {
-	if ( gameLocal.isMultiplayer || !gameLocal.world ) return;
+	if ( ( gameLocal.isMultiplayer && !CoopScenery::Host() ) || !gameLocal.world ) return;
 	const bool installed = gameLocal.world->spawnArgs.GetBool( "reprisal_fire_rack" );
 	idStr map=gameLocal.GetMapName();
 	map.StripFileExtension();
@@ -2377,7 +2379,7 @@ static void PlaceFireAxe() {
 
 	// At a level transition the marine may not have spawned yet. Restoring
 	// an existing game, on the other hand, has a live inventory available.
-	const bool fallback = !underground && map.Icmp( "reprisal_module_range" );
+	const bool fallback = !CoopScenery::Host() && !underground && map.Icmp( "reprisal_module_range" );
 	if ( fallback ) {
 		const idPlayer *player=gameLocal.GetLocalPlayer();
 		const int weapons=player ? player->inventory.weapons : gameLocal.persistentPlayerInfo[0].GetInt("weapon_bits");
@@ -2413,6 +2415,7 @@ static void PlaceFireAxe() {
 		if ( !stand || !tool ) return;
 		gameLocal.world->spawnArgs.SetBool( "reprisal_fire_rack", true );
 	}
+	if ( CoopScenery::Host() ) CoopScenery::Track( stand );
 
 	if ( !underground ) return;
 	// The last camera activates this relay. The broken stairs also identify
@@ -2432,7 +2435,7 @@ static void PlaceFireAxe() {
 // The same weapons storeroom exists before and after the invasion. The return
 // visit uses the retail keypad on its glass door.
 static void PlaceArmoryShield() {
-	if ( gameLocal.isMultiplayer || !gameLocal.world ) return;
+	if ( ( gameLocal.isMultiplayer && !CoopScenery::Host() ) || !gameLocal.world ) return;
 	idStr map = gameLocal.GetMapName();
 	map.StripFileExtension();
 	const bool arrival = !map.Icmp( "maps/game/mars_city1" );
@@ -2465,7 +2468,7 @@ static void PlaceArmoryShield() {
 	// Each visit has its own pickup. On reload, a removed pickup plus ownership
 	// means it was already collected here, rather than carried in from another map.
 	if ( !placed && gameLocal.world->spawnArgs.GetBool( "reprisal_mars_armory_shield_placed" ) &&
-	     loadout.GetBool( "has_zsec_shield" ) ) return;
+	     ( CoopScenery::Host() || loadout.GetBool( "has_zsec_shield" ) ) ) return;
 
 	const char *const modelName = "models/action/zsec_shield/assembly.ase";
 	idRenderModel *model = renderModelManager->CheckModel( modelName );

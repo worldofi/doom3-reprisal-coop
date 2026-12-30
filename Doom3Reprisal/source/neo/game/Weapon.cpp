@@ -47,6 +47,7 @@ If you have questions concerning this license or the applicable additional terms
 extern bool IsDoom3DemoVersion(); // DG: hack to support the Demo version of Doom3
 
 #include "CorpseGore.h"
+#include "CoopScenery.h"
 
 /***********************************************************************
 
@@ -251,7 +252,7 @@ static const char *WeaponGuiName( const idDeclEntityDef *def ) {
 	if ( !gameLocal.isMultiplayer && !idStr::Icmp( def->GetName(), "weapon_chaingun" ) &&
 	     ( !idStr::Icmp( gui, "guis/weapons/remake_chaingun.gui" ) || !idStr::Icmp( gui, "guis/weapons/chaingun.gui" ) ) )
 		return "guis/weapons/reprisal_chaingun_belt.gui";
-	if ( !gameLocal.isMultiplayer && !idStr::Icmp( def->GetName(), "weapon_plasmagun" ) && !idStr::Icmp( gui, "guis/weapons/plasmagun.gui" ) )
+	if ( CoopScenery::Gore() && !idStr::Icmp( def->GetName(), "weapon_plasmagun" ) && !idStr::Icmp( gui, "guis/weapons/plasmagun.gui" ) )
 		return "guis/weapons/reprisal_plasmagun_charge.gui";
 	return gui;
 }
@@ -279,17 +280,17 @@ void idWeapon::CacheWeapon( const char *weaponName ) {
 		declManager->FindType(DECL_PARTICLE,"reprisal_barrel_ripple");
 		declManager->FindType(DECL_PARTICLE,"reprisal_barrel_vapour");
 	}
-	if ( !gameLocal.isMultiplayer && !idStr::Icmp(weaponName,"weapon_rocketlauncher") ) {
+	if ( CoopScenery::Gore() && !idStr::Icmp(weaponName,"weapon_rocketlauncher") ) {
 		declManager->FindSound( "reprisal_feeder_cycle" );
 		declManager->FindSound( "reprisal_feeder_indicator" );
 	}
-	if ( !gameLocal.isMultiplayer && !idStr::Icmp(weaponName,"weapon_shotgun") ) {
+	if ( CoopScenery::Gore() && !idStr::Icmp(weaponName,"weapon_shotgun") ) {
 		gameLocal.FindEntityDefDict( "damage_reprisal_slug", false );
 		declManager->FindSound( "reprisal_slug_select" );
 		declManager->FindSound( "reprisal_buckshot_select" );
 		renderModelManager->CheckModel( "models/reprisal/modules/shotgun_dragon_fitted.ase" );
 	}
-	if ( !gameLocal.isMultiplayer && !idStr::Icmp(weaponName,"weapon_shotgun_double") ) {
+	if ( CoopScenery::Gore() && !idStr::Icmp(weaponName,"weapon_shotgun_double") ) {
 		renderModelManager->CheckModel( "models/reprisal/modules/doomstick_winch.ase" );
 		renderModelManager->CheckModel( "models/reprisal/modules/doomstick_claw.ase" );
 		declManager->FindMaterial( "models/reprisal/modules/hook_wire" );
@@ -1093,7 +1094,7 @@ const idDict *idWeapon::InstalledTacticalLamp() const {
 }
 
 bool idWeapon::QueueSuctionThrow() {
-	if ( gameLocal.isMultiplayer || !weaponDef || idStr::Icmp( weaponDef->GetName(), "weapon_handgrenade" ) ||
+	if ( !CoopScenery::Gore() || !weaponDef || idStr::Icmp( weaponDef->GetName(), "weapon_handgrenade" ) ||
 	     !owner->HasWeaponModule( "reprisal_grenade_suction_owned" ) || !IsReady() || state != "Idle" ||
 	     !AmmoAvailable() || WEAPON_ATTACK || projectileEnt ) return false;
 	spawnArgs.SetBool( "reprisal_suction_intent", true );
@@ -1119,6 +1120,8 @@ static const int PHASE_CELL_MS = 3000;
 static const int PHASE_TICK_MS = 100;
 
 bool idWeapon::FirePhaseBeam( bool pressed ) {
+	// Once per tick on a client. Repeated prediction must not burn the cell again.
+	if ( gameLocal.isClient && !gameLocal.isNewFrame ) return phaseFrame >= 0;
 	if ( !weaponDef || idStr::Icmp(weaponDef->GetName(),"weapon_bfg") || !owner ||
 	     !owner->HasWeaponModule("reprisal_bfg_epd_owned") || !isLinked || !IsReady() ||
 	     IsInspecting() || IsReloading() || WEAPON_LOWERWEAPON || WEAPON_ATTACK || WEAPON_RELOAD ||
@@ -1136,6 +1139,7 @@ bool idWeapon::FirePhaseBeam( bool pressed ) {
 		}
 		Event_UseAmmo(1);
 		left = PHASE_CELL_MS;
+		if ( CoopScenery::Host() ) owner->spawnArgs.SetInt("coop_epd_ms",left);
 		if ( g_debugDamage.GetBool() ) gameLocal.Printf("EPD cell t=%d clip=%d total=%d\n",gameLocal.time,ammoClip,AmmoAvailable());
 	}
 	if ( phaseFrame < 0 || fresh ) {
@@ -1160,7 +1164,7 @@ bool idWeapon::FirePhaseBeam( bool pressed ) {
 	const int remaining = Max(0,left-gameLocal.msec);
 	owner->spawnArgs.SetInt("reprisal_epd_ms",remaining);
 	const int pulses = (left+PHASE_TICK_MS-1)/PHASE_TICK_MS - (remaining+PHASE_TICK_MS-1)/PHASE_TICK_MS;
-	if ( pulses > 0 && hit.fraction < 1.0f && hit.c.entityNum != ENTITYNUM_WORLD ) {
+	if ( !gameLocal.isClient && pulses > 0 && hit.fraction < 1.0f && hit.c.entityNum != ENTITYNUM_WORLD ) {
 		idEntity *target = gameLocal.entities[hit.c.entityNum];
 		corpseGore::HeatPhaseRemains(target);
 		if ( target && target != owner && target->fl.takedamage ) {
@@ -1194,6 +1198,7 @@ void idWeapon::PosePhaseHatches( float blend ) {
 void idWeapon::FinishPhaseFrame() {
 	// This also catches PDA, weapon swaps, interrupted frames and saved audio
 	// restored before the owner can issue its first input command.
+	if ( gameLocal.isClient && ( !gameLocal.isNewFrame || !owner || owner->entityNumber != gameLocal.localClientNum ) ) return;
 	if ( phaseFrame != gameLocal.time && (phaseFrame >= 0 || spawnArgs.FindKey("reprisal_epd_start")) ) StopPhaseBeam();
 }
 
@@ -1209,6 +1214,7 @@ void idWeapon::StopPhaseBeam() {
 		handle = -1;
 	}
 	phaseFrame = -1;
+	if ( owner && CoopScenery::Host() ) owner->spawnArgs.SetInt("coop_epd_ms",owner->spawnArgs.GetInt("reprisal_epd_ms"));
 	spawnArgs.Delete("reprisal_epd_start");
 	if ( g_debugDamage.GetBool() && owner ) gameLocal.Printf("EPD stop t=%d left=%d\n",gameLocal.time,owner->spawnArgs.GetInt("reprisal_epd_ms"));
 }
@@ -1221,6 +1227,8 @@ void idWeapon::DrawPhaseBeam( const renderView_t &camera ) {
 	idMat3 barrel;
 	if ( !GetGlobalJointTransform(true,barrelJointView,muzzle,barrel) )
 		muzzle = camera.vieworg + camera.viewaxis[0]*28.0f - camera.viewaxis[2]*6.0f;
+	const bool partner = gameLocal.isClient && owner->entityNumber != gameLocal.localClientNum;
+	if ( partner && !GetGlobalJointTransform(false,barrelJointWorld,muzzle,barrel) ) muzzle = camera.vieworg + camera.viewaxis[0]*28.0f - camera.viewaxis[2]*14.0f;
 	muzzle += camera.viewaxis[0]*(owner->HasWeaponModule("reprisal_bfg_dispersal_owned") ? 5.6f : 1.7f);
 	const idVec3 dir = camera.viewaxis[0];
 	const float distance = (phaseEnd-camera.vieworg)*dir;
@@ -1279,6 +1287,29 @@ void idWeapon::DrawPhaseBeam( const renderView_t &camera ) {
 		if ( phaseLights[i] < 0 ) phaseLights[i] = gameRenderWorld->AddLightDef(&light);
 		else gameRenderWorld->UpdateLightDef(phaseLights[i],&light);
 	}
+}
+
+void idWeapon::PresentPartnerBeam() {
+	if ( !coopBeam || !weaponDef || idStr::Icmp(weaponDef->GetName(),"weapon_bfg") || owner->health <= 0 ) {
+		coopBeam = false;
+		StopPhaseBeam();
+		return;
+	}
+	if ( phaseFrame < 0 ) {
+		const idDict *module = gameLocal.FindEntityDefDict("item_reprisal_bfg_epd",false);
+		spawnArgs.SetInt("reprisal_epd_start",gameLocal.time);
+		if ( module ) StartSoundShader(declManager->FindSound(module->GetString("snd_phase")),SND_CHANNEL_BODY3,0,false,NULL);
+	}
+	phaseFrame = gameLocal.time;
+	renderView_t from = {};
+	from.vieworg = owner->GetEyePosition();
+	idVec3 dir = phaseEnd - from.vieworg;
+	if ( dir.Normalize() < 1.0f ) return;
+	from.viewaxis = dir.ToMat3();
+	DrawPhaseBeam(from);
+	trace_t hit;
+	gameLocal.clip.TracePoint(hit,phaseEnd-dir*12.0f,phaseEnd+dir*6.0f,MASK_SHOT_RENDERMODEL,owner);
+	if ( hit.fraction < 1.0f && gameLocal.world ) gameLocal.world->AddPhaseScorch(hit.c);
 }
 
 void idWeapon::ClearGuidanceLaser() {
@@ -1411,7 +1442,7 @@ void idWeapon::PresentDischarge( int mount ) {
 void idWeapon::PresentWeaponAttachment( const renderView_t &camera ) {
 	const idDict *lamp = InstalledTacticalLamp();
 	const idDict *mount = lamp;
-	if ( !mount && weaponDef && owner && !gameLocal.isMultiplayer ) {
+	if ( !mount && weaponDef && owner && CoopScenery::Gore() ) {
 		const char *name = weaponDef->GetName();
 		const char *item = NULL;
 		if ( !idStr::Icmp( name, "weapon_plasmagun" ) && owner->HasWeaponModule( "reprisal_plasma_ricochet_owned" ) ) item = "item_reprisal_plasma_ricochet";
@@ -1430,18 +1461,18 @@ void idWeapon::PresentWeaponAttachment( const renderView_t &camera ) {
 	}
 	if ( plasmaSteam >= 0 || spawnArgs.FindKey("rp_vent_until") ) PresentPlasmaVent(PlasmaCooling());
 	const idDict *secondary = NULL;
-	if ( !gameLocal.isMultiplayer && weaponDef && !idStr::Icmp(weaponDef->GetName(),"weapon_bfg") &&
+	if ( CoopScenery::Gore() && weaponDef && !idStr::Icmp(weaponDef->GetName(),"weapon_bfg") &&
 	     owner->HasWeaponModule("reprisal_bfg_epd_owned") ) {
 		secondary = gameLocal.FindEntityDefDict( "item_reprisal_bfg_epd", false );
 		if ( phaseFrame >= 0 ) DrawPhaseBeam( camera );
 	}
-	if ( !gameLocal.isMultiplayer && weaponDef && !idStr::Icmp( weaponDef->GetName(), "weapon_plasmagun" ) &&
+	if ( CoopScenery::Gore() && weaponDef && !idStr::Icmp( weaponDef->GetName(), "weapon_plasmagun" ) &&
 	     owner->HasWeaponModule( "reprisal_plasma_gauss_owned" ) )
 		secondary = gameLocal.FindEntityDefDict( "item_reprisal_plasma_gauss", false );
-	else if ( !gameLocal.isMultiplayer && weaponDef && !idStr::Icmp( weaponDef->GetName(), "weapon_shotgun" ) &&
+	else if ( CoopScenery::Gore() && weaponDef && !idStr::Icmp( weaponDef->GetName(), "weapon_shotgun" ) &&
 	          owner->HasWeaponModule( "reprisal_shotgun_optic_owned" ) )
 		secondary = gameLocal.FindEntityDefDict( "item_reprisal_shotgun_optic", false );
-	else if ( !gameLocal.isMultiplayer && weaponDef && !idStr::Icmp( weaponDef->GetName(), "weapon_rocketlauncher" ) &&
+	else if ( CoopScenery::Gore() && weaponDef && !idStr::Icmp( weaponDef->GetName(), "weapon_rocketlauncher" ) &&
 	          owner->HasWeaponModule( "reprisal_rocket_feeder_owned" ) )
 		secondary = gameLocal.FindEntityDefDict( "item_reprisal_rocket_feeder", false );
 	const bool cluster = weaponDef && !idStr::Icmp(weaponDef->GetName(),"weapon_chaingun") && owner->HasWeaponModule("reprisal_cluster_owned");
@@ -1455,7 +1486,7 @@ void idWeapon::PresentWeaponAttachment( const renderView_t &camera ) {
 		PresentDischarge(secondary && !idStr::Icmp(weaponDef->GetName(),"weapon_plasmagun") ? attachmentModels[2] : -1);
 	if ( cluster || clusterBoreModel >= 0 ) PresentClusterBores( cluster ? secondary : NULL, attachmentModels[3], clusterBoreModel );
 	const idDict *extra = NULL;
-	if ( !gameLocal.isMultiplayer && weaponDef ) {
+	if ( CoopScenery::Gore() && weaponDef ) {
 		if ( !idStr::Icmp( weaponDef->GetName(), "weapon_shotgun_double" ) && owner->HasWeaponModule("reprisal_doomstick_hook_owned") )
 			extra = gameLocal.FindEntityDefDict( "item_reprisal_doomstick_hook", false );
 		else if ( !idStr::Icmp( weaponDef->GetName(), "weapon_shotgun" ) && owner->HasWeaponModule("reprisal_shotgun_dragon_owned") )
@@ -2028,7 +2059,7 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 	const bool leftGun = IsLeftGun();
 	spawnArgs = weaponDef->dict;
 	// Older local Doomstick imports still contain the original 11 degree value.
-	if ( !gameLocal.isMultiplayer && !idStr::Icmp(weaponDef->GetName(), "weapon_shotgun_double") ) spawnArgs.SetFloat( "spread", 10.0f );
+	if ( CoopScenery::Gore() && !idStr::Icmp(weaponDef->GetName(), "weapon_shotgun_double") ) spawnArgs.SetFloat( "spread", 10.0f );
 	if ( leftGun ) spawnArgs.SetBool( "reprisal_dual_left", true );
 	if ( animator.UsesReanimatedView() ) spawnArgs.SetBool( "remakeAnimatedView", true );
 
@@ -2125,7 +2156,7 @@ void idWeapon::UpdateGUI( void ) {
 		// Between primary shots show the paid, unspent portion of the cell.
 		renderEntity.gui[0]->SetStateFloat( "powerlevel", float(owner->spawnArgs.GetInt("reprisal_epd_ms")) / PHASE_CELL_MS );
 	}
-	if ( weaponDef && !gameLocal.isMultiplayer && !idStr::Icmp( weaponDef->GetName(), "weapon_plasmagun" ) ) {
+	if ( weaponDef && CoopScenery::Gore() && !idStr::Icmp( weaponDef->GetName(), "weapon_plasmagun" ) ) {
 		renderEntity.gui[0]->SetStateBool( "gauss_installed", owner->HasWeaponModule( "reprisal_plasma_gauss_owned" ) );
 		renderEntity.gui[0]->SetStateInt( "gauss_shots", owner->GaussShots() );
 	}
@@ -2392,7 +2423,7 @@ void idWeapon::CancelInspection( void ) {
 // The ammo transaction occurs at release. The visible replacement comes
 // from the remaining reserve. No second ammo counter is saved or refunded.
 bool idWeapon::LaunchRifleGrenade( int ammoIndex ) {
-	if ( gameLocal.isMultiplayer || !owner || !weaponDef || idStr::Icmp(weaponDef->GetName(),"weapon_reaper") ||
+	if ( !CoopScenery::Gore() || !owner || !weaponDef || idStr::Icmp(weaponDef->GetName(),"weapon_reaper") ||
 	     !HasInstalledModule() || !isLinked || !IsReady() || ReloadUsesOffhand() || WEAPON_LOWERWEAPON ||
 	     !idealState.IsEmpty() || (state!="Idle" && state!="OutOfAmmo") || WEAPON_ATTACK ||
 	     owner->health<=0 || gameLocal.inCinematic || gameLocal.world->spawnArgs.GetBool("no_Weapons") ) return false;
@@ -2405,6 +2436,15 @@ bool idWeapon::LaunchRifleGrenade( int ammoIndex ) {
 	idVec3 eye;
 	idMat3 axis;
 	owner->GetViewPos(eye,axis);
+	if ( gameLocal.isClient ) {
+		// The shell arrives from the server. Predict only the tube cycle.
+		CancelInspection();
+		animBlendFrames=0;
+		PlayWeaponAnim(ANIMCHANNEL_ALL,owner->inventory.HasAmmo(ammoIndex,2)?"launch":"launch_empty");
+		spawnArgs.SetBool("rp_tube_cycle",true);
+		owner->WeaponFireFeedback(&weaponDef->dict);
+		return true;
+	}
 	idEntity *e=NULL;
 	if ( !gameLocal.SpawnEntityDef(*round,&e) || !e || !e->IsType(idProjectile::Type) ) {
 		if ( e ) e->PostEventMS(&EV_Remove,0);
@@ -2645,7 +2685,7 @@ bool idWeapon::UpdateSpinMotor() {
 	const bool requested = spinMotorRequestTime == gameLocal.time;
 	int phase = spawnArgs.GetInt( "reprisal_motor_phase" ); // 1 accelerating, 2 at firing speed
 	// Use the same rotor and clock for a cold trigger pull and offhand pre-spin.
-	if ( !requested && !phase && !( WEAPON_ATTACK && !gameLocal.isMultiplayer && weaponDef &&
+	if ( !requested && !phase && !( WEAPON_ATTACK && CoopScenery::Gore() && weaponDef &&
 	     !idStr::Icmp( weaponDef->GetName(), "weapon_chaingun" ) && owner ) ) return false;
 	const bool motorOwned=owner->HasWeaponModule("reprisal_spin_motor_owned");
 	const bool cluster=owner->HasWeaponModule("reprisal_cluster_owned");
@@ -3752,12 +3792,12 @@ void idWeapon::PresentWeapon( bool showViewModel ) {
 	// Empty clips, alternate shots and reloads can end a burst without
 	// an input edge. Only a projectile which actually launched arms it.
 	if ( spawnArgs.FindKey("rp_plasma_burst") && (!WEAPON_ATTACK || ammoClip == 0) ) BeginPlasmaVent();
-	if ( owner && AxeSwingActive() && !gameLocal.isMultiplayer ) AdvanceAxe();
+	if ( owner && AxeSwingActive() && CoopScenery::GoreRules() ) AdvanceAxe();
 
 	if ( gameLocal.gameType != GAME_COOP || !gameLocal.isClient || gameLocal.isNewFrame ) UpdateGUI();
 
 	// update animation
-	if ( !gameLocal.isMultiplayer ) {
+	if ( CoopScenery::Gore() ) {
 		// Two synchronised tracks share the same timings and frame commands.
 		// Follow the actual mesh, including on the first frame of an older save.
 		if ( weaponDef && !idStr::Icmp( weaponDef->GetName(), "weapon_reaper" ) ) {
@@ -3771,7 +3811,9 @@ void idWeapon::PresentWeapon( bool showViewModel ) {
 		}
 		if ( weaponDef && !idStr::Icmp(weaponDef->GetName(), "weapon_rocketlauncher") ) PoseRocketFeed();
 		const bool beaming = phaseFrame >= 0 && phaseFrame == gameLocal.time;
-		if ( beaming || phaseHatchBlend > 0.0f ) {
+		if ( gameLocal.isClient && !gameLocal.isNewFrame ) {
+			// Keep the covers still while old ticks are predicted again.
+		} else if ( beaming || phaseHatchBlend > 0.0f ) {
 			// Hand both joints back immediately to a primary shot, reload or weapon switch.
 			float blend = 0.0f;
 			if ( state == "Idle" && idealState.IsEmpty() && !IsInspecting() ) {
@@ -3786,6 +3828,8 @@ void idWeapon::PresentWeapon( bool showViewModel ) {
 		PoseSupportArm( withdrawal );
 	}
 	UpdateAnimation();
+	if ( gameLocal.isClient && gameLocal.isNewFrame && CoopScenery::Coop() && owner->entityNumber != gameLocal.localClientNum &&
+	     !IsLeftGun() && ( coopBeam || phaseFrame >= 0 ) ) PresentPartnerBeam();
 
 	if ( gameLocal.gameType == GAME_COOP && owner->entityNumber == gameLocal.localClientNum && showViewModel && gameLocal.isNewFrame ) {
 		if ( currentViewModel.tick != gameLocal.framenum ) {
@@ -4450,6 +4494,11 @@ void idWeapon::WriteToSnapshot( idBitMsgDelta &msg ) const {
 	}
 	msg.WriteBits( lightOn, 1 );
 	msg.WriteBits( isFiring ? 1 : 0, 1 );
+	if ( gameLocal.mpGame.IsGametypeCoopBased() ) {
+		const bool beam = phaseFrame >= 0;
+		msg.WriteBits( beam, 1 );
+		if ( beam ) for ( int i = 0; i < 3; ++i ) msg.WriteFloat( phaseEnd[i] );
+	}
 }
 
 /*
@@ -4472,6 +4521,15 @@ void idWeapon::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	const bool snapshotFiring = msg.ReadBits( 1 ) != 0;
 	const bool localCoopWeapon = gameLocal.gameType == GAME_COOP && owner && owner->entityNumber == gameLocal.localClientNum;
 	if ( !localCoopWeapon ) isFiring = snapshotFiring;
+	if ( gameLocal.mpGame.IsGametypeCoopBased() ) {
+		const bool beam = msg.ReadBits( 1 ) != 0;
+		idVec3 end;
+		if ( beam ) for ( int i = 0; i < 3; ++i ) end[i] = msg.ReadFloat();
+		if ( !localCoopWeapon ) {
+			coopBeam = beam;
+			if ( beam ) phaseEnd = end;
+		}
+	}
 #ifdef COOP_TEST
 	if (isFiring && owner && getenv("COOP_TEST")) gameLocal.Printf("NET_FIRE p=%d\n",owner->entityNumber);
 #endif
@@ -5136,7 +5194,7 @@ idWeapon::Event_SetSkin
 void idWeapon::Event_SetSkin( const char *skinname ) {
 	const idDeclSkin *skinDecl;
 
-	if ( (!skinname || !*skinname) && !gameLocal.isMultiplayer && weaponDef ) {
+	if ( (!skinname || !*skinname) && CoopScenery::Gore() && weaponDef ) {
 		skinname = weaponDef->dict.GetString( "reprisal_muzzleSkin" );
 	}
 	if ( !skinname || !skinname[ 0 ] ) {
@@ -5329,7 +5387,7 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 	}
 	const idDict &shotDef = alt ? *alt : projectileDict;
 	const idDict *dispersal = NULL;
-	if ( !gameLocal.isMultiplayer && !idStr::Icmp( weaponDef->GetName(), "weapon_bfg" ) && owner->HasWeaponModule( "reprisal_bfg_dispersal_owned" ) ) {
+	if ( CoopScenery::Gore() && !idStr::Icmp( weaponDef->GetName(), "weapon_bfg" ) && owner->HasWeaponModule( "reprisal_bfg_dispersal_owned" ) ) {
 		dispersal = gameLocal.FindEntityDefDict( "item_reprisal_bfg_dispersal", false );
 	}
 	if ( IsHidden() ) {
@@ -5348,7 +5406,7 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 		spread = weaponDef->dict.GetFloat( "shieldSpread" );
 	}
 
-	const bool pump = !gameLocal.isMultiplayer && !idStr::Icmp( weaponDef->GetName(), "weapon_shotgun" );
+	const bool pump = CoopScenery::Gore() && !idStr::Icmp( weaponDef->GetName(), "weapon_shotgun" );
 	const bool slug = pump && SlugSelected();
 	// Keep the original pickup and ownership ID so fitted chokes carry over from earlier saves.
 	if ( slug ) {
@@ -5357,7 +5415,7 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 		num_projectiles = 1;
 	} else if ( pump && owner->HasWeaponModule( "reprisal_shotgun_piercing_owned" ) )
 		spread = weaponDef->dict.GetFloat( "chokeSpread", "4.5" );
-	const bool penetratingPellets = !gameLocal.isMultiplayer && !idStr::Icmp( weaponDef->GetName(), "weapon_shotgun_double" ) &&
+	const bool penetratingPellets = CoopScenery::Gore() && !idStr::Icmp( weaponDef->GetName(), "weapon_shotgun_double" ) &&
 		owner->HasWeaponModule( "reprisal_doomstick_brake_owned" );
 	const bool optic = pump && owner->HasWeaponModule( "reprisal_shotgun_optic_owned" );
 	int feederVolley = 0, feederRemaining = 0, feederTarget = 0;
@@ -5371,7 +5429,7 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 		if ( gauss ? !owner->SpendGaussShot() : ( !ammoAvail || ( clipSize != 0 && ammoClip <= 0 ) ) ) {
 			return;
 		}
-		if ( !gameLocal.isMultiplayer && spawnArgs.GetBool("reprisal_feed_release") &&
+		if ( CoopScenery::Gore() && spawnArgs.GetBool("reprisal_feed_release") &&
 		     !idStr::Icmp(weaponDef->GetName(), "weapon_rocketlauncher") && owner->HasWeaponModule("reprisal_rocket_feeder_owned") ) {
 			feederShot = true;
 			num_projectiles = 1;
@@ -5416,6 +5474,19 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 			}
 		}
 
+	} else if ( CoopScenery::Coop() && spawnArgs.GetBool("reprisal_feed_release") &&
+	            !idStr::Icmp(weaponDef->GetName(), "weapon_rocketlauncher") && owner->HasWeaponModule("reprisal_rocket_feeder_owned") ) {
+		// The rocket itself comes from the server. Keep the same volley clock here.
+		const int left = Max(0, FedRockets() - 1);
+		if ( FedRockets() ) spawnArgs.SetBool( "reprisal_feed_hold_pose", true );
+		if ( left ) {
+			const int previous = spawnArgs.GetInt("reprisal_feed_next");
+			spawnArgs.SetInt( "reprisal_feed_count", left );
+			spawnArgs.SetInt( "reprisal_feed_next", (previous ? previous : gameLocal.time) + 120 );
+		} else {
+			ClearRocketQueue();
+		}
+		WEAPON_ATTACK = false;
 	}
 
 	// Remember successful rounds from either trigger path. Releasing primary and
@@ -5450,7 +5521,7 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 	if ( rightBank ) spawnArgs.SetInt("rp_cluster_flash",gameLocal.realClientTime);
 	else renderEntity.shaderParms[ SHADERPARM_TIMEOFFSET ] = -MS2SEC( gameLocal.realClientTime );
 
-	if ( !gameLocal.isMultiplayer && weaponDef->dict.FindKey( "reprisal_muzzleSkin" ) ) {
+	if ( CoopScenery::Gore() && weaponDef->dict.FindKey( "reprisal_muzzleSkin" ) ) {
 		const float showFlash = g_muzzleFlash.GetBool() ? 1.0f : 0.0f;
 		renderEntity.shaderParms[ SHADERPARM_MODE ] = showFlash;
 		if ( worldModel.GetEntity() ) worldModel.GetEntity()->SetShaderParm( SHADERPARM_MODE, showFlash );
@@ -5541,7 +5612,7 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 			spawnArgs.SetBool( "reprisal_gauss_mute_plasma", true );
 			if ( worldModel.GetEntity() ) worldModel.GetEntity()->spawnArgs.SetBool( "reprisal_gauss_mute_plasma", true );
 			StartSoundShader( declManager->FindSound( shotDef.GetString( "snd_discharge" ) ), SND_CHANNEL_BODY3, 0, false, NULL );
-		} else if ( !gameLocal.isMultiplayer && !idStr::Icmp( weaponDef->GetName(), "weapon_plasmagun" ) ) {
+		} else if ( CoopScenery::Gore() && !idStr::Icmp( weaponDef->GetName(), "weapon_plasmagun" ) ) {
 			// A lowered model can skip its fire frame. The next primary shot has its own report.
 			spawnArgs.Delete( "reprisal_gauss_mute_plasma" );
 			if ( worldModel.GetEntity() ) worldModel.GetEntity()->spawnArgs.Delete( "reprisal_gauss_mute_plasma" );
@@ -5576,7 +5647,7 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 
 			proj = static_cast<idProjectile *>(ent);
 			// Quick throws use the same projectile definition but bypass this weapon script.
-			if ( !gameLocal.isMultiplayer && launchPower > 0.0f && !proj->spawnArgs.GetBool( "reprisal_suction" ) && !idStr::Icmp( weaponDef->GetName(), "weapon_handgrenade" ) ) {
+			if ( CoopScenery::Gore() && launchPower > 0.0f && !proj->spawnArgs.GetBool( "reprisal_suction" ) && !idStr::Icmp( weaponDef->GetName(), "weapon_handgrenade" ) ) {
 				proj->spawnArgs.SetBool( "reprisal_grenade_enemy_contact", true );
 			}
 			if ( penetratingPellets ) proj->spawnArgs.SetBool( "reprisal_pierces_actors", true );
@@ -5628,7 +5699,7 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 		if ( gameLocal.world && (!idStr::Icmp(weaponDef->GetName(),"weapon_machinegun") ||
 		     !idStr::Icmp(weaponDef->GetName(),"weapon_chaingun")) )
 			gameLocal.world->BarrelHeat(*this,muzzleOrigin,muzzleAxis[0]);
-		if ( !gameLocal.isMultiplayer && !idStr::Icmp( weaponDef->GetName(), "weapon_plasmagun" ) ) {
+		if ( CoopScenery::Gore() && !idStr::Icmp( weaponDef->GetName(), "weapon_plasmagun" ) ) {
 			spawnArgs.SetBool("rp_plasma_burst",true);
 			if ( !gauss ) owner->RecordPlasmaBolts( num_projectiles );
 			if ( g_debugDamage.GetBool() ) gameLocal.Printf("Plasma shot %s t%d clip%d orb%d\n",IsLeftGun()?"left":"right",gameLocal.time,ammoClip,gauss);
@@ -5687,10 +5758,10 @@ static idEntity *TwinChainContacts( const idPlayer &owner, const idVec3 &start, 
 
 bool idWeapon::CutSawTarget( idEntity *target, const idDict *twin, const trace_t &contact ) {
 	if ( !target || !target->IsType(idAI::Type) || target->health <= 0 || !target->fl.takedamage ||
-	     gameLocal.isMultiplayer || !g_bloodEffects.GetBool() ||
+	     !CoopScenery::GoreRules() || !g_bloodEffects.GetBool() ||
 	     idStr::Icmp(weaponDef->GetName(), "weapon_chainsaw") ) return false;
 	idAI &victim = *static_cast<idAI *>(target);
-	if ( !victim.CanTakeLimbWound() ) return false;
+	if ( !victim.AllowsLimbWound() ) return false;
 	if ( victim.team == owner->team || !corpseGore::HasSawSeam(victim) ) return false;
 	const jointHandle_t joint = animator.GetJointHandle("chainsaw");
 	idVec3 origin;
@@ -5749,8 +5820,11 @@ void idWeapon::LandPowerAxe() {
 	if ( surface==SURFTYPE_NONE ) surface=GetDefaultSurfaceType();
 	const char *sound=meleeDef->dict.GetString(va("snd_%s",gameLocal.sufaceTypeNames[surface]));
 	if ( !*sound ) sound=meleeDef->dict.GetString("snd_metal");
-	if ( *sound ) StartSoundShader(declManager->FindSound(sound),SND_CHANNEL_BODY,0,false,NULL);
-	if ( FullBallistics() && gameLocal.smokeParticles ) {
+	if ( *sound ) StartSoundShader(declManager->FindSound(sound),SND_CHANNEL_BODY,0,CoopScenery::Host(),NULL);
+	if ( CoopScenery::Host() ) {
+		corpseGore::EmitDrops((surface==SURFTYPE_METAL || surface==SURFTYPE_RICOCHET) ? "rp_metal" :
+			surface==SURFTYPE_WOOD ? "rp_wood" : "rp_chip",tr.c.point+tr.c.normal*.8f,tr.c.normal,gameLocal.time);
+	} else if ( FullBallistics() && gameLocal.smokeParticles ) {
 		const char *fx=(surface==SURFTYPE_METAL || surface==SURFTYPE_RICOCHET) ? "rp_metal" :
 			surface==SURFTYPE_WOOD ? "rp_wood" : "rp_chip";
 		const idDeclParticle *part=static_cast<const idDeclParticle *>(declManager->FindType(DECL_PARTICLE,fx,false));
@@ -5810,7 +5884,7 @@ void idWeapon::AdvanceAxe() {
 		if ( g_bloodEffects.GetBool() && g_goreExtras.GetBool() && g_decals.GetBool() )
 			corpseGore::StainGear(*owner,weaponDef->GetName(),spawnArgs.GetFloat("reprisal_axe_shear"));
 		if ( gameLocal.time-spawnArgs.GetInt("reprisal_edge_sound","-500")>=95 ) {
-			StartSoundShader(declManager->FindSound(meleeDef->dict.GetString("snd_hit")),SND_CHANNEL_BODY,0,false,NULL);
+			StartSoundShader(declManager->FindSound(meleeDef->dict.GetString("snd_hit")),SND_CHANNEL_BODY,0,CoopScenery::Host(),NULL);
 			spawnArgs.SetInt("reprisal_edge_sound",gameLocal.time);
 		}
 	}
@@ -5922,7 +5996,7 @@ void idWeapon::Event_Melee( void ) {
 
 	if ( !gameLocal.isClient ) {
 		idVec3 start = playerViewOrigin;
-		const bool axe=weaponDef && !gameLocal.isMultiplayer && !idStr::Icmp(weaponDef->GetName(),"weapon_fireaxe");
+		const bool axe=weaponDef && CoopScenery::Gore() && !idStr::Icmp(weaponDef->GetName(),"weapon_fireaxe");
 		const bool single=axe && spawnArgs.GetBool("reprisal_axe_single");
 		const float reach=single ? weaponDef->dict.GetFloat("axeShieldReach","68") : meleeDistance;
 		idVec3 end = start + playerViewAxis[0] * ( reach * owner->PowerUpModifier( MELEE_DISTANCE ) );
@@ -5969,7 +6043,7 @@ void idWeapon::Event_Melee( void ) {
 		if ( single ) damageScale*=weaponDef->dict.GetFloat("axeShieldDamage","0.75");
 		if ( edge==3 ) damageScale*=weaponDef->dict.GetFloat("axeSprintDamage","1.64");
 		if ( edge==5 ) damageScale*=weaponDef->dict.GetFloat("axePowerDamage","3");
-		if ( !gameLocal.isMultiplayer && !idStr::Icmp(weaponDef->GetName(),"weapon_chainsaw") &&
+		if ( CoopScenery::Gore() && !idStr::Icmp(weaponDef->GetName(),"weapon_chainsaw") &&
 		     owner->HasWeaponModule("reprisal_twin_chain_owned") && !gameLocal.world->spawnArgs.GetBool("no_Weapons") ) {
 			twin = gameLocal.FindEntityDefDict("item_reprisal_twin_chain",false);
 			if ( twin ) {
@@ -5990,7 +6064,7 @@ void idWeapon::Event_Melee( void ) {
 			}
 		}
 
-		if ( !gameLocal.isMultiplayer && ent && ent->IsType(idAI::Type) )
+		if ( CoopScenery::Gore() && ent && ent->IsType(idAI::Type) )
 			spawnArgs.SetFloat("reprisal_axe_shear",axe?(edge==1?-1.f:edge==0?.74f:.1f):tr.c.normal*playerViewAxis[1]);
 		if ( canChop && ent && ent->IsType(idAI::Type) ) {
 			const int stamp=owner->spawnArgs.GetInt("reprisal_axe_swing");

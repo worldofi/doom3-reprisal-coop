@@ -165,6 +165,7 @@ public:
 	void                    PlaySlugSwitch();
 	bool                    FirePhaseBeam( bool pressed );
 	const idVec3 *          PhaseBeamContact() const;
+	bool                    BeamActive() const { return phaseFrame >= 0; }
 	void                    FinishPhaseFrame();
 	void                    UpdateDoomstickHook( bool available );
 	void                    PresentWeaponAttachment( const renderView_t &view );
@@ -247,6 +248,9 @@ private:
 	int                     phaseLights[2] = { -1, -1 };
 	idVec3                  phaseEnd;
 	void                    DrawPhaseBeam( const renderView_t &camera );
+	// A partner's beam arrives in the snapshot of the weapon.
+	bool                    coopBeam = false;
+	void                    PresentPartnerBeam();
 	void                    PresentDischarge( int mount );
 	void                    BeginPlasmaVent();
 	void                    PosePlasmaVent();

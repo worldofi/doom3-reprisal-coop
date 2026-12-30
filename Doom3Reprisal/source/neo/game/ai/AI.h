@@ -360,6 +360,8 @@ public:
 	void                    VentMechanisms();
 	bool                    HitLauncher( idPlayer *shooter, const trace_t &hit, const idVec3 &dir, const char *damageName, float scale );
 	bool                    CanTakeLimbWound() const;
+	bool                    AllowsLimbWound() const;
+	static idPlayer *       NearestMarine( const idAI &actor );
 	bool                    CanBeReeled() const;
 	bool                    ReelToMarine();
 	void                    UpdateDragonBurn();

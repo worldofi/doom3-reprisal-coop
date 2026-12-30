@@ -18,12 +18,13 @@ namespace corpseGore {
 	void ReplayFragments( const idVec3 &point, const idVec3 &dir, const idVec3 &inherited, float volume, int limit, int region,
 	                      bool crumbs, int seed, int heat, bool transient, const char *rig, int missing, bool mandible, bool organs );
 	void ShowWounds( idAI &actor );
+	void ReplayScorch( idEntity &skin, const idVec3 &point, const idVec3 &normal, const idVec3 &dir, int type, float size, int joint, bool stamp, bool heat );
 }
 
 namespace CoopScenery {
 
 enum { SPAWN, STATE, REMOVE, MAPSTATE, SOUND, DECAL, KEYS, GORE };
-enum { DROPS, CUE, SPRAY, BURST, POOL, DROP, MIST, FRAGMENTS };
+enum { DROPS, CUE, SPRAY, BURST, POOL, DROP, MIST, FRAGMENTS, CRAWL, REMAINS, SCORCH };
 enum { CHANGED_POSE = 1, CHANGED_LOOK = 2, CHANGED_LIGHT = 4 };
 static const char *trackKey = "coop_scenery";
 static const char *watchKey = "coop_scenery_map";
@@ -33,7 +34,8 @@ static const char *playerKeys[] = {
 	"rp_sit_id", "rp_sit_start", "rp_sit_at", "rp_sit_lift", "rp_sit_from", "rp_sit_base", "rp_sit_target", "rp_sit_entry", "rp_sit_yaw",
 	"rp_lean_yaw", "rp_play", "rp_feed", "rp_started", "rp_feed_hint", "rp_slide_until", "rp_notice", "rp_notice_end", "rp_use_hint",
 	"rp_damp", "reprisal_hand_stains", "reprisal_hand_stains_wet", "reprisal_visor_stains",
-	"reprisal_suit_wear", "reprisal_helmet_owned", "reprisal_helmet_collected", "reprisal_helmet_start", "reprisal_helmet_equip_phase", "coop_suit"
+	"reprisal_suit_wear", "reprisal_helmet_owned", "reprisal_helmet_collected", "reprisal_helmet_start", "reprisal_helmet_equip_phase", "coop_suit",
+	"reprisal_gauss_shots", "coop_epd_ms", "coop_rocket_target"
 };
 static const char *actorKeys[] = {
 	"rp_react", "rp_react_time", "rp_react_lock", "rp_react_yaw", "rp_sitting_npc", "rp_armed_npc", "rp_reply_end",
@@ -505,7 +507,7 @@ bool GoreRules() { return !gameLocal.isMultiplayer || Host(); }
 bool GorePaint() { return !gameLocal.isMultiplayer || ( Coop() && gameLocal.isClient ); }
 
 bool LocalEvent( const idClass &object, const char *name ) {
-	static const char *names[] = { "<reprisalStumpJets>", "<reprisalPiecePool>", "<reprisalChestPool>", "<remakeSeverSpray>" };
+	static const char *names[] = { "<reprisalSmolder>", "<reprisalCharredPool>", "<reprisalPhaseSmoke>", "<reprisalStumpJets>", "<reprisalPiecePool>", "<reprisalChestPool>", "<remakeSeverSpray>" };
 	if ( !Coop() ) return false;
 	// Loose flesh lives entirely on the client.
 	if ( object.IsType( idEntity::Type ) ) {
@@ -572,12 +574,50 @@ bool Fragments( const idVec3 &point, const idVec3 &dir, const idVec3 &inherited,
 	return true;
 }
 
+bool Crawl( const idVec3 &from, const idVec3 &gravity, const idVec3 &travel, bool palm, bool right ) {
+	if ( !Host() ) return false;
+	if ( Open( CRAWL ) ) { WriteVec( gore, from ); WriteVec( gore, gravity ); WriteVec( gore, travel ); gore.WriteBits( palm, 1 ); gore.WriteBits( right, 1 ); }
+	return true;
+}
+bool Remains( const idEntity &source, bool torso ) {
+	if ( !Host() ) return false;
+	if ( source.entityCoopNumber >= 0 && source.entityCoopNumber < MAX_GENTITIES && gameLocal.coopentities[source.entityCoopNumber] == &source && Open( REMAINS ) ) {
+		gore.WriteShort( source.entityCoopNumber );
+		gore.WriteBits( torso, 1 );
+	}
+	return true;
+}
+// The mark travels in the space of the struck joint, so it lands on the pose the client shows.
+void Scorch( const idEntity &skin, const idVec3 &point, const idVec3 &normal, const idVec3 &dir, int type, float size, int joint, bool stamp, bool heat ) {
+	if ( !Host() ) return;
+	const idEntity *body = &skin;
+	const bool head = skin.IsType( idAFAttachment::Type );
+	if ( head ) body = static_cast<const idAFAttachment &>( skin ).GetBody();
+	if ( !body || body->entityCoopNumber < 0 || body->entityCoopNumber >= MAX_GENTITIES || gameLocal.coopentities[body->entityCoopNumber] != body ) return;
+	idVec3 origin = skin.GetPhysics()->GetOrigin();
+	idMat3 axis = skin.GetPhysics()->GetAxis();
+	if ( joint >= 0 && skin.IsType( idAnimatedEntity::Type ) &&
+	     !const_cast<idAnimatedEntity &>( static_cast<const idAnimatedEntity &>( skin ) ).GetJointWorldTransform( static_cast<jointHandle_t>( joint ), gameLocal.time, origin, axis ) ) joint = -1;
+	const idMat3 inverse = axis.Transpose();
+	if ( !Open( SCORCH ) ) return;
+	gore.WriteShort( body->entityCoopNumber );
+	gore.WriteBits( head, 1 );
+	gore.WriteShort( joint );
+	WriteVec( gore, ( point - origin ) * inverse );
+	WriteVec( gore, normal * inverse );
+	WriteVec( gore, dir * inverse );
+	gore.WriteByte( type );
+	gore.WriteFloat( size );
+	gore.WriteBits( stamp, 1 );
+	gore.WriteBits( heat, 1 );
+}
+
 static bool ReadGore( const idBitMsg &msg ) {
 	char text[MAX_STRING_CHARS];
 	idWorldspawn *world = gameLocal.world;
 	idEntity *source = NULL;
 	const int kind = msg.ReadByte();
-	if ( kind == SPRAY || kind == BURST ) {
+	if ( kind == SPRAY || kind == BURST || kind == REMAINS || kind == SCORCH ) {
 		const int number = msg.ReadShort();
 		source = number >= 0 && number < MAX_GENTITIES ? gameLocal.coopentities[number] : NULL;
 	}
@@ -627,6 +667,36 @@ static bool ReadGore( const idBitMsg &msg ) {
 			const idVec3 at = ReadVec( msg ), dir = ReadVec( msg );
 			const int energy = msg.ReadInt();
 			if ( world ) world->Mist( at, dir, energy );
+			return true;
+		}
+		case CRAWL: {
+			const idVec3 from = ReadVec( msg ), gravity = ReadVec( msg ), travel = ReadVec( msg );
+			const bool palm = msg.ReadBits( 1 ) != 0, right = msg.ReadBits( 1 ) != 0;
+			if ( world ) world->CrawlMark( from, gravity, travel, palm, right );
+			return true;
+		}
+		case REMAINS: {
+			const bool torso = msg.ReadBits( 1 ) != 0;
+			if ( world && source ) world->StartCharredRemains( *source, torso );
+			return true;
+		}
+		case SCORCH: {
+			const bool head = msg.ReadBits( 1 ) != 0;
+			int joint = msg.ReadShort();
+			const idVec3 point = ReadVec( msg ), normal = ReadVec( msg ), dir = ReadVec( msg );
+			const int type = msg.ReadByte();
+			const float size = msg.ReadFloat();
+			const bool stamp = msg.ReadBits( 1 ) != 0, heat = msg.ReadBits( 1 ) != 0;
+			if ( head ) source = source && source->IsType( idAFEntity_Base::Type ) ? static_cast<idAFEntity_Base *>( source )->CorpseHead() : NULL;
+			if ( !source || source->IsHidden() || source->GetModelDefHandle() < 0 || type >= WOUND_TYPE_COUNT ) return true;
+			idVec3 origin = source->GetPhysics()->GetOrigin();
+			idMat3 axis = source->GetPhysics()->GetAxis();
+			if ( joint >= 0 ) {
+				idAnimator *rig = source->GetAnimator();
+				if ( !source->IsType( idAnimatedEntity::Type ) || !rig || joint >= rig->NumJoints() ||
+				     !static_cast<idAnimatedEntity *>( source )->GetJointWorldTransform( static_cast<jointHandle_t>( joint ), gameLocal.time, origin, axis ) ) return true;
+			}
+			corpseGore::ReplayScorch( *source, origin + point * axis, normal * axis, dir * axis, type, size, joint, stamp, heat );
 			return true;
 		}
 		case FRAGMENTS: {

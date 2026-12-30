@@ -2534,6 +2534,72 @@ static void Cmd_CoopTestState_f( const idCmdArgs &args ) {
 		gameLocal.Printf( "FIND fired %d\n", ent != NULL );
 		return;
 	}
+	if ( !idStr::Icmp( args.Argv( 1 ), "arena" ) || !idStr::Icmp( args.Argv( 1 ), "look" ) ) {
+		idPlayer *player = NULL;
+		for ( int i = 0; i < 2; ++i ) {
+			idPlayer *p = gameLocal.entities[i] ? gameLocal.GetClientByNum( i ) : NULL;
+			if ( p && !idStr::Icmp( p->GetUserInfo()->GetString( "ui_name" ), "one" ) ) player = p;
+		}
+		if ( !player ) return;
+		if ( !idStr::Icmp( args.Argv( 1 ), "look" ) ) {
+			// Turn to the newest test monster: look <height above its origin>
+			idEntity *mob = NULL;
+			for ( idEntity *e = gameLocal.spawnedEntities.Next(); e; e = e->spawnNode.Next() ) if ( !idStr::Icmpn( e->name, "coop_test_mob", 13 ) ) mob = e;
+			if ( mob ) player->SetViewAngles( ( mob->GetPhysics()->GetOrigin() + idVec3( 0, 0, atof( args.Argv( 2 ) ) ) - player->GetEyePosition() ).ToAngles() );
+			return;
+		}
+		// The widest flat floor of the map, without its own monsters.
+		idVec3 best = vec3_origin;
+		float room = 0, yaw = 0;
+		for ( idEntity *e = gameLocal.spawnedEntities.Next(); e; e = e->spawnNode.Next() ) {
+			if ( e->IsType( idAI::Type ) ) { e->PostEventMS( &EV_Remove, 0 ); continue; }
+			if ( e->IsType( idPlayer::Type ) || ( !e->IsType( idItem::Type ) && !e->IsType( idLight::Type ) ) || e->IsHidden() ) continue;
+			trace_t floor, hit;
+			const idVec3 from = e->GetPhysics()->GetOrigin();
+			gameLocal.clip.TracePoint( floor, from, from - idVec3( 0, 0, 260 ), MASK_SOLID, NULL );
+			if ( floor.fraction >= 1.0f || floor.c.normal.z < 0.98f ) continue;
+			const idVec3 spot = floor.endpos + idVec3( 0, 0, 1 );
+			gameLocal.clip.Translation( hit, spot, spot, player->GetPhysics()->GetClipModel(), mat3_identity, MASK_PLAYERSOLID, player );
+			if ( hit.fraction < 1.0f ) continue;
+			float least = 1e9f, longest = 0, dir = 0;
+			for ( int turn = 0; turn < 16; ++turn ) {
+				gameLocal.clip.TraceBounds( hit, spot + idVec3( 0, 0, 24 ), spot + idVec3( 0, 0, 24 ) + idAngles( 0, turn * 22.5f, 0 ).ToForward() * 400.0f, idBounds( idVec3( -12, -12, 0 ), idVec3( 12, 12, 40 ) ), MASK_MONSTERSOLID, player );
+				const float d = hit.fraction * 400.0f;
+				least = Min( least, d );
+				if ( d > longest ) { longest = d; dir = turn * 22.5f; }
+			}
+			if ( least > room ) { room = least; best = spot; yaw = dir; }
+		}
+		player->Teleport( best, idAngles( 0, yaw, 0 ), NULL );
+		gameLocal.Printf( "FIND arena room=%.0f at %s\n", room, best.ToString( 0 ) );
+		return;
+	}
+	if ( !idStr::Icmp( args.Argv( 1 ), "watch" ) ) {
+		// Put player two in front of player one, looking at him: watch <distance> <side>
+		idPlayer *who[2] = { NULL, NULL };
+		for ( int i = 0; i < 2; ++i ) {
+			idPlayer *p = gameLocal.entities[i] ? gameLocal.GetClientByNum( i ) : NULL;
+			if ( p ) who[idStr::Icmp( p->GetUserInfo()->GetString( "ui_name" ), "two" ) ? 0 : 1] = p;
+		}
+		if ( !who[0] || !who[1] ) return;
+		// Try both sides from the front on, and face the marine to the first free place.
+		const idVec3 at = who[0]->GetPhysics()->GetOrigin(), chest = at + idVec3( 0, 0, 48 );
+		for ( int i = 0; i < 24; ++i ) {
+			const float yaw = who[0]->viewAngles.yaw + atof( args.Argv( 3 ) ) + ( ( i & 1 ) ? -15.0f : 15.0f ) * ( ( i + 1 ) / 2 );
+			const idVec3 spot = at + idAngles( 0, yaw, 0 ).ToForward() * atof( args.Argv( 2 ) ) + idVec3( 0, 0, 2 ), eye = spot + idVec3( 0, 0, 66 );
+			trace_t room, sight, floor;
+			gameLocal.clip.Translation( room, spot, spot, who[1]->GetPhysics()->GetClipModel(), mat3_identity, MASK_PLAYERSOLID, who[1] );
+			gameLocal.clip.TracePoint( sight, eye, chest, MASK_SOLID, who[0] );
+			gameLocal.clip.TracePoint( floor, spot, spot - idVec3( 0, 0, 12 ), MASK_SOLID, NULL );
+			if ( room.fraction < 1.0f || sight.fraction < 1.0f || floor.fraction >= 1.0f ) continue;
+			who[1]->Teleport( spot, ( chest - eye ).ToAngles(), NULL );
+			who[0]->SetViewAngles( idAngles( 0, ( spot - at ).ToYaw() + atof( args.Argv( 4 ) ), 0 ) );
+			gameLocal.Printf( "FIND watch %s try=%d\n", spot.ToString( 0 ), i );
+			return;
+		}
+		gameLocal.Printf( "FIND watch no room\n" );
+		return;
+	}
 	if ( !idStr::Icmp( args.Argv( 1 ), "find" ) ) {
 		int shown = 0;
 		for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent && shown < 24; ent = ent->spawnNode.Next() ) {
@@ -2581,7 +2647,12 @@ static void Cmd_CoopTestState_f( const idCmdArgs &args ) {
 			player->inventory.weapons |= 1 << slot;
 			player->inventory.ammo[player->inventory.AmmoIndexForAmmoClass( def->GetString( "ammoType" ) )] = 60;
 			player->inventory.clip[slot] = def->GetInt( "clipSize" );
-			if ( args.Argc() > 3 ) player->spawnArgs.SetBool( args.Argv( 3 ), true );
+			for ( int i = 3; i < args.Argc(); ++i ) {
+				const idStr pair = args.Argv( i );
+				const int split = pair.Find( '-' );
+				if ( split > 0 ) player->spawnArgs.Set( pair.Left( split ), pair.Right( pair.Length() - split - 1 ) );
+				else player->spawnArgs.SetBool( pair, true );
+			}
 			player->CoopTestPose( slot, true );
 		} else if ( !idStr::Icmp( args.Argv( 1 ), "mob" ) ) {
 			idDict dict;
@@ -2607,6 +2678,14 @@ static void Cmd_CoopTestState_f( const idCmdArgs &args ) {
 			idStr text;
 			for ( int i = 0; i < state.GetNumKeyVals(); ++i ) text += va( " %s=%s", state.GetKeyVal( i )->GetKey().c_str(), state.GetKeyVal( i )->GetValue().c_str() );
 			gameLocal.Printf( "KEYS t=%d%s\n", gameLocal.time, text.c_str() );
+			idWeapon *gun = player->weapon.GetEntity();
+			gameLocal.Printf( "KEYS mods weapons=%x clip=%d gauss=%s epd=%s lock=%s feed=%s hook=%s latched=%s power=%s tube=%s ram=%s stam=%.0f\n", player->inventory.weapons, gun ? gun->AmmoInClip() : -1,
+				player->spawnArgs.GetString( "reprisal_gauss_shots" ), player->spawnArgs.GetString( "reprisal_epd_ms" ), player->spawnArgs.GetString( "coop_rocket_target" ),
+				gun ? gun->spawnArgs.GetString( "reprisal_feed_count" ) : "", gun ? gun->spawnArgs.GetString( "reprisal_hook_start" ) : "", gun ? gun->spawnArgs.GetString( "reprisal_hook_latched" ) : "",
+				gun ? gun->spawnArgs.GetString( "reprisal_power_since" ) : "", gun ? gun->spawnArgs.GetString( "rp_tube_cycle" ) : "", player->spawnArgs.GetString( "reprisal_ram_next" ), player->stamina );
+			for ( idEntity *e = gameLocal.spawnedEntities.Next(); e; e = e->spawnNode.Next() )
+				if ( !idStr::Icmpn( e->name, "coop_test_mob", 13 ) ) gameLocal.Printf( "MOB state hp=%d mask=%x crawl=%s ash=%s plane=%s sealed=%s ramhit=%s at=%s\n", e->health, e->spawnArgs.GetInt( "remake_sever_mask" ), e->spawnArgs.GetString( "reprisal_crawl_stage" ),
+					e->spawnArgs.GetString( "rp_ash_due" ), e->spawnArgs.GetString( "reprisal_axe_plane" ), e->spawnArgs.GetString( "reprisal_sealed_stumps" ), e->spawnArgs.GetString( "reprisal_ram_hit" ), e->GetPhysics()->GetOrigin().ToString( 0 ) );
 			for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent; ent = ent->spawnNode.Next() )
 				if ( !idStr::Icmpn( ent->name, "coop_test_mob", 13 ) ) gameLocal.Printf( "MOBSTATE %s hp=%d mask=%x burn=%s chest=%s skull=%s\n", ent->name.c_str(), ent->health, ent->spawnArgs.GetInt( "remake_sever_mask" ), ent->spawnArgs.GetString( "reprisal_burn_grade", "-" ), ent->spawnArgs.GetString( "reprisal_chest_sides", "-" ), ent->spawnArgs.GetString( "reprisal_skull0_stage", "-" ) );
 		}

@@ -12,6 +12,7 @@
 #include "CorpseGore.h"
 #include "SpentCasings.h"
 #include "WorldSpawn.h"
+#include "CoopScenery.h"
 
 extern const idEventDef AI_DragonTrail;
 
@@ -54,7 +55,9 @@ void FreeModuleRender( int &handle ) {
 }
 
 bool idAI::CanBeReeled() const {
-	if ( !CanTakeLimbWound() || cinematic || !physicsObj.OnGround() || spawnArgs.GetInt("reprisal_crawl_stage") ||
+	// The server judges the grip, a client only follows its own rope.
+	if ( gameLocal.isClient && CoopScenery::Coop() ) return health > 0 && !IsHidden() && !spawnArgs.GetBool("boss");
+	if ( !AllowsLimbWound() || cinematic || !physicsObj.OnGround() || spawnArgs.GetInt("reprisal_crawl_stage") ||
 	     spawnArgs.GetInt("reprisal_trample_down") || spawnArgs.GetBool("reprisal_range_disarmed") ||
 	     spawnArgs.GetBool("boss") || strstr(GetEntityDefName(), "shield") ) return false;
 	const char *script = spawnArgs.GetString("scriptobject");
@@ -64,7 +67,7 @@ bool idAI::CanBeReeled() const {
 
 // Retain the original ownership flag so existing modules survive an update.
 bool idWeapon::HasSlugConverter() const {
-	return owner && !gameLocal.isMultiplayer && weaponDef && !idStr::Icmp(weaponDef->GetName(), "weapon_shotgun") &&
+	return owner && CoopScenery::Gore() && weaponDef && !idStr::Icmp(weaponDef->GetName(), "weapon_shotgun") &&
 	       !owner->HasSecurityShieldEquipped() && !owner->SoulCubeOffhandPresented() &&
 	       !owner->DualWielding() && owner->HasWeaponModule("reprisal_shotgun_dragon_owned");
 }
@@ -82,7 +85,7 @@ void idWeapon::PlaySlugSwitch() {
 }
 
 void idWeapon::ShotgunAlternate() {
-	if ( gameLocal.isMultiplayer || !weaponDef || !owner || !isLinked || !IsReady() || IsInspecting() ||
+	if ( !CoopScenery::Gore() || !weaponDef || !owner || !isLinked || !IsReady() || IsInspecting() ||
 	     IsReloading() || IsHidden() || disabled || WEAPON_LOWERWEAPON || WEAPON_RELOAD ||
 	     state != "Idle" || !idealState.IsEmpty() || gameLocal.inCinematic || ShotgunNeedsChamber() ) return;
 	const int now = gameLocal.time;
@@ -162,6 +165,7 @@ void idWeapon::UpdateDoomstickHook( bool available ) {
 			if ( !latched ) {
 				// Pin the start to the impact tick. Expiring tugs cannot outlive a hidden or switched weapon.
 				spawnArgs.SetBool( "reprisal_hook_latched", true );
+				actor->spawnArgs.SetInt( "reprisal_hook_owner", gameLocal.GetSpawnId(owner) );
 				actor->spawnArgs.SetInt( "reprisal_hook_landed", now );
 				actor->spawnArgs.Delete( "reprisal_hook_combo_until" );
 				actor->spawnArgs.Delete( "reprisal_hook_stop" );
@@ -177,11 +181,13 @@ void idWeapon::UpdateDoomstickHook( bool available ) {
 	if ( now < contact && !actor ) return;
 	if ( !latched && !actor && spawnArgs.GetBool("reprisal_hook_surface") ) {
 		// The sound survives the short rewind, located at the actual impact.
-		idSoundEmitter *emitter = gameSoundWorld->AllocSoundEmitter();
-		const soundShaderParms_t parms = {};
-		emitter->UpdateEmitter( spawnArgs.GetVector("reprisal_hook_tip"), 0, &parms );
-		emitter->StartSound( declManager->FindSound("reprisal_hook_surface"), SND_CHANNEL_ANY );
-		emitter->Free(false);
+		if ( gameSoundWorld && !CoopScenery::Host() ) {
+			idSoundEmitter *emitter = gameSoundWorld->AllocSoundEmitter();
+			const soundShaderParms_t parms = {};
+			emitter->UpdateEmitter( spawnArgs.GetVector("reprisal_hook_tip"), 0, &parms );
+			emitter->StartSound( declManager->FindSound("reprisal_hook_surface"), SND_CHANNEL_ANY );
+			emitter->Free(false);
+		}
 		spawnArgs.Delete("reprisal_hook_surface");
 		if ( g_debugDamage.GetBool() ) gameLocal.Printf("Impaler scenery contact at %d\n", now );
 	}
@@ -193,6 +199,10 @@ void idWeapon::UpdateDoomstickHook( bool available ) {
 
 bool idAI::ReelToMarine() {
 	idPlayer *player = gameLocal.GetLocalPlayer();
+	if ( CoopScenery::Host() ) {
+		idEntityPtr<idPlayer> puller;
+		player = puller.SetSpawnId( spawnArgs.GetInt("reprisal_hook_owner") ) ? puller.GetEntity() : NULL;
+	}
 	const int elapsed = gameLocal.time - spawnArgs.GetInt("reprisal_hook_landed");
 	if ( !player || player->health <= 0 || !CanBeReeled() || gameLocal.time > spawnArgs.GetInt("reprisal_hook_tug") ||
 	     elapsed < 0 || elapsed > 910 || spawnArgs.GetBool("reprisal_hook_stop") ) {

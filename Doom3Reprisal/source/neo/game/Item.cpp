@@ -42,6 +42,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Item.h"
 #include "CampaignHordes.h"
 #include "WorldSpawn.h"
+#include "CoopScenery.h"
 
 /*
 ===============================================================================
@@ -527,7 +528,9 @@ bool idItem::RelocateMapPickup( const idVec3 &previous, const idVec3 &site ) {
 }
 
 void idItem::PlaceWeaponModules() {
-	if ( gameLocal.isMultiplayer ) return;
+	if ( gameLocal.isMultiplayer && !CoopScenery::Host() ) return;
+	// In coop a marine who already owns a module leaves it to the others.
+	const bool shared = CoopScenery::Host();
 	idStr map = gameLocal.GetMapName();
 	map.StripFileExtension();
 
@@ -550,7 +553,7 @@ void idItem::PlaceWeaponModules() {
 	     !gameLocal.world->spawnArgs.GetBool("rp_pit_cluster_placed") &&
 	     gameLocal.FindEntity("drop_floor") && !gameLocal.FindEntity("rp_pit_cluster") ) {
 		const idPlayer *player=gameLocal.GetLocalPlayer();
-		if ( !(player ? player->HasWeaponModule("reprisal_cluster_owned") :
+		if ( shared || !(player ? player->HasWeaponModule("reprisal_cluster_owned") :
 		        gameLocal.persistentPlayerInfo[0].GetBool("reprisal_cluster_owned")) ) {
 			idDict args;
 			args.Set("classname","item_reprisal_barrel_cluster");
@@ -582,7 +585,7 @@ void idItem::PlaceWeaponModules() {
 		const idPlayer *player = gameLocal.GetLocalPlayer();
 		for ( const auto &pickup : bench ) {
 			const idStr name = va( "range_%s", pickup.item );
-			const bool owned = player ? player->HasWeaponModule( pickup.owner ) : gameLocal.persistentPlayerInfo[0].GetBool( pickup.owner );
+			const bool owned = shared ? false : player ? player->HasWeaponModule( pickup.owner ) : gameLocal.persistentPlayerInfo[0].GetBool( pickup.owner );
 			if ( owned || gameLocal.FindEntity( name ) ) continue;
 			const idDict *definition = gameLocal.FindEntityDefDict( pickup.item, false );
 			if ( !definition || MissingModuleWeapon( *definition ) ) continue;
@@ -688,7 +691,7 @@ void idItem::PlaceWeaponModules() {
 			continue;
 		}
 		if ( relay->spawnArgs.GetBool(locker.placed) || gameLocal.FindEntity(locker.name) ||
-		     (player ? player->HasWeaponModule(locker.owner) : gameLocal.persistentPlayerInfo[0].GetBool(locker.owner)) ) continue;
+		     (shared ? false : player ? player->HasWeaponModule(locker.owner) : gameLocal.persistentPlayerInfo[0].GetBool(locker.owner)) ) continue;
 		// Stock supplies and the new pickup unlock on the same delayed keypad relay.
 		idEntity *stock = gameLocal.FindEntity( locker.stock );
 		const bool locked = stock && stock->IsType(idItem::Type) && !static_cast<idItem *>(stock)->canPickUp;
@@ -737,7 +740,10 @@ bool idItem::IsPersonalCoopPickup() const {
 		return false;
 	}
 	return *spawnArgs.GetString( "inv_weapon" ) || spawnArgs.MatchPrefix( "inv_ammo_" ) ||
-		spawnArgs.FindKey( "inv_health" ) || spawnArgs.FindKey( "inv_armor" ) || spawnArgs.GetBool( "reprisal_helmet" );
+		spawnArgs.FindKey( "inv_health" ) || spawnArgs.FindKey( "inv_armor" ) || spawnArgs.GetBool( "reprisal_helmet" ) ||
+		*spawnArgs.GetString( "module_owner" ) || *spawnArgs.GetString( "reprisal_lamp_owner" ) ||
+		spawnArgs.GetBool( "remake_pistol_impact" ) || spawnArgs.GetBool( "reprisal_smg_magazine" ) ||
+		name == "reprisal_mars_armory_shield";
 }
 
 void idItem::RememberCoopClaim( idPlayer *player ) {
