@@ -567,6 +567,9 @@ public:
 	void SaveCoopTransition( const char *map );
 	bool ArchiveCoopWorld( const char *name = "" );
 	void FinishCoopRestore();
+	void StoreCoopEvents();
+	void RestoreCoopEvents();
+	void ClearStoredCoopEvents();
 	void WriteCoopWorldState( idSaveGame &save ) const;
 	void ReadCoopWorldState( idRestoreGame &save );
 	idList<idDict> coopProfiles;

@@ -1083,6 +1083,57 @@ void idGameLocal::ReadCoopWorldState( idRestoreGame &save ) {
 
 // Saved players become identity records. Whoever connects first can take any slot
 // and still receives the state that belongs to their profile.
+// Hidden walls, broken lights, opened lockers and the like reach new clients as saved events.
+// They travel with the world, in the spawn arguments of the worldspawn, so the save format stays the same.
+void idGameLocal::StoreCoopEvents() {
+	ClearStoredCoopEvents();
+	int count = 0;
+	for ( const entityNetEvent_t *event = savedEventQueue.Start(); event; event = event->next ) {
+		idStr text = va( "%d %d %d %d %d ", event->coopId, event->spawnId, event->event, event->time, event->paramsSize );
+		for ( int i = 0; i < event->paramsSize; ++i ) text += va( "%02x", event->paramsBuf[i] );
+		world->spawnArgs.Set( va( "coop_event:%d", count++ ), text );
+	}
+}
+
+void idGameLocal::ClearStoredCoopEvents() {
+	for ( int i = world->spawnArgs.GetNumKeyVals() - 1; i >= 0; --i ) {
+		const idStr key = world->spawnArgs.GetKeyVal( i )->GetKey();
+		if ( !key.Icmpn( "coop_event:", 11 ) ) world->spawnArgs.Delete( key );
+	}
+}
+
+void idGameLocal::RestoreCoopEvents() {
+	int kept = 0, count = 0;
+	savedEventQueue.Init();
+	for ( ; world->spawnArgs.FindKey( va( "coop_event:%d", count ) ); ++count ) {
+		const idStr text = world->spawnArgs.GetString( va( "coop_event:%d", count ) );
+		int coopId, spawnId, id, when, size, used = 0;
+		if ( sscanf( text, "%d %d %d %d %d %n", &coopId, &spawnId, &id, &when, &size, &used ) != 5 ||
+			 size < 0 || size > MAX_EVENT_PARAM_SIZE || text.Length() < used + size * 2 ) continue;
+		idEntity *owner = NULL;
+		for ( idEntity *ent = spawnedEntities.Next(); ent && !owner; ent = ent->spawnNode.Next() ) {
+			if ( GetCoopId( ent ) == coopId && GetSpawnId( ent ) == spawnId ) owner = ent;
+		}
+		// Objectives arrive with the shared PDA records, without repeating their notices.
+		if ( !owner || owner->IsType( idObjective::Type ) || owner->IsType( idObjectiveComplete::Type ) ) continue;
+		entityNetEvent_t *event = savedEventQueue.Alloc();
+		event->coopId = coopId;
+		event->spawnId = spawnId;
+		event->event = id;
+		event->time = when;
+		event->paramsSize = size;
+		for ( int i = 0; i < size; ++i ) {
+			unsigned int value = 0;
+			sscanf( text.c_str() + used + i * 2, "%2x", &value );
+			event->paramsBuf[i] = value;
+		}
+		savedEventQueue.Enqueue( event, idEventQueue::OUTOFORDER_IGNORE );
+		++kept;
+	}
+	ClearStoredCoopEvents();
+	Printf( "COOP world events restored=%d of %d\n", kept, count );
+}
+
 void idGameLocal::FinishCoopRestore() {
 	for ( int i = 0; i < MAX_CLIENTS; ++i ) {
 		if ( entities[i] && entities[i]->IsType( idPlayer::Type ) ) {
@@ -1118,6 +1169,7 @@ void idGameLocal::FinishCoopRestore() {
 			coopentities[i]->snapshotMissingCount[client] = 0;
 		}
 	}
+	RestoreCoopEvents();
 	memset( usercmds, 0, sizeof( usercmds ) );
 	numClients = 0;
 	localClientNum = -1;
@@ -1163,7 +1215,9 @@ bool idGameLocal::ArchiveCoopWorld( const char *name ) {
 		file->WriteInt( playerSlots[i] );
 		file->WriteString( identities[i] );
 	}
+	StoreCoopEvents();
 	SaveGame( file );
+	ClearStoredCoopEvents();
 	file->WriteInt( 0x43574c44 );
 	file->Flush();
 	const int size = file->Length();

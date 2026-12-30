@@ -1601,6 +1601,7 @@ void idGameLocal::ClientProcessReliableMessage( int clientNum, const idBitMsg &m
 			}
 			panelKeys=next;
 			++panelRevision;
+			if ( local ) local->ReplayCoopPanels( records );
 			if(getenv("COOP_CHECK"))Printf("Panel revision %d keys %d\n",panelRevision,next.GetNumKeyVals());
 			break;
 		}

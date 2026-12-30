@@ -54,6 +54,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "physics/Physics_StaticMulti.h" //added for Coop
 
 #include "Entity.h"
+#include "Sound.h"
 
 /*
 ===============================================================================
@@ -4652,6 +4653,11 @@ void idEntity::CS_ActivateTargets(idEntity* activator, int timeActivated) {
 		if (ent->coopNode.InList() || !ent->canBeCsTarget) {
 			continue; //don't try to activate entities that are already coop synced
 		}
+		// A client that joins later repeats old activations. Finished voices and alarms stay silent.
+		if ( ent->IsType( idSound::Type ) && gameLocal.time - timeActivated > 5000 && ent->spawnArgs.GetFloat( "wait" ) <= 0.0f &&
+			 !( ( ent->refSound.parms.soundShaderFlags | ( ent->refSound.shader ? ent->refSound.shader->GetParms()->soundShaderFlags : 0 ) ) & SSF_LOOPING ) ) {
+			continue;
+		}
 		/*
 		if ((idMath::Abs(gameLocal.time - timeActivated) >= SEC2MS(ent->csActivateTargetMaxDelay)) && ent->csActivateTargetMaxDelay != -1) {
 			continue;
@@ -6254,7 +6260,7 @@ bool idEntity::ClientReceiveEvent( int event, int time, const idBitMsg &msg ) {
 		case EVENT_ACTIVATE_TARGETS: {
 			//int activatedTime = msg.ReadInt();
 			//CS_ActivateTargets(this, activatedTime);
-			CS_ActivateTargets(this, gameLocal.time);
+			CS_ActivateTargets(this, time);
 			return true;
 		}
 		case EVENT_SETNETSHADERPARM: {

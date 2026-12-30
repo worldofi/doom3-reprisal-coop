@@ -554,6 +554,7 @@ public:
 	void					GiveObjective( const char *title, const char *text, const char *screenshot );
 	void					CompleteObjective( const char *title );
 	void					ReceiveCoopRecords( const idDict &records );
+	void					ReplayCoopPanels( const idDict &records );
 	void					ShowCoopPickup( int newWeapons, bool health, bool armor, bool ammo, bool weapon );
 #ifdef COOP_TEST
 	void					CoopTestPose( int slot, bool lamp ) { godmode = true; idealWeapon = slot; ownsArmorFlashlight = true; SetArmorFlashlight( lamp ); }
@@ -850,6 +851,7 @@ private:
 	idEntityPtr<idEntity> coopPressedPanel;
 	int coopPressedSlot = 0;
 	bool coopRemotePda = false;
+	bool coopPanelsReplayed = false;	// client: panels used before joining were repeated
 	bool coopHurtPda = false;		// close the PDA in the next new frame
 	void					UpdateWeapon( void );
 	void					UpdateSpectating( void );

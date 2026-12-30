@@ -5388,6 +5388,38 @@ void idPlayer::CompleteObjective( const char *title ) {
 
 /*
 ===============
+idPlayer::ReplayCoopPanels
+
+Repeat earlier clicks on this map's panels, so that a new client sees them as the others do.
+===============
+*/
+void idPlayer::ReplayCoopPanels( const idDict &records ) {
+	if ( coopPanelsReplayed ) return;
+	coopPanelsReplayed = true;
+	for ( const idKeyValue *kv = records.MatchPrefix( "gui:" ); kv; kv = records.MatchPrefix( "gui:", kv ) ) {
+		int index = -1, slot = 0;
+		if ( sscanf( kv->GetKey(), "gui:%d:%d", &index, &slot ) != 2 || index < 0 || index >= MAX_GENTITIES || slot < 1 || slot > 3 ) continue;
+		idEntity *ent = gameLocal.entities[index];
+		renderEntity_t *model = ent && ent->isMapEntity ? ent->GetRenderEntity() : NULL;
+		idUserInterface *gui = model ? model->gui[slot - 1] : NULL;
+		if ( !gui || !gui->IsInteractive() ) continue;
+		int x, y, used;
+		for ( const char *at = kv->GetValue(); sscanf( at, "%d,%d %n", &x, &y, &used ) == 2; at += used ) {
+			gui->SetCursor( x, y );
+			sysEvent_t ev = sys->GenerateMouseMoveEvent( 0, 0 );
+			gui->HandleEvent( &ev, gameLocal.time );
+			ev = sys->GenerateMouseButtonEvent( 1, true );
+			gui->HandleEvent( &ev, gameLocal.time );
+			ev = sys->GenerateMouseButtonEvent( 1, false );
+			gui->HandleEvent( &ev, gameLocal.time );
+		}
+		ent->UpdateVisuals();
+		if ( getenv( "COOP_CHECK" ) ) gameLocal.Printf( "COOP GUI replay %s %s\n", ent->GetName(), kv->GetValue().c_str() );
+	}
+}
+
+/*
+===============
 idPlayer::ShowCoopPickup
 
 Items are given on the server, which has no HUD. Repeat their HUD feedback for the local player.
@@ -6563,6 +6595,12 @@ void idPlayer::CoopGuiInput() {
 	eventSyncVital = true; // Keep matched press and release for the GUI mirror.
 	ServerSendEvent( EVENT_GUI_CLICK, &msg, false, -1 );
 	eventSyncVital = vital;
+	if ( down && onPanel && command && *command && panel->isMapEntity ) {
+		// Remember what the panel reacted to, for late joiners and restored games.
+		const idStr key = va( "coop_gui:%d:%d", panel->entityNumber, coopPressedSlot );
+		idStr clicks = gameLocal.world->spawnArgs.GetString( key );
+		if ( clicks.Length() < 160 ) gameLocal.world->spawnArgs.Set( key, clicks + va( "%d,%d ", int( x ), int( y ) ) );
+	}
 	if ( !down ) coopPressedPanel = NULL;
 	if ( getenv( "COOP_CHECK" ) ) gameLocal.Printf( "COOP GUI %s p=%d down=%d command=%s\n", panel->GetName(), entityNumber, down, command ? command : "" );
 }
@@ -11489,6 +11527,13 @@ void idPlayer::Think( void ) {
 		if ( gameLocal.world->spawnArgs.FindKey( "coop_primary" ) ) records.Set( "primary", gameLocal.world->spawnArgs.GetString( "coop_primary" ) );
 		const int sum=keys.Checksum() ^ records.Checksum();
 		if(!panelSent || panelChecksum!=sum){
+			if ( !panelSent ) {
+				int room = 3000;
+				for ( const idKeyValue *kv = gameLocal.world->spawnArgs.MatchPrefix( "coop_gui:" ); kv && room > 0; kv = gameLocal.world->spawnArgs.MatchPrefix( "coop_gui:", kv ) ) {
+					records.Set( kv->GetKey().c_str() + 5, kv->GetValue() );
+					room -= kv->GetKey().Length() + kv->GetValue().Length();
+				}
+			}
 			byte buf[MAX_GAME_MESSAGE_SIZE];
 			idBitMsg out;
 			out.Init(buf,sizeof(buf)); out.BeginWriting();

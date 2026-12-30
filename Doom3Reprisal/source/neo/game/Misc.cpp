@@ -1136,6 +1136,12 @@ void idAnimated::Restore( idRestoreGame *savefile ) {
 	savefile->ReadJoint( soundJoint );
 	activator.Restore( savefile );
 	savefile->ReadBool( activated );
+
+	// Clients replay the animation when these two differ from a fresh map. Before its first
+	// use the object holds a single frame, which counts as an endless cycle.
+	idAnimBlend *current = animator.CurrentAnim( ANIMCHANNEL_ALL );
+	currentAnimPlaying = current->AnimNum();
+	hasBeenActivated = activated || ( !num_anims && currentAnimPlaying && current->GetCycleCount() != -1 );
 }
 
 /*
