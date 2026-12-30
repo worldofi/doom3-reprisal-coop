@@ -1,0 +1,21 @@
+Doom 3 Reprisal COOP 0.6.0-dev
+The Doom 3 Reprisal campaign for two players. Experimental version.
+
+WHAT YOU NEED
+- Your own DOOM 3 from 2004 (Steam or GOG). The BFG Edition does not work.
+- The archive Doom3Reprisal-2.1.0-Windows-x64.zip from the Reprisal authors.
+- About 4 GB of free space.
+- Optional: hellraiser_addon_v1.rar.
+Both players need the same version.
+
+WHAT SETUP DOES
+It installs the program and prepares a private copy of the game data from your own files. The original game is only read. Firewall settings are not changed.
+
+SAFETY
+Play only on a home network or a private VPN with people you trust. Do not open UDP port 27676 to the internet.
+
+LICENCE
+The program is free software under the GNU GPL version 3 with the additional id Software terms, without any warranty. The text is in COPYING.txt, the complete source code in source.zip and the list of third-party parts in NOTICE.md.
+Game data, music, Reprisal and Hellraiser are not included. Never share the prepared .local folder.
+
+Unofficial fan project, not affiliated with id Software, Bethesda or the Reprisal authors.

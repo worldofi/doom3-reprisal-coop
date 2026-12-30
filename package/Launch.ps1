@@ -13,10 +13,10 @@ if(-not [Environment]::Is64BitOperatingSystem){throw 'Windows x64 is required'}
 if($Menu -and $Mode -eq 'Host'){
  Write-Host "Doom 3 Reprisal COOP 0.6.0-dev | Host | UDP $Port"
  [Net.Dns]::GetHostAddresses([Net.Dns]::GetHostName()) | Where-Object { $_.AddressFamily -eq 'InterNetwork' -and $_.IPAddressToString -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.)' } | ForEach-Object {Write-Host "LAN/VPN: $($_.IPAddressToString)"}
- if((Read-Host 'Mapa: Enter = mars_city2, 1 = zacatek kampane') -eq '1'){$Map='game/mars_city1'}
- $FriendlyFire=(Read-Host 'Poskozeni spoluhrace? Enter = vypnuto, A = zapnuto') -eq 'A'
- $hp=Read-Host 'Minimum HP po smrti (1-200, Enter = 100)'
- if($hp){if($hp -notmatch '^[0-9]{1,3}$' -or [int]$hp -lt 1 -or [int]$hp -gt 200){throw 'Zadejte 1 az 200'};$RespawnHealth=[int]$hp}
+ if((Read-Host 'Map: Enter = mars_city2, 1 = start of the campaign') -eq '1'){$Map='game/mars_city1'}
+ $FriendlyFire=(Read-Host 'Friendly fire? Enter = off, Y = on') -eq 'Y'
+ $hp=Read-Host 'Minimum HP after death (1-200, Enter = 100)'
+ if($hp){if($hp -notmatch '^[0-9]{1,3}$' -or [int]$hp -lt 1 -or [int]$hp -gt 200){throw 'Enter 1 to 200'};$RespawnHealth=[int]$hp}
 }
 if(-not $Address){
  if($Mode -eq 'Host'){$Address=Read-Host 'Host LAN/VPN IPv4 (Enter = local test 127.0.0.1)';if(-not $Address){$Address='127.0.0.1'}}

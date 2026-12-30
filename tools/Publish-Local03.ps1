@@ -12,6 +12,10 @@ $meta | ConvertTo-Json -Depth 10 | Set-Content SOURCES.json
 if($LASTEXITCODE){throw 'Launcher compilation failed'}
 Copy-Item build/Reprisal.exe $dst -Force
 Copy-Item SOURCES.json $dst -Force
+Copy-Item COPYING.txt $dst -Force
+$null=New-Item -ItemType Directory -Force "$dst/bin","$dst/licenses","$dst/coop-assets"
+Copy-Item package/licenses/* "$dst/licenses" -Force
+foreach($dll in "libcurl-4.dll","OpenAL32.dll","SDL2.dll"){Copy-Item "sources/dhewm3-libs/x86_64-w64-mingw32/bin/$dll" "$dst/bin" -Force}
 Get-ChildItem package -File -Force | Copy-Item -Destination $dst -Force
 Copy-Item package/coop-assets/* "$dst/coop-assets" -Recurse -Force
 Copy-Item build/fps75/Release/dhewm3.exe "$dst/bin/ReprisalCoop.exe" -Force

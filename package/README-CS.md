@@ -2,11 +2,13 @@
 
 Experimentální integrační build Reprisal 2.1 + LibreCoop. Cílené testy se dvěma klienty na jednom PC prošly, souvislý průchod kampaní a hra na dvou počítačích zatím ověřené nejsou.
 
-Každý hráč potřebuje vlastní Doom 3 (2004) 1.3.1 a archiv `Doom3Reprisal-2.1.0-Windows-x64.zip`. BFG Edition nenahrazuje klasickou hru. Použijte stejný vývojový balíček na obou počítačích. Vyžadován je Microsoft Visual C++ 2015–2022 Redistributable x64.
+Každý hráč potřebuje vlastní Doom 3 (2004) 1.3.1 a archiv `Doom3Reprisal-2.1.0-Windows-x64.zip`. BFG Edition nenahrazuje klasickou hru. Použijte stejný vývojový balíček na obou počítačích..
+
+**Nejjednodušší je instalátor** `Doom3ReprisalCoop-0.6.0-dev-Setup.exe`: najde Doom 3, zeptá se na archivy a připraví data. Pak pokračujte bodem 3. Postup se ZIPem:
 
 1. Rozbalte balíček do samostatné zapisovatelné složky.
-2. Spusťte `Setup.cmd` a zadejte cestu k vlastní instalaci Doom 3 a k archivu Reprisal 2.1. Původní instalace se pouze čte. Soukromá kopie dat vznikne v `.local/game`; příprava potřebuje přibližně 2 GB volného místa.
-3. Spusťte **Reprisal.exe**. Zvolte rozlišení (výchozí 1920 × 1080), případně okno. Pro založení vyberte vlastní LAN/VPN adresu a klikněte na **ZALOŽIT HRU**. Druhý hráč vyplní stejnou adresu a klikne na **PŘIPOJIT SE**. Pro lokální test lze zvolit 127.0.0.1.
+2. Spusťte `Setup.cmd` a zadejte cestu k vlastní instalaci Doom 3 a k archivu Reprisal 2.1. Původní instalace se pouze čte. Soukromá kopie dat vznikne v `.local/game`; příprava potřebuje přibližně 4 GB volného místa.
+3. Spusťte **Reprisal.exe**. Zvolte rozlišení (výchozí 1920 × 1080), případně okno. Pro založení vyberte vlastní LAN/VPN adresu a klikněte na **HOST GAME**. Druhý hráč vyplní stejnou adresu a klikne na **JOIN GAME**. Pro lokální test lze zvolit 127.0.0.1.
 4. Alternativně hostitel spustí `Host.cmd`, vybere mapu, přátelskou palbu a minimum HP po smrti. Pak zadá svou IPv4 adresu privátní LAN/VPN. Prázdný vstup znamená `127.0.0.1`, tedy test na jednom počítači. Otevře se dedikovaný server a klient hostitele.
 5. Při použití dávkových souborů druhý hráč spustí `Join.cmd` a zadá stejnou adresu hostitele. Hra používá UDP 27676. Pokud Windows požaduje síťové oprávnění, povolujte pouze potřebné privátní rozhraní a důvěryhodné účastníky; tento balíček pravidla firewallu nemění.
 
@@ -33,7 +35,11 @@ Pouze pro důvěryhodnou privátní síť LAN/VPN. Nezpřístupňujte UDP 27676 
 
 ## Omezení
 
-Celá kampaň, bossové a hra na dvou počítačích nejsou ověřené. Testy probíhaly bez zvuku. Balík neobsahuje herní data ani hudbu. Při distribuci přenášejte pouze původní čistý ZIP, nikdy složku .local.
+Celá kampaň, bossové a hra na dvou počítačích nejsou ověřené. Testy probíhaly bez zvuku. Balík neobsahuje herní data ani hudbu. Při distribuci přenášejte pouze původní čistý ZIP nebo instalátor, nikdy složku .local.
+
+## Licence
+
+Program je pod GNU GPL verze 3 s dodatky id Software (COPYING.txt), úplné zdrojové kódy jsou v source.zip. Autoři a licence cizích částí: NOTICE.md.
 
 ## Sestavení
 
@@ -57,11 +63,11 @@ Krátké testy proběhly na jedné stanici se dvěma klienty. Ověřené jsou st
 0.6.0-dev: Setup načte místní D3HDP z base/zzz_pak004–006.pk4, pokud jsou přítomny. Obrazová data zůstanou v .local. Limity serveru g_coopCorpseLimit 32 a g_coopPieceLimit 96. Pro úvod bez pistole zvolte mars_city1. Oba hráči potřebují protokol 1.1059.
 
 ## Pokračování kampaně
-Hostitel má dvě střídající se pozice uložené při přechodu kampaně na další mapu. V launcheru zvolte Nová hra, Pokračovat v poslední hře nebo přímo jednu ze dvou pozic a stiskněte Založit hru. Z příkazové řádky lze použít Launch.ps1 -Mode Host -ResumeSlot -2 pro nejnovější pozici nebo hodnotu 0 či 1 pro konkrétní slot.
+Hostitel má dvě střídající se pozice uložené při přechodu kampaně na další mapu. V launcheru zvolte New game, Continue last game nebo přímo jednu ze dvou pozic a stiskněte HOST GAME. Z příkazové řádky lze použít Launch.ps1 -Mode Host -ResumeSlot -2 pro nejnovější pozici nebo hodnotu 0 či 1 pro konkrétní slot.
 Pokračování začíná na začátku cílové mapy. Ponechte si adresář .local/profiles. Obsahuje identitu hráče i serverové pozice. Hráči se mohou připojit v opačném pořadí.
 
 ## Přenos pozic z 0.5.x
-Po Setup.cmd a před prvním spuštěním zkopírujte složku .local/profiles ze staré verze do nové. Totéž udělá na svém PC i druhý hráč, jinak se mu jeho výbava nepřiřadí. Starou složku ponechte jako zálohu. Pak v launcheru zvolte Pokračovat v poslední hře.
+Po Setup.cmd a před prvním spuštěním zkopírujte složku .local/profiles ze staré verze do nové. Totéž udělá na svém PC i druhý hráč, jinak se mu jeho výbava nepřiřadí. Starou složku ponechte jako zálohu. Pak v launcheru zvolte Continue last game.
 
 ## Ovládání
 Namíříte-li na věc, kterou lze použít, objeví se u zaměřovače klávesa a akce (např. U TAKE CAN). Nápovědu vypíná příkaz konzole coop_useHints 0.

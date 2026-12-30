@@ -95,8 +95,8 @@ internal static class MapCatalog {
             }
             if (String.IsNullOrWhiteSpace(label)) label = System.IO.Path.GetFileName(path).Replace('_', ' ');
             // The game gives both visits of Mars City the same title.
-            if (path == "game/mars_city2") label += " – návrat";
-            string category = campaign ? "Kampaň" : (path.StartsWith("mp/") || path.StartsWith("game/mp/")) ? "Multiplayer" : "Speciální a testovací";
+            if (path == "game/mars_city2") label += " – return";
+            string category = campaign ? "Campaign" : (path.StartsWith("mp/") || path.StartsWith("game/mp/")) ? "Multiplayer" : "Special and test";
             string prefix = campaign ? (++number).ToString("00") + ". " : category == "Multiplayer" ? "MP · " : "Test · ";
             result.Add(new MapChoice(path, prefix + label + " (" + System.IO.Path.GetFileName(path) + ")", category));
         }

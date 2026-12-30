@@ -320,3 +320,12 @@ Protokol je nově 1.1059, oba hráči potřebují stejný balíček. Tento oddí
 - Zvuky štítu nebyly poslechnuty, testy běží bez zvuku. Jiskry při zásahu nebyly zachyceny na snímku.
 - Moduly ve skříňkách nebyly prohlédnuty na každé mapě, zkouška použila moduly položené na zem.
 - Test na dvou počítačích, průchod kampaní a dlouhé regresní testy map neproběhly.
+
+## Licence, instalátor a angličtina (30. 12. 2026)
+
+- Instalátor `Doom3ReprisalCoop-0.6.0-dev-Setup.exe` (Inno Setup 7, bez práv správce) balí jen čistý ZIP. Najde Doom 3 z GOG nebo Steamu, ověří součty archivů Reprisal 2.1.0 a Hellraiser 1.0 a spustí přípravu dat. Není digitálně podepsaný.
+- Spouštěč, dávkové soubory a instalátor jsou v angličtině, přibyl anglický návod `package/README.md`.
+- Přehled autorů a licencí je v `package/NOTICE.md`. Definice a skripty LibreCoopu a licence knihoven jsou nově i v Gitu, dřív byly jen v `dist`.
+- Běhové knihovny Visual C++ si příprava dat bere z hráčova archivu Reprisalu.
+- Ověřeno na jednom PC: čistá instalace s Hellraiserem i bez něj, odmítnutí špatného archivu a složky původní hry, přeinstalace se zachováním dat a uložených her, odinstalace, Host + Join + F5 + F9 z nainstalované kopie. Soubory původní hry se nezměnily (velikosti a časy v `base`).
+- Neověřeno: jiný počítač, Windows 11, Steam verze hry a chování SmartScreenu u staženého instalátoru.

@@ -9,7 +9,7 @@ using System.Linq;
 
 class WorldSave {
  public string Name,Addon;public DateTime Time;
- public override string ToString(){return Name+"  ·  "+Time.ToString("d. M. yyyy H:mm");}
+ public override string ToString(){return Name+"  ·  "+Time.ToString("yyyy-MM-dd HH:mm");}
 }
 
 class Reprisal : Form {
@@ -39,14 +39,14 @@ class Reprisal : Form {
    StartPosition=FormStartPosition.CenterScreen;ClientSize=new Size(500,415);
    Add(new Label{Text="REPRISAL  /  COOP",Font=new Font("Segoe UI",19,FontStyle.Bold),ForeColor=amber},30,18,350,43);
    LabelAt("0.6.0-dev",403,30,75);
-   LabelAt("IPv4 hostitele    ·    vlastní pro založení, vzdálená pro připojení",32,76,455);
+   LabelAt("Host IPv4    ·    your own to host, the host's to join",32,76,455);
    ip=ListAt(32,101,436);ip.DropDownStyle=ComboBoxStyle.DropDown;
    foreach(var a in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==System.Net.NetworkInformation.OperationalStatus.Up).OrderByDescending(n=>n.GetIPProperties().GatewayAddresses.Any(g=>g.Address.AddressFamily==AddressFamily.InterNetwork)).SelectMany(n=>n.GetIPProperties().UnicastAddresses).Select(u=>u.Address).Where(Private))ip.Items.Add(a.ToString());
    if(!ip.Items.Contains("127.0.0.1"))ip.Items.Add("127.0.0.1");
    ip.SelectedIndex=0;
-   LabelAt("Rozlišení",32,143,200);LabelAt("Počáteční mapa hostitele",257,143,220);
+   LabelAt("Resolution",32,143,200);LabelAt("Starting map (host)",257,143,220);
    video=ListAt(32,168,211,"1920 × 1080","1600 × 900","1280 × 720","3840 × 2160");
-   category=ListAt(257,168,211,"Všechny mapy","Kampaň","Speciální a testovací","Multiplayer");
+   category=ListAt(257,168,211,"All maps","Campaign","Special and test","Multiplayer");
    map=ListAt(257,198,211);
    map.DropDownWidth=385;
    try {
@@ -58,25 +58,25 @@ class Reprisal : Form {
      };
      category.SelectedIndexChanged+=refresh;
      refresh(null,EventArgs.Empty);
-     if(maps.Count==0)Shown+=(s,e)=>MessageBox.Show("Chybí herní data, proto je seznam map prázdný. Spusť Setup.cmd a launcher otevři znovu.");
+     if(maps.Count==0)Shown+=(s,e)=>MessageBox.Show("Game data is missing, so the map list is empty. Run Setup.cmd, then open the launcher again.");
    } catch (IOException e) {
-     MessageBox.Show("Katalog map se nepodařilo načíst. "+e.Message);
+     MessageBox.Show("Could not read the map list. "+e.Message);
    } catch (InvalidDataException e) {
-     MessageBox.Show("Poškozený balík herních dat. "+e.Message);
+     MessageBox.Show("A game data package is damaged. "+e.Message);
    }
-   window=Add(new CheckBox{Text="V okně"},32,208,88,29);
-   hellraiser=Add(new CheckBox{Text="Hellraiser"},125,208,120,29);
+   window=Add(new CheckBox{Text="Windowed"},32,208,104,29);
+   hellraiser=Add(new CheckBox{Text="Hellraiser"},140,208,105,29);
    hellraiser.CheckedChanged+=(s,e)=>{
      if(!hellraiser.Checked||File.Exists(Path.Combine(root,@".local\game\Doom3Reprisal\addons\zz_coop_hellraiser.pk4")))return;
      hellraiser.Checked=false;
-     if(MessageBox.Show("Hellraiser v této složce není nainstalovaný. Spustit instalaci? Budeš potřebovat archiv hellraiser_addon_v1.rar. Po dokončení volbu zaškrtni znovu.","Hellraiser",MessageBoxButtons.YesNo)==DialogResult.Yes)
+     if(MessageBox.Show("Hellraiser is not installed in this folder. Install it now? You will need the hellraiser_addon_v1.rar archive. Tick the box again when it is done.","Hellraiser",MessageBoxButtons.YesNo)==DialogResult.Yes)
        try{Process.Start(new ProcessStartInfo(Path.Combine(root,"Hellraiser.cmd")){WorkingDirectory=root,UseShellExecute=true});}catch(Exception x){MessageBox.Show(x.Message);}
    };
-   ff=Add(new CheckBox{Text="Přátelská palba"},257,231,215,29);
-   LabelAt("Minimum HP po smrti",257,269,155);
+   ff=Add(new CheckBox{Text="Friendly fire"},257,231,215,29);
+   LabelAt("Min. HP after death",257,269,155);
    hp=Add(new NumericUpDown{Minimum=1,Maximum=200,Value=100},410,266,58,27);
-   LabelAt("Postup hostitele",32,242,200);
-   save=ListAt(32,266,211,"Nová hra","Pokračovat v poslední hře","Načíst pozici 1","Načíst pozici 2");
+   LabelAt("Host progress",32,242,200);
+   save=ListAt(32,266,211,"New game","Continue last game","Load slot 1","Load slot 2");
    string worlds=Path.Combine(root,@".local\profiles\host\Doom3Reprisal\coop\saves");
    if(Directory.Exists(worlds))
      foreach(var file in new DirectoryInfo(worlds).GetFiles("*.save").Where(f=>f.Extension==".save"&&System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileNameWithoutExtension(f.Name),"^[a-zA-Z0-9_]{1,64}$")).OrderByDescending(f=>f.LastWriteTimeUtc))
@@ -86,9 +86,9 @@ class Reprisal : Form {
      var chosen=save.SelectedItem as WorldSave;
      if(chosen!=null&&chosen.Addon!=null)hellraiser.Checked=chosen.Addon!="";
    };
-   ActionAt("ZALOŽIT HRU",32,amber).Click+=(s,e)=>Run(true);
-   ActionAt("PŘIPOJIT SE",257,steel).Click+=(s,e)=>Run(false);
-   LabelAt("Pouze důvěryhodná LAN nebo soukromá VPN",32,380,445);
+   ActionAt("HOST GAME",32,amber).Click+=(s,e)=>Run(true);
+   ActionAt("JOIN GAME",257,steel).Click+=(s,e)=>Run(false);
+   LabelAt("Trusted LAN or private VPN only",32,380,445);
  }
  // Fourth quoted field of the save description; null in saves made before it existed.
  static string AddonOf(string file){
@@ -104,30 +104,30 @@ class Reprisal : Form {
  }
  void Run(bool host){
    IPAddress a;
-   if(!IPAddress.TryParse(ip.Text.Trim(),out a)||!(Private(a)||a.Equals(IPAddress.Loopback))){MessageBox.Show("Zadej soukromou IPv4 adresu hostitele.");return;}
-   if(host&&!ip.Items.Contains(a.ToString())){MessageBox.Show("Vyber místní adresu síťového adaptéru.");return;}
-   if(!File.Exists(Path.Combine(root,@".local\game\Doom3Reprisal\reprisal_local.pk4"))){MessageBox.Show("Nejdřív spusť Setup.cmd.");return;}
+   if(!IPAddress.TryParse(ip.Text.Trim(),out a)||!(Private(a)||a.Equals(IPAddress.Loopback))){MessageBox.Show("Enter the host's private IPv4 address.");return;}
+   if(host&&!ip.Items.Contains(a.ToString())){MessageBox.Show("Choose an address of this computer.");return;}
+   if(!File.Exists(Path.Combine(root,@".local\game\Doom3Reprisal\reprisal_local.pk4"))){MessageBox.Show("Run Setup.cmd first.");return;}
    string args="-NoProfile -ExecutionPolicy Bypass -File \""+Path.Combine(root,"Launch.ps1")+"\" -Address "+a+" -VideoMode "+new int[]{15,13,9,20}[video.SelectedIndex]+(window.Checked?" -Windowed":"");
    if(host && save.SelectedIndex==0 && map.SelectedItem==null){
-     MessageBox.Show("Vyber mapu z nainstalovaných herních dat.");return;
+     MessageBox.Show("Choose a map from the installed game data.");return;
    }
    args+=host?" -Mode Host -RespawnHealth "+hp.Value+(ff.Checked?" -FriendlyFire":""):" -Mode Join -ProfileName player2";
    if(host && save.SelectedIndex==0)args+=" -Map "+((MapChoice)map.SelectedItem).Path;
    var world=save.SelectedItem as WorldSave;
    if(hellraiser.Checked)args+=" -Hellraiser";
    if(host && world!=null && world.Addon!=null && (world.Addon!="")!=hellraiser.Checked){
-     MessageBox.Show(world.Addon!=""?"Tato pozice potřebuje Hellraiser. Spusť Hellraiser.cmd a volbu zapni.":"Tato pozice vznikla bez Hellraiseru. Volbu vypni.");return;
+     MessageBox.Show(world.Addon!=""?"This save needs Hellraiser. Run Hellraiser.cmd and tick the box.":"This save was made without Hellraiser. Untick the box.");return;
    }
    if(host && world!=null)args+=" -WorldSave "+world.Name;
    else if(host && save.SelectedIndex>0){
      int slot=save.SelectedIndex==1 ? -2 : save.SelectedIndex-2;
      args+=" -ResumeSlot "+slot;
      string saves=Path.Combine(root,@".local\profiles\host\Doom3Reprisal\coop");
-     if(!Directory.Exists(saves)||Directory.GetFiles(saves,slot<0?"transition*.dat":"transition"+slot+".dat").Length==0){MessageBox.Show("Tato pozice zatím nemá uložený přechod mapy.");return;}
+     if(!Directory.Exists(saves)||Directory.GetFiles(saves,slot<0?"transition*.dat":"transition"+slot+".dat").Length==0){MessageBox.Show("This slot has no saved map transition yet.");return;}
    }
    try{
     using(var p=Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"),args){WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true})){
-     string err="Spuštění selhalo. Zkus Host.cmd nebo Join.cmd pro podrobnosti."; p.WaitForExit();if(p.ExitCode!=0){MessageBox.Show(err);return;}
+     string err="The game failed to start. Run Host.cmd or Join.cmd for details."; p.WaitForExit();if(p.ExitCode!=0){MessageBox.Show(err);return;}
     }
     Close();
    }catch(Exception e){MessageBox.Show(e.Message);}

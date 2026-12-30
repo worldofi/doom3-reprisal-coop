@@ -12,6 +12,8 @@ $local=Join-Path $PSScriptRoot '.local'
 $game=Join-Path $local 'game'
 if(Test-Path -LiteralPath $game){throw 'Local game data already exists. Keep it; this installer does not overwrite existing data.'}
 New-Item -ItemType Directory -Force $local | Out-Null
+# Leftovers of an earlier failed run of this script.
+Get-ChildItem -LiteralPath $local -Directory -Force | Where-Object Name -Match '^setup-[0-9a-f]{32}$' | Remove-Item -Recurse -Force
 $stage=Join-Path $local ('setup-'+[guid]::NewGuid().ToString('N'))
 $stageGame=Join-Path $stage 'game'
 $mod=Join-Path $stageGame 'Doom3Reprisal'
@@ -29,6 +31,11 @@ try{
  Extract-Selected $zip 'Doom3Reprisal/reprisal.pk4' (Join-Path $mod 'reprisal.pk4')
  Extract-Selected $zip 'Doom3Reprisal/runtime/D3HDP-Import.exe' (Join-Path $stage 'D3HDP-Import.exe')
  Extract-Selected $zip 'Doom3Reprisal/runtime/import-data.pk4' (Join-Path $stage 'import-data.pk4')
+ # The engine needs the Visual C++ runtime; the release carries a matching one.
+ foreach($dll in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll'){
+  $to=Join-Path $PSScriptRoot "bin\$dll"
+  if(-not(Test-Path -LiteralPath $to)){Extract-Selected $zip "Doom3Reprisal/runtime/$dll" $to}
+ }
 }finally{$zip.Dispose()}
 [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $stage 'import-data.pk4'),$recipes)
 Write-Output 'Generating private local data. Original installation is read only.'
@@ -63,6 +70,7 @@ $resolvedLocal=(Resolve-Path -LiteralPath $local).Path
 if(-not $resolvedStage.StartsWith($resolvedLocal+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Invalid staging boundary'}
 & (Join-Path $PSScriptRoot 'Import-HD.ps1') $Doom3Path $mod
 Move-Item -LiteralPath $resolvedStage -Destination $game
+Remove-Item -LiteralPath $stage -Recurse -Force
 @{version='0.6-dev';reprisal='2.1.0';archiveSHA256=$expected;created=(Get-Date).ToString('o')} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $local 'installed.json') -Encoding UTF8
 Write-Output "Ready: $game"
 Write-Output 'Do not distribute .local: it contains your proprietary game data and personal profiles.'
