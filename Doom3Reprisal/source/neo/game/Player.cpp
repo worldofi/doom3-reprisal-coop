@@ -37,6 +37,7 @@ static const int READHEALTH_DELAY_AFTERDAMAGE = 400;
 static const int SENDDAMAGE_DELAY_MS = 125;
 #include "framework/CampaignSkill.h"
 #include "framework/FileSystem.h"
+#include "CoopPresentation.h"
 #include "MarineHelmet.h"
 #include "../renderer/ModelManager.h"
 #include "idlib/LangDict.h"
@@ -15040,6 +15041,8 @@ bool idPlayer::NeedsIcon( void ) {
 
 void idPlayer::InterpolateRenderView( renderView_t& view ) const
 {
+	if ( gameLocal.isClient && gameLocal.gameType == GAME_COOP && !privateCameraView && view.viewID != entityNumber + 1 &&
+		CoopPresentation::Camera( view ) ) return;
 	const float fraction = RemakeRenderFraction();
 	if ( gameLocal.isClient && gameLocal.gameType == GAME_COOP && view.viewID == entityNumber + 1 &&
 		coopViewCurrent.viewID == view.viewID && coopViewCurrent.frame == gameLocal.framenum ) {

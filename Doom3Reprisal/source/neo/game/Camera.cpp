@@ -311,6 +311,8 @@ bool idCameraView::ClientReceiveEvent( int event, int time, const idBitMsg &msg 
 ===============================================================================
 */
 
+int idCamera::presentTime = -1;
+
 const idEventDef EV_Camera_Start( "start", NULL );
 const idEventDef EV_Camera_Stop( "stop", NULL );
 
@@ -634,7 +636,7 @@ void idCameraAnim::Think( void ) {
 		}
 
 		//int realUserTime = gameLocal.isClient ? gameLocal.clientsideTime :  gameLocal.time;
-		int realUserTime = gameLocal.time;
+		int realUserTime = presentTime >= 0 ? presentTime : gameLocal.time;
 
 		if ( frameRate == USERCMD_HZ ) {
 			frameTime	= realUserTime - starttime;
@@ -687,7 +689,7 @@ void idCameraAnim::GetViewParms( renderView_t *view ) {
 	}
 
 	//int realUserTime = gameLocal.isClient ? gameLocal.clientsideTime :  gameLocal.time;
-	int realUserTime = gameLocal.time;
+	int realUserTime = presentTime >= 0 ? presentTime : gameLocal.time;
 
 	if ( frameRate == USERCMD_HZ ) {
 		frameTime	= realUserTime - starttime;

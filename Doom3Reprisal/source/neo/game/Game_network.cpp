@@ -44,6 +44,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ai/AI.h"
 #include "WorldSpawn.h"
 #include "CampaignMusic.h"
+#include "CoopPresentation.h"
 
 #include "Game_local.h"
 
@@ -1945,6 +1946,7 @@ gameReturn_t idGameLocal::ClientPrediction( int clientNum, const usercmd_t *clie
 	if ( sessionCommand.Length() ) {
 		idStr::Copynz( ret.sessionCommand, sessionCommand, sizeof( ret.sessionCommand ) );
 	}
+	if ( lastPredictFrame && mpGame.IsGametypeCoopBased() ) CoopPresentation::Record();
 	// Each coop client mixes its own local soundtrack from the replicated encounter state.
 	if ( lastPredictFrame && mpGame.IsGametypeCoopBased() ) CampaignMusic::Update(player);
 	return ret;
@@ -2346,6 +2348,7 @@ void idGameLocal::ClientReadSnapshotCoop( int clientNum, int sequence, const int
 	// update the game time
 	framenum = gameFrame;
 	time = gameTime;
+	CoopPresentation::Snapshot( gameTime );
 	previousTime = time - msec;
 	//clientsideTime += msec;
 

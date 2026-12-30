@@ -1832,7 +1832,9 @@ float idAsyncClient::PresentationFraction() {
 	} else {
 		const double elapsed = now - presentationWallTime;
 		const double error = desired - ( presentationTime + elapsed );
-		const double correction = Max( -elapsed * 0.2, Min( elapsed * 0.2, error ) );
+		// Follow drift gently. Chasing every millisecond of packet jitter is visible as judder.
+		const double limit = elapsed * ( fabs( error ) > 8.0 ? 0.2 : 0.03 );
+		const double correction = Max( -limit, Min( limit, error * 0.1 ) );
 		presentationTime += elapsed + correction;
 	}
 	presentationWallTime = now;
@@ -1858,9 +1860,14 @@ void idAsyncClient::RunFrame( bool independentPresent ) {
 
 	gameTimeResidual += msec;
 
-	// Poll without waiting during independent presentation. The fixed-step
-	// prediction loop below still runs only when a game tick is due.
-	do {
+	// Reading a snapshot rewinds the game to server time and only the prediction loop below
+	// brings it back. Between ticks leave packets in the socket, or the frame drawn next
+	// would show the whole world several ticks in the past.
+	const bool tickDue = gameTimeResidual + clientPredictTime >= USERCMD_MSEC;
+	const bool drawOnly = independentPresent && clientState == CS_INGAME && !tickDue;
+
+	// Poll without waiting during independent presentation.
+	if ( !drawOnly ) do {
 
 		do {
 
@@ -1927,12 +1934,15 @@ void idAsyncClient::RunFrame( bool independentPresent ) {
 		cvarSystem->ClearModifiedFlags( CVAR_USERINFO );
 	}
 
-	if ( gameTimeResidual + clientPredictTime >= USERCMD_MSEC ) {
+	// A snapshot read above may shorten the prediction just below one tick. It still has to run.
+	bool catchUp = tickDue && snapshotGameFrame < gameFrame;
+	if ( catchUp || gameTimeResidual + clientPredictTime >= USERCMD_MSEC ) {
 		lastFrameDelta = 0;
 	}
 
 	// generate user commands for the predicted time
-	while ( gameTimeResidual + clientPredictTime >= USERCMD_MSEC ) {
+	while ( catchUp || gameTimeResidual + clientPredictTime >= USERCMD_MSEC ) {
+		catchUp = false;
 
 		// send the user commands of this client to the server
 		SendUsercmdsToServer();

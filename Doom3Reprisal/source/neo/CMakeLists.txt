@@ -933,6 +933,7 @@ set(src_game
 	game/DualWield.cpp
 	game/CampaignMusic.cpp
 	game/MarineHelmet.cpp
+	game/CoopPresentation.cpp
 	game/SpentCasings.cpp
 	game/Actor.cpp
 	game/Camera.cpp

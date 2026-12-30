@@ -401,7 +401,7 @@ public:
 	bool					BreakHeldFireball( idProjectile *ball );
 	bool					AttackInterrupted() const;
 	bool					SuppressWeaponCue( const char *soundKey ) const;
-	void PresentCoopSnapshot( double now );
+	bool SampleCoopMotion( double time, idVec3 &origin, idMat3 &axis ) const;
 	void PlayCombatCue( const idSoundShader *sound, bool pain = false );
 	void PlayCombatCue( const char *key, bool pain = false );
 	bool                    IsCampaignSMGGuard() const;
@@ -759,13 +759,8 @@ protected:
 	void ApplyCoopPose();
 	bool coopNpcPose=false;
 	struct motionSample_t { int time; idVec3 origin; float yaw; };
-	motionSample_t motionSamples[4];
+	motionSample_t motionSamples[12];
 	int motionCount = 0;
-	double motionArrival = 0.0, motionWallTime = 0.0, motionRenderTime = 0.0;
-	idJointMat *motionJoints = NULL;
-	idJointMat *motionHeadJoints = NULL;
-	int motionHeadJointCount = 0;
-	int motionJointCount = 0;
 	void RecordCoopSnapshot();
 	struct combatCue_t { unsigned short serial = 0; int decl = -1; int time = 0; };
 	combatCue_t combatCues[2];

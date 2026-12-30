@@ -485,8 +485,6 @@ idAI::~idAI
 =====================
 */
 idAI::~idAI() {
-	Mem_Free16( motionJoints );
-	Mem_Free16( motionHeadJoints );
 	if ( spawnArgs.FindKey("reprisal_knight_slam") ) StopKnightSlam();
 	if ( cannonSights[0] >= 0 || spawnArgs.FindKey( "reprisal_cannon_start" ) ) CancelCyberCannon();
 	if ( spawnArgs.FindKey( "reprisal_stomp_start" ) ) CancelCyberStomp( false );
@@ -8832,91 +8830,25 @@ void idAI::RecordCoopSnapshot() {
 			motionCount = 0;
 		}
 	}
-	const double now = Sys_MillisecondsPrecise();
-	if ( !motionCount ) {
-		motionRenderTime = time;
-		motionWallTime = now;
-	}
-	if ( motionCount == 4 ) {
-		for ( int i = 0; i < 3; ++i ) motionSamples[i] = motionSamples[i + 1];
+	const int room = sizeof( motionSamples ) / sizeof( motionSamples[0] );
+	if ( motionCount == room ) {
+		for ( int i = 0; i < room - 1; ++i ) motionSamples[i] = motionSamples[i + 1];
 		--motionCount;
 	}
 	motionSamples[motionCount++] = { time, origin, current_yaw };
-	motionArrival = now;
 }
 
-void idAI::PresentCoopSnapshot( double now ) {
-	if ( motionCount < 2 || health <= 0 || af.IsActive() || IsHidden() || GetBindMaster() || GetModelDefHandle() < 0 ) return;
-
-	const double elapsed = now - motionWallTime;
-	motionWallTime = now;
-	const double newest = motionSamples[motionCount - 1].time;
-	const double target = newest - 32.0 + Min( 32.0, now - motionArrival );
-	const double error = target - ( motionRenderTime + elapsed );
-	const double correction = Max( -elapsed * 0.25, Min( elapsed * 0.25, error ) );
-	motionRenderTime = Min( newest, Max( double( motionSamples[0].time ), motionRenderTime + elapsed + correction ) );
+bool idAI::SampleCoopMotion( double time, idVec3 &origin, idMat3 &axis ) const {
+	if ( motionCount < 2 || health <= 0 || af.IsActive() || GetBindMaster() ) return false;
 	int next = 1;
-	while ( next < motionCount - 1 && motionSamples[next].time < motionRenderTime ) ++next;
-	const motionSample_t &from = motionSamples[next - 1];
-	const motionSample_t &to = motionSamples[next];
-	const float fraction = idMath::ClampFloat( 0.0f, 1.0f, float( ( motionRenderTime - from.time ) / ( to.time - from.time ) ) );
-	static const bool measure = getenv( "COOP_NPC_STATS" ) != NULL;
-	if ( measure && fraction > 0.0f && fraction < 1.0f && ( from.origin != to.origin || from.yaw != to.yaw ) ) {
-		static double lastReport = -1000.0;
-		if ( now - lastReport >= 1000.0 ) {
-			gameLocal.Printf( "NPC_INTERP entity=%d span=%d phase=%.2f\n", entityNumber, to.time - from.time, fraction );
-			lastReport = now;
-		}
-	}
-
-	renderEntity_t pose = renderEntity;
-	idVec3 origin;
+	while ( next < motionCount - 1 && motionSamples[next].time < time ) ++next;
+	const motionSample_t &from = motionSamples[next - 1], &to = motionSamples[next];
+	const float fraction = idMath::ClampFloat( 0.0f, 1.0f, float( ( time - from.time ) / ( to.time - from.time ) ) );
 	origin.Lerp( from.origin, to.origin, fraction );
 	const float yaw = from.yaw + fraction * idMath::AngleNormalize180( to.yaw - from.yaw );
-	pose.axis = idAngles( 0, yaw, 0 ).ToMat3() * GetPhysics()->GetAxis();
-	pose.origin = origin + modelOffset * pose.axis;
-
-	if ( pose.numJoints > 0 ) {
-		if ( motionJointCount != pose.numJoints ) {
-			Mem_Free16( motionJoints );
-			motionJoints = static_cast<idJointMat *>( Mem_Alloc16( pose.numJoints * sizeof( idJointMat ) ) );
-			motionJointCount = pose.numJoints;
-		}
-		if ( animator.SamplePresentationJoints( int( motionRenderTime ), motionJoints ) ) pose.joints = motionJoints;
-	}
-	gameRenderWorld->UpdateEntityDef( GetModelDefHandle(), &pose );
-
-	// Rebase directly bound render models on the same visual joint.
-	auto presentAttachment = [&]( idEntity *part ) {
-		if ( !part || part->GetBindMaster() != this || part->IsHidden() || part->GetModelDefHandle() < 0 ) return;
-		renderEntity_t attached = *part->GetRenderEntity();
-		idVec3 before = renderEntity.origin, after = pose.origin;
-		idMat3 fromAxis = renderEntity.axis, toAxis = pose.axis;
-		const jointHandle_t joint = part->GetBindJoint();
-		if ( joint >= 0 && joint < pose.numJoints && renderEntity.joints && pose.joints ) {
-			before += renderEntity.joints[joint].ToVec3() * fromAxis;
-			after += pose.joints[joint].ToVec3() * toAxis;
-			fromAxis = renderEntity.joints[joint].ToMat3() * fromAxis;
-			toAxis = pose.joints[joint].ToMat3() * toAxis;
-		}
-		const idMat3 delta = fromAxis.Transpose() * toAxis;
-		attached.origin = after + ( attached.origin - before ) * delta;
-		attached.axis *= delta;
-		if ( part == head.GetEntity() && attached.numJoints > 0 ) {
-			if ( motionHeadJointCount != attached.numJoints ) {
-				Mem_Free16( motionHeadJoints );
-				motionHeadJoints = static_cast<idJointMat *>( Mem_Alloc16( attached.numJoints * sizeof( idJointMat ) ) );
-				motionHeadJointCount = attached.numJoints;
-			}
-			if ( head.GetEntity()->GetAnimator()->SamplePresentationJoints( int( motionRenderTime ), motionHeadJoints ) ) attached.joints = motionHeadJoints;
-		}
-		gameRenderWorld->UpdateEntityDef( part->GetModelDefHandle(), &attached );
-	};
-	presentAttachment( head.GetEntity() );
-	for ( int i = 0; i < attachments.Num(); ++i ) {
-		idEntity *part = attachments[i].ent.GetEntity();
-		if ( part != head.GetEntity() ) presentAttachment( part );
-	}
+	axis = idAngles( 0, yaw, 0 ).ToMat3() * GetPhysics()->GetAxis();
+	origin += modelOffset * axis;
+	return true;
 }
 
 void idAI::Present( void ) {

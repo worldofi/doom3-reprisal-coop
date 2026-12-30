@@ -52,6 +52,7 @@ public:
 
 	void					Spawn( void );
 	virtual void			GetViewParms( renderView_t *view ) = 0;
+	static int				presentTime;	// display time between ticks, or -1
 	virtual renderView_t *	GetRenderView();
 	virtual void			Stop( void ){} ;
 };

@@ -53,6 +53,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "CampaignMusic.h"
 #include "Mover.h"
 #include "MoverPresentation.h"
+#include "CoopPresentation.h"
 #include "ai/CyberStompPose.h"
 #include "CyberStompFx.h"
 #include "SpentCasings.h"
@@ -2943,6 +2944,7 @@ idGameLocal::MapClear
 */
 void idGameLocal::MapClear( bool clearClients ) {
 	MoverPresentation::Clear();
+	CoopPresentation::Clear();
 	int i;
 
 	for( i = ( clearClients ? 0 : MAX_CLIENTS ); i < MAX_GENTITIES; i++ ) {
@@ -4187,12 +4189,7 @@ makes rendering and sound system calls
 */
 bool idGameLocal::Draw( int clientNum ) {
 	if ( isMultiplayer ) {
-		if ( isClient && gameType == GAME_COOP ) {
-			const double now = Sys_MillisecondsPrecise();
-			for ( idEntity *ent = snapshotEntities.Next(); ent; ent = ent->snapshotNode.Next() ) {
-				if ( ent->IsType( idAI::Type ) ) static_cast<idAI *>( ent )->PresentCoopSnapshot( now );
-			}
-		}
+		if ( isClient && gameType == GAME_COOP ) CoopPresentation::Draw();
 		return mpGame.Draw( clientNum );
 	}
 
