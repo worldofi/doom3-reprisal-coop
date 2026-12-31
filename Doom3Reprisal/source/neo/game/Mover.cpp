@@ -1640,6 +1640,10 @@ void idMover::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	physicsObj.ReadFromSnapshot( msg );
 	move.stage = (moveStage_t) msg.ReadBits( 3 );
 	rot.stage = (moveStage_t) msg.ReadBits( 3 );
+	// The stage names the next step. Without this the car stops at every change until the server reports it.
+	const extrapolation_t motion = physicsObj.GetLinearExtrapolationType();
+	physicsObj.SetCoasting( gameLocal.isClient && ( ( motion == EXTRAPOLATION_ACCELLINEAR && ( move.stage == LINEAR_STAGE || move.stage == DECELERATION_STAGE ) ) ||
+		( motion == EXTRAPOLATION_LINEAR && move.stage == DECELERATION_STAGE ) ) );
 	ReadBindFromSnapshot( msg );
 	ReadGUIFromSnapshot( msg );
 

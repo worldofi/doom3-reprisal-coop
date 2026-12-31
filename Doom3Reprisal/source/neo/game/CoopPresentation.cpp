@@ -334,6 +334,19 @@ void Draw() {
 		// Bindings may have changed since the tick; the new team is listed by the next one.
 		if ( root && !root->GetBindMaster() ) DrawTeam( root, cinematic );
 	}
+#ifdef COOP_TEST
+	if ( clocks && gameLocal.GetLocalPlayer() && gameLocal.GetLocalPlayer()->GetRenderView() ) {
+		renderView_t view = *gameLocal.GetLocalPlayer()->GetRenderView();
+		gameLocal.GetLocalPlayer()->InterpolateRenderView( view );
+		for ( int i = 0; i < roots.Num(); ++i ) {
+			idEntity *root = gameLocal.entities[roots[i]];
+			if ( !root || !root->IsType( idElevator::Type ) ) continue;
+			idStr line = va( "LIFT %.3f %.3f", lastWall, view.vieworg.z );
+			for ( idEntity *part = root; part; part = part->GetNextTeamEntity() ) if ( Drawable( part ) ) line += va( " %s=%.3f", part->GetName(), Track( part ).drawn == drawCount ? Track( part ).origin.z : part->GetRenderEntity()->origin.z );
+			gameLocal.Printf( "%s\n", line.c_str() );
+		}
+	}
+#endif
 }
 
 const idJointMat *Shown( idEntity &ent, idVec3 &origin, idMat3 &axis ) {

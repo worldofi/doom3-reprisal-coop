@@ -245,8 +245,17 @@ void PresentWearers( idPlayer &local ) {
 		}
 		idVec3 origin;
 		idMat3 axis;
-		if ( !player.spawnArgs.GetBool( collected ) || !player.spawnArgs.GetBool( owned ) || e->IsHidden() || e->GetModelDefHandle() < 0 ||
-		     !e->GetJointWorldTransform( w.head, gameLocal.time, origin, axis ) ) {
+		bool posed;
+		if ( gameLocal.isMultiplayer ) {
+			// Sit on the head that is on display. It trails the tick, so a helmet at the tick pose slides about on it.
+			const idJointMat *joints = CoopPresentation::Shown( *e, origin, axis );
+			posed = joints && w.head < e->GetRenderEntity()->numJoints;
+			if ( posed ) {
+				origin += joints[w.head].ToVec3() * axis;
+				axis = joints[w.head].ToMat3() * axis;
+			}
+		} else posed = e->GetJointWorldTransform( w.head, gameLocal.time, origin, axis );
+		if ( !player.spawnArgs.GetBool( collected ) || !player.spawnArgs.GetBool( owned ) || e->IsHidden() || e->GetModelDefHandle() < 0 || !posed ) {
 			Free( w.handle );
 			w.weathered = 0;
 			continue;

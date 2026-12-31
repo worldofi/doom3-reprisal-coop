@@ -112,6 +112,8 @@ idPhysics_Parametric::idPhysics_Parametric( void ) {
 	current.snapshotOrigin.Zero();  //added for coop
 	current.snapshotAngles.Zero();  //added for coop
 	current.snapshotAxis.Identity();  //added for coop
+	current.snapshotLocalOrigin.Zero();
+	current.snapshotLocalAngles.Zero();
 	current.linearExtrapolation.Init( 0, 0, vec3_zero, vec3_zero, vec3_zero, EXTRAPOLATION_NONE );
 	current.angularExtrapolation.Init( 0, 0, ang_zero, ang_zero, ang_zero, EXTRAPOLATION_NONE );
 	current.linearInterpolation.Init( 0, 0, 0, 0, vec3_zero, vec3_zero );
@@ -129,6 +131,7 @@ idPhysics_Parametric::idPhysics_Parametric( void ) {
 
 	hasMaster = false;
 	isOrientated = false;
+	coasting = false;
 }
 
 /*
@@ -601,6 +604,8 @@ bool idPhysics_Parametric::Evaluate( int timeStepMSec, int endTimeMSec ) {
 		current.localOrigin += current.linearInterpolation.GetCurrentValue( endTimeMSec );
 	} else {
 		current.localOrigin += current.linearExtrapolation.GetCurrentValue( endTimeMSec );
+		const float beyond = endTimeMSec - current.linearExtrapolation.GetEndTime();
+		if ( coasting && beyond > 0.0f ) current.localOrigin += current.linearExtrapolation.GetSpeed() * ( Min( beyond, 200.0f ) * 0.001f );
 	}
 
 	if ( current.angularInterpolation.GetDuration() != 0 ) {
@@ -629,9 +634,14 @@ bool idPhysics_Parametric::Evaluate( int timeStepMSec, int endTimeMSec ) {
 	}
 
 	if ( hasMaster && gameLocal.mpGame.IsGametypeCoopBased() && gameLocal.isClient && self && self->IsBoundToMover() && self->GetTeamMaster() != self && firstSnapshotReceived) {
-		current.origin = current.snapshotOrigin;  //added for coop
-		current.angles = current.snapshotAngles;  //added for coop
-		current.axis = current.snapshotAxis;  //added for coop
+		// The master is predicted. Follow it with the pose the server last gave relative to it;
+		// the absolute one is a snapshot old and tears lift doors away from their car.
+		current.localOrigin = current.snapshotLocalOrigin;
+		current.localAngles = current.snapshotLocalAngles;
+		current.origin = masterOrigin + ( masterAxis.IsRotated() ? current.localOrigin * masterAxis : current.localOrigin );
+		current.axis = current.localAngles.ToMat3();
+		if ( isOrientated && masterAxis.IsRotated() ) current.axis *= masterAxis;
+		current.angles = current.axis.ToAngles();
 	}
 	if ( isPusher ) {
 
@@ -656,7 +666,7 @@ bool idPhysics_Parametric::Evaluate( int timeStepMSec, int endTimeMSec ) {
 
 	current.time = endTimeMSec;
 
-	if ( TestIfAtRest() ) {
+	if ( !coasting && TestIfAtRest() ) {
 		Rest();
 	}
 
@@ -1256,6 +1266,8 @@ void idPhysics_Parametric::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	current.snapshotOrigin = current.origin;  //added for coop
 	current.snapshotAngles = current.angles;  //added for coop
 	current.snapshotAxis = current.axis;  //added for coop
+	current.snapshotLocalOrigin = current.localOrigin;
+	current.snapshotLocalAngles = current.localAngles;
 
 	if ( clipModel ) {
 		clipModel->Link( gameLocal.clip, self, 0, current.origin, current.axis );

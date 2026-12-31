@@ -56,6 +56,8 @@ typedef struct parametricPState_s {
 	idVec3									snapshotOrigin;			// added for coop fix
 	idAngles								snapshotAngles;			// added for coop fix
 	idMat3									snapshotAxis;			// added for coop fix
+	idVec3									snapshotLocalOrigin;	// pose relative to the master, as the server has it
+	idAngles								snapshotLocalAngles;
 	idVec3									localOrigin;			// local origin
 	idAngles								localAngles;			// local angles
 	idExtrapolate<idVec3>					linearExtrapolation;	// extrapolation based description of the position over time
@@ -71,6 +73,8 @@ class idPhysics_Parametric : public idPhysics_Base {
 
 public:
 	CLASS_PROTOTYPE( idPhysics_Parametric );
+
+	void					SetCoasting( bool on ) { coasting = on; }
 
 							idPhysics_Parametric( void );
 							~idPhysics_Parametric( void );
@@ -175,6 +179,7 @@ private:
 	// master
 	bool					hasMaster;
 	bool					isOrientated;
+	bool					coasting;				// client only: the next stage of the move is still on its way
 	bool					firstSnapshotReceived; //dirty shitty hack
 
 private:

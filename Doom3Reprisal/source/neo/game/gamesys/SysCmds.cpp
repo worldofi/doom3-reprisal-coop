@@ -2527,6 +2527,11 @@ static void Cmd_CoopTestState_f( const idCmdArgs &args ) {
 		}
 		return;
 	}
+	if ( !idStr::Icmp( args.Argv( 1 ), "floor" ) ) {
+		idEntity *ent = gameLocal.FindEntity( args.Argv( 2 ) );
+		if ( ent ) ent->ProcessEvent( idEventDef::FindEvent( "gotoFloor" ), atoi( args.Argv( 3 ) ) );
+		return;
+	}
 	if ( !idStr::Icmp( args.Argv( 1 ), "fire" ) ) {
 		idEntity *ent = gameLocal.FindEntity( args.Argv( 2 ) );
 		idEntity *by = gameLocal.entities[0] ? gameLocal.entities[0] : gameLocal.world;
