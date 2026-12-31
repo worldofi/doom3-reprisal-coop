@@ -38,7 +38,7 @@ class Reprisal : Form {
    AutoScaleMode=AutoScaleMode.Dpi;FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
    StartPosition=FormStartPosition.CenterScreen;ClientSize=new Size(500,415);
    Add(new Label{Text="REPRISAL  /  COOP",Font=new Font("Segoe UI",19,FontStyle.Bold),ForeColor=amber},30,18,350,43);
-   LabelAt("0.6.0-dev",403,30,75);
+   LabelAt("0.6.1-dev",403,30,75);
    LabelAt("Host IPv4    ·    your own to host, the host's to join",32,76,455);
    ip=ListAt(32,101,436);ip.DropDownStyle=ComboBoxStyle.DropDown;
    foreach(var a in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==System.Net.NetworkInformation.OperationalStatus.Up).OrderByDescending(n=>n.GetIPProperties().GatewayAddresses.Any(g=>g.Address.AddressFamily==AddressFamily.InterNetwork)).SelectMany(n=>n.GetIPProperties().UnicastAddresses).Select(u=>u.Address).Where(Private))ip.Items.Add(a.ToString());
@@ -107,6 +107,8 @@ class Reprisal : Form {
    if(!IPAddress.TryParse(ip.Text.Trim(),out a)||!(Private(a)||a.Equals(IPAddress.Loopback))){MessageBox.Show("Enter the host's private IPv4 address.");return;}
    if(host&&!ip.Items.Contains(a.ToString())){MessageBox.Show("Choose an address of this computer.");return;}
    if(!File.Exists(Path.Combine(root,@".local\game\Doom3Reprisal\reprisal_local.pk4"))){MessageBox.Show("Run Setup.cmd first.");return;}
+   var pack=new FileInfo(Path.Combine(root,@".local\game\Doom3Reprisal\reprisal.pk4"));
+   if(!pack.Exists||pack.Length!=114830808){MessageBox.Show("The game data does not come from Reprisal 2.1.0. Run Setup.cmd to prepare it again. Saved games are kept.");return;}
    string args="-NoProfile -ExecutionPolicy Bypass -File \""+Path.Combine(root,"Launch.ps1")+"\" -Address "+a+" -VideoMode "+new int[]{15,13,9,20}[video.SelectedIndex]+(window.Checked?" -Windowed":"");
    if(host && save.SelectedIndex==0 && map.SelectedItem==null){
      MessageBox.Show("Choose a map from the installed game data.");return;

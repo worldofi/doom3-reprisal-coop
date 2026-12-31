@@ -11,7 +11,7 @@
 $ErrorActionPreference='Stop'
 if(-not [Environment]::Is64BitOperatingSystem){throw 'Windows x64 is required'}
 if($Menu -and $Mode -eq 'Host'){
- Write-Host "Doom 3 Reprisal COOP 0.6.0-dev | Host | UDP $Port"
+ Write-Host "Doom 3 Reprisal COOP 0.6.1-dev | Host | UDP $Port"
  [Net.Dns]::GetHostAddresses([Net.Dns]::GetHostName()) | Where-Object { $_.AddressFamily -eq 'InterNetwork' -and $_.IPAddressToString -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.)' } | ForEach-Object {Write-Host "LAN/VPN: $($_.IPAddressToString)"}
  if((Read-Host 'Map: Enter = mars_city2, 1 = start of the campaign') -eq '1'){$Map='game/mars_city1'}
  $FriendlyFire=(Read-Host 'Friendly fire? Enter = off, Y = on') -eq 'Y'
@@ -30,6 +30,7 @@ if(-not $private){throw 'This build is limited to loopback, private LAN and priv
 if($Port -eq $ClientPort){throw 'Server and local client must use different ports'}
 $game=Join-Path $PSScriptRoot '.local\game'
 if(-not(Test-Path -LiteralPath (Join-Path $game 'Doom3Reprisal\reprisal_local.pk4'))){throw 'Run Setup.cmd first'}
+if((Get-Item -LiteralPath (Join-Path $game 'Doom3Reprisal\reprisal.pk4')).Length -ne 114830808){throw 'The game data does not come from Reprisal 2.1.0. Run Setup.cmd to prepare it again.'}
 # An installation set up by an earlier package lacks the newer COOP looks.
 $looks=Join-Path $PSScriptRoot 'coop-assets\skins'
 if(Test-Path -LiteralPath $looks){

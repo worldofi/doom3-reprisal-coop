@@ -1,10 +1,10 @@
-﻿# Doom 3 Reprisal COOP 0.6.0-dev — Windows x64
+﻿# Doom 3 Reprisal COOP 0.6.1-dev — Windows x64
 
 Experimentální integrační build Reprisal 2.1 + LibreCoop. Cílené testy se dvěma klienty na jednom PC prošly, souvislý průchod kampaní a hra na dvou počítačích zatím ověřené nejsou.
 
 Každý hráč potřebuje vlastní Doom 3 (2004) 1.3.1 a archiv `Doom3Reprisal-2.1.0-Windows-x64.zip`. BFG Edition nenahrazuje klasickou hru. Použijte stejný vývojový balíček na obou počítačích..
 
-**Nejjednodušší je instalátor** `Doom3ReprisalCoop-0.6.0-dev-Setup.exe`: najde Doom 3, zeptá se na archivy a připraví data. Pak pokračujte bodem 3. Postup se ZIPem:
+**Nejjednodušší je instalátor** `Doom3ReprisalCoop-0.6.1-dev-Setup.exe`: najde Doom 3, zeptá se na archivy a připraví data. Pak pokračujte bodem 3. Postup se ZIPem:
 
 1. Rozbalte balíček do samostatné zapisovatelné složky.
 2. Spusťte `Setup.cmd` a zadejte cestu k vlastní instalaci Doom 3 a k archivu Reprisal 2.1. Původní instalace se pouze čte. Soukromá kopie dat vznikne v `.local/game`; příprava potřebuje přibližně 4 GB volného místa.
@@ -27,9 +27,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Launch.ps1 -Mode Host -Add
 Výchozí mapa `game/mars_city2` slouží k bojovému testu. Pro úvod kampaně použijte `game/mars_city1`; úvodní scény nejsou plně otestované. Profil hostitele je `.local/profiles/host`, hráčů `.local/profiles/player1` a `player2`. Diagnostika je v `dhewm3log.txt` a `stderr.txt`. Konzolový příkaz `coopStatus` vypíše hráče, jejich souřadnice, zdraví a počty AI. Pro přeskočení na jinou mapu v konzoli serveru nastavte `si_map game/nazev` a spusťte `serverMapRestart`; to je administrativní test, nikoli ověřený přechod kampaní.
 
 
-## Nastavení 0.6.0-dev
+## Nastavení 0.6.1-dev
 
-Oba hráči musí mít verzi 0.6.0-dev s protokolem 1.1059. Rozbalujte vždy do nové složky. Pro začátek kampaně zadejte v nabídce hostitele 1. Enter zvolí bojovou mapu mars_city2. Výchozí přátelská palba je vypnutá a minimum při návratu po smrti je 100 HP. Volby serveru jsou si_coopFriendlyFire (0 nebo 1) a si_coopRespawnHealth (1 až 200). Volba minimálního zdraví nenahrazuje počáteční zdraví při vstupu do mapy. Příkaz checkpoint add ukládá pozici živého hráče na zemi pro aktuální mapu.
+Oba hráči musí mít verzi 0.6.1-dev s protokolem 1.1060. Rozbalujte vždy do nové složky. Pro začátek kampaně zadejte v nabídce hostitele 1. Enter zvolí bojovou mapu mars_city2. Výchozí přátelská palba je vypnutá a minimum při návratu po smrti je 100 HP. Volby serveru jsou si_coopFriendlyFire (0 nebo 1) a si_coopRespawnHealth (1 až 200). Volba minimálního zdraví nenahrazuje počáteční zdraví při vstupu do mapy. Příkaz checkpoint add ukládá pozici živého hráče na zemi pro aktuální mapu.
 
 Pouze pro důvěryhodnou privátní síť LAN/VPN. Nezpřístupňujte UDP 27676 na internetu. Síťový kód Doom 3 má známá rizika. Předchozí verzi si ponechte, dokud novou nevyzkoušíte. Při chybě najdete logy a případné minidumpy v .local/profiles/host nebo .local/profiles/player1 či player2. Výpisy paměti mohou obsahovat soukromá data, nezveřejňujte je.
 
@@ -54,13 +54,13 @@ cmake --build build --config Release --target dhewm3 dhewm3ded --parallel 8
 Společná nabídka je samostatný spouštěč před startem enginu. Dávkové soubory volí 1080p na celou obrazovku. Krátká zkouška v okně prokázala střelbu z obou pistolí, kryt, časové okno parry, příznak modulu pistole a úroveň vylepšení. Výbava byla přidělena testem. Nejde o ověření všech způsobů získání výbavy v kampani.
 
 
-## Menu ve hře a ověření 0.6.0-dev
+## Menu ve hře a ověření 0.6.1-dev
 
 Esc otevírá nabídku Reprisalu. Je-li otevřené PDA, první Esc ho zavře. V nastavení obrazu vyberte 1920 × 1080 nebo jiné rozlišení. Při dalším spuštění má přednost volba ve spouštěči. Původní síťové menu je dostupné podržením Tab a stisknutím Esc. Hra na serveru během nastavení pokračuje.
 
-Krátké testy proběhly na jedné stanici se dvěma klienty. Ověřené jsou stavy v síti a seznam rozlišení, ruční kontrola vzhledu animací a nabídek zbývá. Používejte pouze soukromou LAN nebo VPN. Protokol 1.1059 není kompatibilní se staršími buildy.
+Krátké testy proběhly na jedné stanici se dvěma klienty. Ověřené jsou stavy v síti a seznam rozlišení, ruční kontrola vzhledu animací a nabídek zbývá. Používejte pouze soukromou LAN nebo VPN. Protokol 1.1060 není kompatibilní se staršími buildy.
 
-0.6.0-dev: Setup načte místní D3HDP z base/zzz_pak004–006.pk4, pokud jsou přítomny. Obrazová data zůstanou v .local. Limity serveru g_coopCorpseLimit 32 a g_coopPieceLimit 96. Pro úvod bez pistole zvolte mars_city1. Oba hráči potřebují protokol 1.1059.
+0.6.1-dev: Setup načte místní D3HDP z base/zzz_pak004–006.pk4, pokud jsou přítomny. Obrazová data zůstanou v .local. Limity serveru g_coopCorpseLimit 32 a g_coopPieceLimit 96. Pro úvod bez pistole zvolte mars_city1. Oba hráči potřebují protokol 1.1060.
 
 ## Pokračování kampaně
 Hostitel má dvě střídající se pozice uložené při přechodu kampaně na další mapu. V launcheru zvolte New game, Continue last game nebo přímo jednu ze dvou pozic a stiskněte HOST GAME. Z příkazové řádky lze použít Launch.ps1 -Mode Host -ResumeSlot -2 pro nejnovější pozici nebo hodnotu 0 či 1 pro konkrétní slot.

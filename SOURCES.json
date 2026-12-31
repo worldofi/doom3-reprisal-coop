@@ -6,7 +6,7 @@
     "releaseSHA256": "2575B772F287B60D69340AC528746327954C195113362E30AA3D6B1ED19A491E",
     "kitSHA256": "4E5B93453B26735B3E23399CFA10600BDC8F172D26E2163D6BA266D95870A673",
     "baselineCommit": "1e7d0e1627d99fb1dac83059d1936f3e1fb639ee",
-    "integrationCommit": "30c76e88308c6c304e19909c31ac118588ad025b"
+    "integrationCommit": "f231855179cf2384e69848ec6c6f17f4b9ca0ea5"
   },
   "librecoop": {
     "commit": "6d262d28501e41fe06a58853c1268a5df494fc94",
@@ -24,9 +24,9 @@
     "commit": "ad837f9b1ba70bf6e38e61fd8eb242f2f09d1a2a",
     "url": "https://github.com/dhewm/dhewm3-sdk"
   },
-  "protocol": "1.1059",
+  "protocol": "1.1060",
   "status": "experimental; incomplete feature integration",
   "build": "MSVC 19.44 / VS2022 / Windows SDK 10.0.26100.0 / x64 Release",
   "music": "No soundtrack files in distribution",
-  "created": "2026-12-30T18:05:11.4844108+01:00"
+  "created": "2026-12-31T23:47:04.6617016+01:00"
 }

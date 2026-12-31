@@ -2,7 +2,7 @@
 #ifndef Stage
   #error Run tools/Build-Installer.ps1
 #endif
-#define Ver "0.6.0-dev"
+#define Ver "0.6.1-dev"
 #define ReprisalSHA "2575b772f287b60d69340ac528746327954c195113362e30aa3d6b1ed19a491e"
 #define HellraiserSHA "f306374e345ae2bff77e7bbab0a2a72eaebcbc5f9da0bc3132c61fff106844b9"
 
@@ -11,7 +11,7 @@ AppId={{6E0B2B53-5D0B-4B0C-9C0E-2F6C7D9A41C6}
 AppName=Doom 3 Reprisal COOP
 AppVersion={#Ver}
 AppPublisher=Doom 3 Reprisal COOP (unofficial fan project)
-VersionInfoVersion=0.6.0.0
+VersionInfoVersion=0.6.1.0
 ; A path without the user name: the engine is not tested with accented folders.
 DefaultDirName={sd}\Games\Doom 3 Reprisal COOP
 DisableDirPage=no
@@ -67,9 +67,12 @@ var
   ModPage: TInputFileWizardPage;
   Failure, LastLine: String;
 
+{ Only data made from Reprisal 2.1.0 counts; older data is prepared again. }
 function HasData: Boolean;
+var Size: Int64;
 begin
-  Result := FileExists(ExpandConstant('{app}\.local\game\Doom3Reprisal\reprisal_local.pk4'));
+  Result := FileExists(ExpandConstant('{app}\.local\game\Doom3Reprisal\reprisal_local.pk4')) and
+    FileSize64(ExpandConstant('{app}\.local\game\Doom3Reprisal\reprisal.pk4'), Size) and (Size = 114830808);
 end;
 
 function IsClassicDoom(Dir: String): Boolean;

@@ -1,15 +1,17 @@
 # Doom 3 Reprisal COOP
 
-Two players together in the [Doom 3 Reprisal](https://www.moddb.com/mods/doom-3-reprisal) 2.1 campaign. Based on the Reprisal engine (dhewm3) and the network code of [LibreCoop](https://github.com/Stradex/librecoop). Windows x64, version **0.6.0-dev**, experimental.
+Two players together in the [Doom 3 Reprisal](https://www.moddb.com/mods/doom-3-reprisal) 2.1 campaign. Based on the Reprisal engine (dhewm3) and the network code of [LibreCoop](https://github.com/Stradex/librecoop). Windows x64, version **0.6.1-dev**, experimental.
 
 *Česky: neoficiální COOP pro dva hráče. Český návod je v [package/README-CS.md](package/README-CS.md).*
 
 ## Install
 1. Get your own DOOM 3 from 2004 (not the BFG Edition) and `Doom3Reprisal-2.1.0-Windows-x64.zip` from the Reprisal authors. Hellraiser (`hellraiser_addon_v1.rar`) is optional.
-2. Run `Doom3ReprisalCoop-0.6.0-dev-Setup.exe`. It prepares a private copy of the data, about 3.5 GB. The original game is only read.
+2. Run `Doom3ReprisalCoop-0.6.1-dev-Setup.exe`. It prepares a private copy of the data, about 3.5 GB. The original game is only read.
 3. Both players need the same version. Play only on a home network or a private VPN.
 
 Controls, saves and problems: [package/README.md](package/README.md).
+
+Changes in each version: [CHANGELOG.md](CHANGELOG.md).
 
 ## Not verified
 Tests ran with two players on one computer. The whole campaign and play on two computers are not verified. Details (Czech): [docs/STATUS.md](docs/STATUS.md).

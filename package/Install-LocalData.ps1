@@ -10,7 +10,14 @@ if((Get-FileHash -LiteralPath $ReprisalArchive -Algorithm SHA256).Hash -ne $expe
 foreach($i in 0..8){$name='pak{0:000}.pk4' -f $i; if(-not(Test-Path -LiteralPath (Join-Path $Doom3Path "base\$name"))){throw "Missing base\$name; original Doom 3 1.3.1 is required."}}
 $local=Join-Path $PSScriptRoot '.local'
 $game=Join-Path $local 'game'
-if(Test-Path -LiteralPath $game){throw 'Local game data already exists. Keep it; this installer does not overwrite existing data.'}
+# Data made from an older Reprisal lacks models that this engine needs.
+$outdated=$false
+if(Test-Path -LiteralPath $game){
+ $pack=Get-Item -LiteralPath (Join-Path $game 'Doom3Reprisal\reprisal.pk4') -ErrorAction SilentlyContinue
+ $outdated=(-not $pack) -or $pack.Length -ne 114830808
+ if(-not $outdated){throw 'Local game data already exists and is up to date.'}
+ Write-Output 'Existing game data does not come from Reprisal 2.1.0. Preparing it again.'
+}
 New-Item -ItemType Directory -Force $local | Out-Null
 # Leftovers of an earlier failed run of this script.
 Get-ChildItem -LiteralPath $local -Directory -Force | Where-Object Name -Match '^setup-[0-9a-f]{32}$' | Remove-Item -Recurse -Force
@@ -69,8 +76,14 @@ $resolvedStage=(Resolve-Path -LiteralPath $stageGame).Path
 $resolvedLocal=(Resolve-Path -LiteralPath $local).Path
 if(-not $resolvedStage.StartsWith($resolvedLocal+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Invalid staging boundary'}
 & (Join-Path $PSScriptRoot 'Import-HD.ps1') $Doom3Path $mod
+if($outdated){
+ $old=Join-Path $local 'game-old'
+ if(Test-Path -LiteralPath $old){$old+='-'+(Get-Date -Format yyyyMMddHHmmss)}
+ Move-Item -LiteralPath $game -Destination $old
+ Write-Output "The outdated data is in $old and can be deleted. Saved games are untouched. Install Hellraiser again if you use it."
+}
 Move-Item -LiteralPath $resolvedStage -Destination $game
 Remove-Item -LiteralPath $stage -Recurse -Force
-@{version='0.6-dev';reprisal='2.1.0';archiveSHA256=$expected;created=(Get-Date).ToString('o')} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $local 'installed.json') -Encoding UTF8
+@{version='0.6.1-dev';reprisal='2.1.0';archiveSHA256=$expected;created=(Get-Date).ToString('o')} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $local 'installed.json') -Encoding UTF8
 Write-Output "Ready: $game"
 Write-Output 'Do not distribute .local: it contains your proprietary game data and personal profiles.'

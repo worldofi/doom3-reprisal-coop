@@ -12,7 +12,7 @@ index cec7909..2ca3170 100644
  	game/Actor.cpp
  	game/Camera.cpp
 diff --git a/Doom3Reprisal/source/neo/framework/BuildDefines.h b/Doom3Reprisal/source/neo/framework/BuildDefines.h
-index 691dc5c..405431f 100644
+index 691dc5c..f527635 100644
 --- a/Doom3Reprisal/source/neo/framework/BuildDefines.h
 +++ b/Doom3Reprisal/source/neo/framework/BuildDefines.h
 @@ -106,7 +106,7 @@ DOOM III gold:	33
@@ -20,7 +20,7 @@ index 691dc5c..405431f 100644
  Doom 3 Reprisal	43 (larger magazine snapshots)
  */
 -#define ASYNC_PROTOCOL_MINOR	(43)
-+#define ASYNC_PROTOCOL_MINOR	(1059) // Private Reprisal COOP snapshot format; reject incompatible clients.
++#define ASYNC_PROTOCOL_MINOR	(1060) // Private Reprisal COOP snapshot format; reject incompatible clients.
  #define ASYNC_PROTOCOL_VERSION	(( ASYNC_PROTOCOL_MAJOR << 16 ) + ASYNC_PROTOCOL_MINOR)
  
  #define MAX_ASYNC_CLIENTS		(32)
@@ -17573,10 +17573,10 @@ index 2303a4b..312df5c 100644
  		if ( position < 0 || position >= score.outgoingEnd ) StopOutgoing();
 diff --git a/Doom3Reprisal/source/neo/game/CoopPresentation.cpp b/Doom3Reprisal/source/neo/game/CoopPresentation.cpp
 new file mode 100644
-index 0000000..3138f1e
+index 0000000..73b02ff
 --- /dev/null
 +++ b/Doom3Reprisal/source/neo/game/CoopPresentation.cpp
-@@ -0,0 +1,400 @@
+@@ -0,0 +1,413 @@
 +#include "sys/platform.h"
 +#include "renderer/RenderWorld.h"
 +#include "idlib/geometry/JointTransform.h"
@@ -17913,6 +17913,19 @@ index 0000000..3138f1e
 +		// Bindings may have changed since the tick; the new team is listed by the next one.
 +		if ( root && !root->GetBindMaster() ) DrawTeam( root, cinematic );
 +	}
++#ifdef COOP_TEST
++	if ( clocks && gameLocal.GetLocalPlayer() && gameLocal.GetLocalPlayer()->GetRenderView() ) {
++		renderView_t view = *gameLocal.GetLocalPlayer()->GetRenderView();
++		gameLocal.GetLocalPlayer()->InterpolateRenderView( view );
++		for ( int i = 0; i < roots.Num(); ++i ) {
++			idEntity *root = gameLocal.entities[roots[i]];
++			if ( !root || !root->IsType( idElevator::Type ) ) continue;
++			idStr line = va( "LIFT %.3f %.3f", lastWall, view.vieworg.z );
++			for ( idEntity *part = root; part; part = part->GetNextTeamEntity() ) if ( Drawable( part ) ) line += va( " %s=%.3f", part->GetName(), Track( part ).drawn == drawCount ? Track( part ).origin.z : part->GetRenderEntity()->origin.z );
++			gameLocal.Printf( "%s\n", line.c_str() );
++		}
++	}
++#endif
 +}
 +
 +const idJointMat *Shown( idEntity &ent, idVec3 &origin, idMat3 &axis ) {
@@ -30022,7 +30035,7 @@ index 68a68db..3833dda 100644
  	     objectiveSystemOpen || gameLocal.world->spawnArgs.GetBool( "no_Weapons" ) || !(dualOwned & inventory.weapons & (1 << currentWeapon)) ) {
  		pendingDualSlot = -1;
 diff --git a/Doom3Reprisal/source/neo/game/Entity.cpp b/Doom3Reprisal/source/neo/game/Entity.cpp
-index 545aa83..0b8f245 100644
+index 545aa83..d05c718 100644
 --- a/Doom3Reprisal/source/neo/game/Entity.cpp
 +++ b/Doom3Reprisal/source/neo/game/Entity.cpp
 @@ -1,5913 +1,7022 @@
@@ -36898,7 +36911,7 @@ index 545aa83..0b8f245 100644
 +	savefile->ReadDict( &spawnArgs );
 +	// Adding a declaration can reorder the catalog between saving and loading.
 +	// Resolve the same class used at Spawn instead of retaining a stale index.
-+	if ( !gameLocal.isMultiplayer && entityDefNumber >= 0 ) {
++	if ( ( !gameLocal.isMultiplayer || gameLocal.gameType == GAME_COOP ) && entityDefNumber >= 0 ) {
 +		const idDeclEntityDef *def = gameLocal.FindEntityDef( spawnArgs.GetString( "classname" ), false );
 +		entityDefNumber = def ? def->Index() : -1;
 +	}
@@ -50663,7 +50676,7 @@ index c627fec..634302e 100644
  	};
  
 diff --git a/Doom3Reprisal/source/neo/game/MarineHelmet.cpp b/Doom3Reprisal/source/neo/game/MarineHelmet.cpp
-index fd9cd45..75af63d 100644
+index fd9cd45..321a13d 100644
 --- a/Doom3Reprisal/source/neo/game/MarineHelmet.cpp
 +++ b/Doom3Reprisal/source/neo/game/MarineHelmet.cpp
 @@ -4,7 +4,11 @@
@@ -50780,7 +50793,7 @@ index fd9cd45..75af63d 100644
  	for ( int i = wearers.Num() - 1; i >= 0; --i ) {
  		Wearer &w = wearers[i];
  		idAnimatedEntity *e = w.entity.GetEntity();
-@@ -153,9 +236,10 @@ void PresentWearers( idPlayer &player ) {
+@@ -153,16 +236,26 @@ void PresentWearers( idPlayer &player ) {
  			wearers.RemoveIndex( i );
  			continue;
  		}
@@ -50792,7 +50805,25 @@ index fd9cd45..75af63d 100644
  			e->GetRenderEntity()->handSkin = player.GetRenderEntity()->handSkin;
  			e->BecomeActive( TH_UPDATEVISUALS );
  		}
-@@ -190,12 +274,12 @@ void PresentWearers( idPlayer &player ) {
+ 		idVec3 origin;
+ 		idMat3 axis;
+-		if ( !player.spawnArgs.GetBool( collected ) || !player.spawnArgs.GetBool( owned ) || e->IsHidden() || e->GetModelDefHandle() < 0 ||
+-		     !e->GetJointWorldTransform( w.head, gameLocal.time, origin, axis ) ) {
++		bool posed;
++		if ( gameLocal.isMultiplayer ) {
++			// Sit on the head that is on display. It trails the tick, so a helmet at the tick pose slides about on it.
++			const idJointMat *joints = CoopPresentation::Shown( *e, origin, axis );
++			posed = joints && w.head < e->GetRenderEntity()->numJoints;
++			if ( posed ) {
++				origin += joints[w.head].ToVec3() * axis;
++				axis = joints[w.head].ToMat3() * axis;
++			}
++		} else posed = e->GetJointWorldTransform( w.head, gameLocal.time, origin, axis );
++		if ( !player.spawnArgs.GetBool( collected ) || !player.spawnArgs.GetBool( owned ) || e->IsHidden() || e->GetModelDefHandle() < 0 || !posed ) {
+ 			Free( w.handle );
+ 			w.weathered = 0;
+ 			continue;
+@@ -190,12 +283,12 @@ void PresentWearers( idPlayer &player ) {
  }
  
  bool MarineHelmet::Busy( const idPlayer &player ) {
@@ -50807,7 +50838,7 @@ index fd9cd45..75af63d 100644
  }
  
  void MarineHelmet::InitPlayer( idPlayer &player, bool fromSave ) {
-@@ -253,8 +337,13 @@ void MarineHelmet::Store( const idPlayer &player, idDict &info ) {
+@@ -253,8 +346,13 @@ void MarineHelmet::Store( const idPlayer &player, idDict &info ) {
  	info.SetInt( wearKey, player.spawnArgs.GetInt(wearKey) );
  }
  
@@ -50823,7 +50854,7 @@ index fd9cd45..75af63d 100644
  	     gameLocal.FindEntity( pickupName ) ) return;
  	idPlayer *player = gameLocal.GetLocalPlayer();
  	if ( player && player->spawnArgs.GetBool( collected ) ) return;
-@@ -281,25 +370,55 @@ void MarineHelmet::PlacePickup() {
+@@ -281,25 +379,55 @@ void MarineHelmet::PlacePickup() {
  }
  
  bool MarineHelmet::PickUp( idPlayer &player ) {
@@ -50883,7 +50914,7 @@ index fd9cd45..75af63d 100644
  	}
  	if ( elapsed >= finishTime || player->health <= 0 ) {
  		player->spawnArgs.SetBool( owned, true );
-@@ -309,7 +428,7 @@ void MarineHelmet::Update( idPlayer *player ) {
+@@ -309,7 +437,7 @@ void MarineHelmet::Update( idPlayer *player ) {
  }
  
  void MarineHelmet::Track( idAnimatedEntity &entity ) {
@@ -50892,7 +50923,7 @@ index fd9cd45..75af63d 100644
  	const idRenderModel *model = entity.GetRenderEntity()->hModel;
  	const char *name = model ? model->Name() : "";
  	const bool separate = !idStr::Icmp( name, "models/md5/heads/player/player.md5mesh" );
-@@ -336,8 +455,9 @@ void MarineHelmet::Track( idAnimatedEntity &entity ) {
+@@ -336,8 +464,9 @@ void MarineHelmet::Track( idAnimatedEntity &entity ) {
  }
  
  void MarineHelmet::Present( idPlayer &player, const renderView_t &view ) {
@@ -50903,7 +50934,7 @@ index fd9cd45..75af63d 100644
  	if ( !Busy( player ) || view.viewID != player.entityNumber + 1 || pm_thirdPerson.GetBool() ||
  	     player.GetPrivateCameraView() || gameLocal.GetCamera() || !player.CanShowWeaponViewmodel() ) {
  		Free( handsHandle );
-@@ -390,6 +510,11 @@ float MarineHelmet::VisorShade( const idPlayer &player ) {
+@@ -390,6 +519,11 @@ float MarineHelmet::VisorShade( const idPlayer &player ) {
  void MarineHelmet::Clear() {
  	for ( int i = 0; i < wearers.Num(); ++i ) Free( wearers[i].handle );
  	wearers.Clear();
@@ -52514,7 +52545,7 @@ index ffaf67c..aba14ca 100644
  	};
  
 diff --git a/Doom3Reprisal/source/neo/game/Mover.cpp b/Doom3Reprisal/source/neo/game/Mover.cpp
-index b2bfeb5..6569782 100644
+index b2bfeb5..a649436 100644
 --- a/Doom3Reprisal/source/neo/game/Mover.cpp
 +++ b/Doom3Reprisal/source/neo/game/Mover.cpp
 @@ -246,6 +246,10 @@ idMover::idMover( void ) {
@@ -52584,7 +52615,14 @@ index b2bfeb5..6569782 100644
  }
  
  /*
-@@ -1611,6 +1643,16 @@ void idMover::ReadFromSnapshot( const idBitMsgDelta &msg ) {
+@@ -1608,9 +1640,23 @@ void idMover::ReadFromSnapshot( const idBitMsgDelta &msg ) {
+ 	physicsObj.ReadFromSnapshot( msg );
+ 	move.stage = (moveStage_t) msg.ReadBits( 3 );
+ 	rot.stage = (moveStage_t) msg.ReadBits( 3 );
++	// The stage names the next step. Without this the car stops at every change until the server reports it.
++	const extrapolation_t motion = physicsObj.GetLinearExtrapolationType();
++	physicsObj.SetCoasting( gameLocal.isClient && ( ( motion == EXTRAPOLATION_ACCELLINEAR && ( move.stage == LINEAR_STAGE || move.stage == DECELERATION_STAGE ) ) ||
++		( motion == EXTRAPOLATION_LINEAR && move.stage == DECELERATION_STAGE ) ) );
  	ReadBindFromSnapshot( msg );
  	ReadGUIFromSnapshot( msg );
  
@@ -52601,7 +52639,7 @@ index b2bfeb5..6569782 100644
  	if ( msg.HasChanged() ) {
  		if ( move.stage != oldMoveStage ) {
  			UpdateMoveSound( oldMoveStage );
-@@ -1632,6 +1674,40 @@ void idMover::SetPortalState( bool open ) {
+@@ -1632,6 +1678,40 @@ void idMover::SetPortalState( bool open ) {
  	gameLocal.SetPortalState( areaPortal, open ? PS_BLOCK_NONE : PS_BLOCK_ALL );
  }
  
@@ -52642,7 +52680,7 @@ index b2bfeb5..6569782 100644
  /*
  ===============================================================================
  
-@@ -1694,6 +1770,10 @@ idElevator::idElevator( void ) {
+@@ -1694,6 +1774,10 @@ idElevator::idElevator( void ) {
  	lastTouchTime = 0;
  	returnFloor = 0;
  	returnTime = 0;
@@ -52653,7 +52691,7 @@ index b2bfeb5..6569782 100644
  }
  
  /*
-@@ -2224,6 +2304,8 @@ idMover_Binary::idMover_Binary() {
+@@ -2224,6 +2308,8 @@ idMover_Binary::idMover_Binary() {
  	areaPortal = 0;
  	blocked = false;
  	fl.networkSync = true;
@@ -52662,7 +52700,7 @@ index b2bfeb5..6569782 100644
  }
  
  /*
-@@ -2551,6 +2633,7 @@ void idMover_Binary::SetMoverState( moverState_t newstate, int time ) {
+@@ -2551,6 +2637,7 @@ void idMover_Binary::SetMoverState( moverState_t newstate, int time ) {
  			} else {
  				physicsObj.SetLinearInterpolation( 0, 0, 0, 0, pos1, pos2 );
  			}
@@ -52670,7 +52708,7 @@ index b2bfeb5..6569782 100644
  			break;
  		}
  		case MOVER_2TO1: {
-@@ -2709,6 +2792,7 @@ idMover_Binary::Event_Reached_BinaryMover
+@@ -2709,6 +2796,7 @@ idMover_Binary::Event_Reached_BinaryMover
  */
  void idMover_Binary::Event_Reached_BinaryMover( void ) {
  
@@ -52678,7 +52716,7 @@ index b2bfeb5..6569782 100644
  	if ( moverState == MOVER_1TO2 ) {
  		// reached pos2
  		idThread::ObjectMoveDone( move_thread, this );
-@@ -2726,11 +2810,18 @@ void idMover_Binary::Event_Reached_BinaryMover( void ) {
+@@ -2726,11 +2814,18 @@ void idMover_Binary::Event_Reached_BinaryMover( void ) {
  
  		if ( enabled && wait >= 0 && !spawnArgs.GetBool( "toggle" ) ) {
  			// return to pos1 after a delay
@@ -52699,7 +52737,7 @@ index b2bfeb5..6569782 100644
  
  		SetBlocked(false);
  	} else if ( moverState == MOVER_2TO1 ) {
-@@ -2750,7 +2841,11 @@ void idMover_Binary::Event_Reached_BinaryMover( void ) {
+@@ -2750,7 +2845,11 @@ void idMover_Binary::Event_Reached_BinaryMover( void ) {
  		}
  
  		if ( enabled && wait >= 0 && spawnArgs.GetBool( "continuous" ) ) {
@@ -52712,7 +52750,7 @@ index b2bfeb5..6569782 100644
  		}
  
  		SetBlocked(false);
-@@ -2795,7 +2890,11 @@ void idMover_Binary::GotoPosition1( void ) {
+@@ -2795,7 +2894,11 @@ void idMover_Binary::GotoPosition1( void ) {
  	if ( moverState == MOVER_1TO2 ) {
  		// use the physics times because this might be executed during the physics simulation
  		partial = physicsObj.GetLinearEndTime() - physicsObj.GetTime();
@@ -52725,7 +52763,7 @@ index b2bfeb5..6569782 100644
  		if ( partial < 0 ) {
  			partial = 0;
  		}
-@@ -2814,7 +2913,6 @@ idMover_Binary::GotoPosition2
+@@ -2814,7 +2917,6 @@ idMover_Binary::GotoPosition2
  */
  void idMover_Binary::GotoPosition2( void ) {
  	int	partial;
@@ -52733,7 +52771,7 @@ index b2bfeb5..6569782 100644
  	// only the master should control this
  	if ( moveMaster != this ) {
  		moveMaster->GotoPosition2();
-@@ -2827,7 +2925,6 @@ void idMover_Binary::GotoPosition2( void ) {
+@@ -2827,7 +2929,6 @@ void idMover_Binary::GotoPosition2( void ) {
  		// already there, or on the way
  		return;
  	}
@@ -52741,7 +52779,7 @@ index b2bfeb5..6569782 100644
  	if ( moverState == MOVER_POS1 ) {
  		MatchActivateTeam( MOVER_1TO2, gameLocal.time );
  
-@@ -2836,12 +2933,17 @@ void idMover_Binary::GotoPosition2( void ) {
+@@ -2836,12 +2937,17 @@ void idMover_Binary::GotoPosition2( void ) {
  		return;
  	}
  
@@ -52761,7 +52799,7 @@ index b2bfeb5..6569782 100644
  		if ( partial < 0 ) {
  			partial = 0;
  		}
-@@ -2899,15 +3001,14 @@ idMover_Binary::Use_BinaryMover
+@@ -2899,15 +3005,14 @@ idMover_Binary::Use_BinaryMover
  */
  void idMover_Binary::Use_BinaryMover( idEntity *activator ) {
  	// only the master should be used
@@ -52778,7 +52816,7 @@ index b2bfeb5..6569782 100644
  	activatedBy = activator;
  
  	if ( moverState == MOVER_POS1 ) {
-@@ -2920,7 +3021,6 @@ void idMover_Binary::Use_BinaryMover( idEntity *activator ) {
+@@ -2920,7 +3025,6 @@ void idMover_Binary::Use_BinaryMover( idEntity *activator ) {
  		ProcessEvent( &EV_Mover_OpenPortal );
  		return;
  	}
@@ -52786,7 +52824,7 @@ index b2bfeb5..6569782 100644
  	// if all the way up, just delay before coming down
  	if ( moverState == MOVER_POS2 ) {
  		idMover_Binary *slave;
-@@ -2937,13 +3037,11 @@ void idMover_Binary::Use_BinaryMover( idEntity *activator ) {
+@@ -2937,13 +3041,11 @@ void idMover_Binary::Use_BinaryMover( idEntity *activator ) {
  		}
  		return;
  	}
@@ -52800,7 +52838,7 @@ index b2bfeb5..6569782 100644
  	// only partway up before reversing
  	if ( moverState == MOVER_1TO2 ) {
  		GotoPosition1();
-@@ -3147,6 +3245,8 @@ void idMover_Binary::WriteToSnapshot( idBitMsgDelta &msg ) const {
+@@ -3147,6 +3249,8 @@ void idMover_Binary::WriteToSnapshot( idBitMsgDelta &msg ) const {
  	physicsObj.WriteToSnapshot( msg );
  	msg.WriteBits( moverState, 3 );
  	WriteBindToSnapshot( msg );
@@ -52809,7 +52847,7 @@ index b2bfeb5..6569782 100644
  }
  
  /*
-@@ -3160,6 +3260,8 @@ void idMover_Binary::ReadFromSnapshot( const idBitMsgDelta &msg ) {
+@@ -3160,6 +3264,8 @@ void idMover_Binary::ReadFromSnapshot( const idBitMsgDelta &msg ) {
  	physicsObj.ReadFromSnapshot( msg );
  	moverState = (moverState_t) msg.ReadBits( 3 );
  	ReadBindFromSnapshot( msg );
@@ -52818,7 +52856,7 @@ index b2bfeb5..6569782 100644
  
  	if ( msg.HasChanged() ) {
  		if ( moverState != oldMoverState ) {
-@@ -3239,6 +3341,9 @@ idDoor::idDoor( void ) {
+@@ -3239,6 +3345,9 @@ idDoor::idDoor( void ) {
  	syncLock.Clear();
  	companionDoor = NULL;
  	normalAxisIndex = 0;
@@ -52828,7 +52866,7 @@ index b2bfeb5..6569782 100644
  }
  
  /*
-@@ -3458,6 +3563,15 @@ void idDoor::Think( void ) {
+@@ -3458,6 +3567,15 @@ void idDoor::Think( void ) {
  	}
  }
  
@@ -52844,7 +52882,7 @@ index b2bfeb5..6569782 100644
  /*
  ================
  idDoor::PreBind
-@@ -3598,7 +3712,9 @@ void idDoor::Use( idEntity *other, idEntity *activator ) {
+@@ -3598,7 +3716,9 @@ void idDoor::Use( idEntity *other, idEntity *activator ) {
  				}
  			}
  		}
@@ -52855,7 +52893,7 @@ index b2bfeb5..6569782 100644
  		Use_BinaryMover( activator );
  	}
  }
-@@ -3946,7 +4062,14 @@ void idDoor::Event_Touch( idEntity *other, trace_t *trace ) {
+@@ -3946,7 +4066,14 @@ void idDoor::Event_Touch( idEntity *other, trace_t *trace ) {
  		     !IsNoTouch() && !IsLocked() && gameLocal.time>=spawnArgs.GetInt("reprisal_door_mark") )
  			gameLocal.world->WipeDoor(*static_cast<idAI*>(other),*this,trigger->GetAbsBounds().GetCenter(),normalAxisIndex);
  		if ( !IsNoTouch() && !IsLocked() && GetMoverState() != MOVER_1TO2 ) {
@@ -52870,7 +52908,7 @@ index b2bfeb5..6569782 100644
  		}
  	} else if ( sndTrigger && trace->c.id == sndTrigger->GetId() ) {
  		if ( other && other->IsType( idPlayer::Type ) && IsLocked() && gameLocal.time > nextSndTriggerTime ) {
-@@ -3973,6 +4096,7 @@ void idDoor::Event_SpectatorTouch( idEntity *other, trace_t *trace ) {
+@@ -3973,6 +4100,7 @@ void idDoor::Event_SpectatorTouch( idEntity *other, trace_t *trace ) {
  	if ( p->lastSpectateTeleport > gameLocal.time - 1000 ) {
  		return;
  	}
@@ -52878,7 +52916,7 @@ index b2bfeb5..6569782 100644
  	if ( trigger && !IsOpen() ) {
  		// teleport to the other side, center to the middle of the trigger brush
  		bounds = trigger->GetAbsBounds();
-@@ -4466,6 +4590,8 @@ idMover_Periodic::WriteToSnapshot
+@@ -4466,6 +4594,8 @@ idMover_Periodic::WriteToSnapshot
  void idMover_Periodic::WriteToSnapshot( idBitMsgDelta &msg ) const {
  	physicsObj.WriteToSnapshot( msg );
  	WriteBindToSnapshot( msg );
@@ -52887,7 +52925,7 @@ index b2bfeb5..6569782 100644
  }
  
  /*
-@@ -4477,6 +4603,9 @@ void idMover_Periodic::ReadFromSnapshot( const idBitMsgDelta &msg ) {
+@@ -4477,6 +4607,9 @@ void idMover_Periodic::ReadFromSnapshot( const idBitMsgDelta &msg ) {
  	physicsObj.ReadFromSnapshot( msg );
  	ReadBindFromSnapshot( msg );
  
@@ -104833,7 +104871,7 @@ index f017ab3..76daea1 100644
  
  	static bool					initialized;
 diff --git a/Doom3Reprisal/source/neo/game/gamesys/SysCmds.cpp b/Doom3Reprisal/source/neo/game/gamesys/SysCmds.cpp
-index 8502538..4fd1c3b 100644
+index 8502538..3f554d0 100644
 --- a/Doom3Reprisal/source/neo/game/gamesys/SysCmds.cpp
 +++ b/Doom3Reprisal/source/neo/game/gamesys/SysCmds.cpp
 @@ -479,7 +479,19 @@ void Cmd_Noclip_f( const idCmdArgs &args ) {
@@ -104945,7 +104983,7 @@ index 8502538..4fd1c3b 100644
  /*
  =================
  idGameLocal::InitConsoleCommands
-@@ -2307,7 +2400,526 @@ Let the system know about all of our commands
+@@ -2307,7 +2400,531 @@ Let the system know about all of our commands
  so it can perform tab completion
  =================
  */
@@ -105074,6 +105112,11 @@ index 8502538..4fd1c3b 100644
 +			player->CoopTestPose( slot, atoi( args.Argv( 3 ) ) != 0 );
 +			gameLocal.Printf( "POSE %d slot=%d\n", i, slot );
 +		}
++		return;
++	}
++	if ( !idStr::Icmp( args.Argv( 1 ), "floor" ) ) {
++		idEntity *ent = gameLocal.FindEntity( args.Argv( 2 ) );
++		if ( ent ) ent->ProcessEvent( idEventDef::FindEvent( "gotoFloor" ), atoi( args.Argv( 3 ) ) );
 +		return;
 +	}
 +	if ( !idStr::Icmp( args.Argv( 1 ), "fire" ) ) {
@@ -105472,7 +105515,7 @@ index 8502538..4fd1c3b 100644
  	cmdSystem->AddCommand( "testCombatMusic", CampaignMusic::Preview, CMD_FL_GAME, "Module Test Range soundtrack preview (1, 2, 3, end, next or off)" );
  	cmdSystem->AddCommand( "listTypeInfo",			ListTypeInfo_f,				CMD_FL_GAME,				"list type info" );
  	cmdSystem->AddCommand( "writeGameState",		WriteGameState_f,			CMD_FL_GAME,				"write game state" );
-@@ -2409,6 +3021,9 @@ void idGameLocal::InitConsoleCommands( void ) {
+@@ -2409,6 +3026,9 @@ void idGameLocal::InitConsoleCommands( void ) {
  	// localization help commands
  	cmdSystem->AddCommand( "nextGUI",				Cmd_NextGUI_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"teleport the player to the next func_static with a gui" );
  	cmdSystem->AddCommand( "testid",				Cmd_TestId_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"output the string for the specified id." );
@@ -106440,10 +106483,10 @@ index 0e9f354..47b759b 100644
  
  							idPhysics_Monster( void );
 diff --git a/Doom3Reprisal/source/neo/game/physics/Physics_Parametric.cpp b/Doom3Reprisal/source/neo/game/physics/Physics_Parametric.cpp
-index 123439c..2c03127 100644
+index 123439c..f084e1d 100644
 --- a/Doom3Reprisal/source/neo/game/physics/Physics_Parametric.cpp
 +++ b/Doom3Reprisal/source/neo/game/physics/Physics_Parametric.cpp
-@@ -103,11 +103,15 @@ idPhysics_Parametric::idPhysics_Parametric( void ) {
+@@ -103,11 +103,17 @@ idPhysics_Parametric::idPhysics_Parametric( void ) {
  	current.time = gameLocal.time;
  	current.atRest = -1;
  	current.useSplineAngles = false;
@@ -106456,22 +106499,55 @@ index 123439c..2c03127 100644
 +	current.snapshotOrigin.Zero();  //added for coop
 +	current.snapshotAngles.Zero();  //added for coop
 +	current.snapshotAxis.Identity();  //added for coop
++	current.snapshotLocalOrigin.Zero();
++	current.snapshotLocalAngles.Zero();
  	current.linearExtrapolation.Init( 0, 0, vec3_zero, vec3_zero, vec3_zero, EXTRAPOLATION_NONE );
  	current.angularExtrapolation.Init( 0, 0, ang_zero, ang_zero, ang_zero, EXTRAPOLATION_NONE );
  	current.linearInterpolation.Init( 0, 0, 0, 0, vec3_zero, vec3_zero );
-@@ -624,6 +628,11 @@ bool idPhysics_Parametric::Evaluate( int timeStepMSec, int endTimeMSec ) {
+@@ -125,6 +131,7 @@ idPhysics_Parametric::idPhysics_Parametric( void ) {
+ 
+ 	hasMaster = false;
+ 	isOrientated = false;
++	coasting = false;
+ }
+ 
+ /*
+@@ -597,6 +604,8 @@ bool idPhysics_Parametric::Evaluate( int timeStepMSec, int endTimeMSec ) {
+ 		current.localOrigin += current.linearInterpolation.GetCurrentValue( endTimeMSec );
+ 	} else {
+ 		current.localOrigin += current.linearExtrapolation.GetCurrentValue( endTimeMSec );
++		const float beyond = endTimeMSec - current.linearExtrapolation.GetEndTime();
++		if ( coasting && beyond > 0.0f ) current.localOrigin += current.linearExtrapolation.GetSpeed() * ( Min( beyond, 200.0f ) * 0.001f );
+ 	}
+ 
+ 	if ( current.angularInterpolation.GetDuration() != 0 ) {
+@@ -624,6 +633,16 @@ bool idPhysics_Parametric::Evaluate( int timeStepMSec, int endTimeMSec ) {
  		}
  	}
  
 +	if ( hasMaster && gameLocal.mpGame.IsGametypeCoopBased() && gameLocal.isClient && self && self->IsBoundToMover() && self->GetTeamMaster() != self && firstSnapshotReceived) {
-+		current.origin = current.snapshotOrigin;  //added for coop
-+		current.angles = current.snapshotAngles;  //added for coop
-+		current.axis = current.snapshotAxis;  //added for coop
++		// The master is predicted. Follow it with the pose the server last gave relative to it;
++		// the absolute one is a snapshot old and tears lift doors away from their car.
++		current.localOrigin = current.snapshotLocalOrigin;
++		current.localAngles = current.snapshotLocalAngles;
++		current.origin = masterOrigin + ( masterAxis.IsRotated() ? current.localOrigin * masterAxis : current.localOrigin );
++		current.axis = current.localAngles.ToMat3();
++		if ( isOrientated && masterAxis.IsRotated() ) current.axis *= masterAxis;
++		current.angles = current.axis.ToAngles();
 +	}
  	if ( isPusher ) {
  
  		gameLocal.push.ClipPush( pushResults, self, pushFlags, oldOrigin, oldAxis, current.origin, current.axis );
-@@ -1039,6 +1048,7 @@ void idPhysics_Parametric::WriteToSnapshot( idBitMsgDelta &msg ) const {
+@@ -647,7 +666,7 @@ bool idPhysics_Parametric::Evaluate( int timeStepMSec, int endTimeMSec ) {
+ 
+ 	current.time = endTimeMSec;
+ 
+-	if ( TestIfAtRest() ) {
++	if ( !coasting && TestIfAtRest() ) {
+ 		Rest();
+ 	}
+ 
+@@ -1039,6 +1058,7 @@ void idPhysics_Parametric::WriteToSnapshot( idBitMsgDelta &msg ) const {
  	msg.WriteFloat( current.angles[0] );
  	msg.WriteFloat( current.angles[1] );
  	msg.WriteFloat( current.angles[2] );
@@ -106479,7 +106555,7 @@ index 123439c..2c03127 100644
  	msg.WriteDeltaFloat( current.origin[0], current.localOrigin[0] );
  	msg.WriteDeltaFloat( current.origin[1], current.localOrigin[1] );
  	msg.WriteDeltaFloat( current.origin[2], current.localOrigin[2] );
-@@ -1105,6 +1115,71 @@ void idPhysics_Parametric::ReadFromSnapshot( const idBitMsgDelta &msg ) {
+@@ -1105,6 +1125,71 @@ void idPhysics_Parametric::ReadFromSnapshot( const idBitMsgDelta &msg ) {
  	float startTime, duration, accelTime, decelTime;
  	idVec3 linearStartValue, linearSpeed, linearBaseSpeed, startPos, endPos;
  	idAngles angularStartValue, angularSpeed, angularBaseSpeed, startAng, endAng;
@@ -106551,7 +106627,7 @@ index 123439c..2c03127 100644
  
  	current.time = msg.ReadInt();
  	current.atRest = msg.ReadInt();
-@@ -1114,6 +1189,7 @@ void idPhysics_Parametric::ReadFromSnapshot( const idBitMsgDelta &msg ) {
+@@ -1114,6 +1199,7 @@ void idPhysics_Parametric::ReadFromSnapshot( const idBitMsgDelta &msg ) {
  	current.angles[0] = msg.ReadFloat();
  	current.angles[1] = msg.ReadFloat();
  	current.angles[2] = msg.ReadFloat();
@@ -106559,7 +106635,7 @@ index 123439c..2c03127 100644
  	current.localOrigin[0] = msg.ReadDeltaFloat( current.origin[0] );
  	current.localOrigin[1] = msg.ReadDeltaFloat( current.origin[1] );
  	current.localOrigin[2] = msg.ReadDeltaFloat( current.origin[2] );
-@@ -1172,9 +1248,15 @@ void idPhysics_Parametric::ReadFromSnapshot( const idBitMsgDelta &msg ) {
+@@ -1172,9 +1258,17 @@ void idPhysics_Parametric::ReadFromSnapshot( const idBitMsgDelta &msg ) {
  	endAng[1] = msg.ReadDeltaFloat( 0.0f );
  	endAng[2] = msg.ReadDeltaFloat( 0.0f );
  	current.angularInterpolation.Init( startTime, accelTime, decelTime, duration, startAng, endAng );
@@ -106571,28 +106647,42 @@ index 123439c..2c03127 100644
 +	current.snapshotOrigin = current.origin;  //added for coop
 +	current.snapshotAngles = current.angles;  //added for coop
 +	current.snapshotAxis = current.axis;  //added for coop
++	current.snapshotLocalOrigin = current.localOrigin;
++	current.snapshotLocalAngles = current.localAngles;
 +
  	if ( clipModel ) {
  		clipModel->Link( gameLocal.clip, self, 0, current.origin, current.axis );
  	}
 diff --git a/Doom3Reprisal/source/neo/game/physics/Physics_Parametric.h b/Doom3Reprisal/source/neo/game/physics/Physics_Parametric.h
-index ad4745b..1d5ed83 100644
+index ad4745b..7d86497 100644
 --- a/Doom3Reprisal/source/neo/game/physics/Physics_Parametric.h
 +++ b/Doom3Reprisal/source/neo/game/physics/Physics_Parametric.h
-@@ -53,6 +53,9 @@ typedef struct parametricPState_s {
+@@ -53,6 +53,11 @@ typedef struct parametricPState_s {
  	idVec3									origin;					// world origin
  	idAngles								angles;					// world angles
  	idMat3									axis;					// world axis
 +	idVec3									snapshotOrigin;			// added for coop fix
 +	idAngles								snapshotAngles;			// added for coop fix
 +	idMat3									snapshotAxis;			// added for coop fix
++	idVec3									snapshotLocalOrigin;	// pose relative to the master, as the server has it
++	idAngles								snapshotLocalAngles;
  	idVec3									localOrigin;			// local origin
  	idAngles								localAngles;			// local angles
  	idExtrapolate<idVec3>					linearExtrapolation;	// extrapolation based description of the position over time
-@@ -172,6 +175,7 @@ private:
+@@ -69,6 +74,8 @@ class idPhysics_Parametric : public idPhysics_Base {
+ public:
+ 	CLASS_PROTOTYPE( idPhysics_Parametric );
+ 
++	void					SetCoasting( bool on ) { coasting = on; }
++
+ 							idPhysics_Parametric( void );
+ 							~idPhysics_Parametric( void );
+ 
+@@ -172,6 +179,8 @@ private:
  	// master
  	bool					hasMaster;
  	bool					isOrientated;
++	bool					coasting;				// client only: the next stage of the move is still on its way
 +	bool					firstSnapshotReceived; //dirty shitty hack
  
  private:

@@ -329,3 +329,11 @@ Protokol je nově 1.1059, oba hráči potřebují stejný balíček. Tento oddí
 - Běhové knihovny Visual C++ si příprava dat bere z hráčova archivu Reprisalu.
 - Ověřeno na jednom PC: čistá instalace s Hellraiserem i bez něj, odmítnutí špatného archivu a složky původní hry, přeinstalace se zachováním dat a uložených her, odinstalace, Host + Join + F5 + F9 z nainstalované kopie. Soubory původní hry se nezměnily (velikosti a časy v `base`).
 - Neověřeno: jiný počítač, Windows 11, Steam verze hry a chování SmartScreenu u staženého instalátoru.
+
+## 0.6.1-dev (31. 12. 2026)
+
+- Hráčova složka 0.6.0 obsahovala data z Reprisalu 2.0 (reprisal.pk4 111 075 336 B), engine byl 2.1. Chybělo 39 modelů `models/reprisal/station` a další materiály a částice, proto černé krychle a čtverečky. Dosavadní testy běžely na datech 2.1 z `runtime/setup21`, takže to neodhalily. Spouštěč, příprava dat a instalátor teď kontrolují velikost balíku 2.1.0 (114 830 808 B).
+- Výtahy: části připevněné k pohyblivému tělesu přebírají na klientovi polohu vůči němu, ne absolutní polohu z poslední zprávy. V `oldcommele` klesla odchylka dveří z -14 až +12 jednotek na 0. Kabina mezi fázemi pohybu pokračuje v rychlosti, dokud nepřijde zpráva serveru; pohled hráče se vůči ní hne nejvýš o 0,06 jednotky (dřív až 5) a ve `func_elevator_1` o 0,6.
+- Helma se klade na zobrazenou hlavu (`CoopPresentation::Shown`), ne na polohu z ticku.
+- Protokol 1.1060.
+- Uložená hra si při načtení znovu dohledá definice podle jména třídy (dosud jen v jednom hráči), jinak po změně dat klient skončil chybou. Ověřeno na kopii hráčovy pozice `test` z 0.6.0.

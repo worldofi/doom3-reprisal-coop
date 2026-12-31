@@ -1,11 +1,11 @@
-# Doom 3 Reprisal COOP 0.6.0-dev
+# Doom 3 Reprisal COOP 0.6.1-dev
 
 Two-player co-op for the Doom 3 Reprisal 2.1 campaign, Windows x64. Experimental: tested with two clients on one PC, not yet through the whole campaign or on two PCs. Czech manual: `README-CS.md`.
 
 ## Install
-You need your own DOOM 3 (2004, version 1.3.1, not the BFG Edition), `Doom3Reprisal-2.1.0-Windows-x64.zip` and about 4 GB of free space. Both players need the same version (protocol 1.1059).
+You need your own DOOM 3 (2004, version 1.3.1, not the BFG Edition), `Doom3Reprisal-2.1.0-Windows-x64.zip` and about 4 GB of free space. Both players need the same version (protocol 1.1060).
 
-- **Installer:** run `Doom3ReprisalCoop-0.6.0-dev-Setup.exe` and choose your files.
+- **Installer:** run `Doom3ReprisalCoop-0.6.1-dev-Setup.exe` and choose your files.
 - **ZIP:** unpack it into a new folder, run `Setup.cmd` and enter the two paths.
 
 The original game is only read. The private copy is made in `.local/game`.

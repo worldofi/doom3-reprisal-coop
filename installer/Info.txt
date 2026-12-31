@@ -1,4 +1,4 @@
-Doom 3 Reprisal COOP 0.6.0-dev
+Doom 3 Reprisal COOP 0.6.1-dev
 The Doom 3 Reprisal campaign for two players. Experimental version.
 
 WHAT YOU NEED
