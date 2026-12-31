@@ -957,7 +957,7 @@ void idEntity::Restore( idRestoreGame *savefile ) {
 	savefile->ReadDict( &spawnArgs );
 	// Adding a declaration can reorder the catalog between saving and loading.
 	// Resolve the same class used at Spawn instead of retaining a stale index.
-	if ( !gameLocal.isMultiplayer && entityDefNumber >= 0 ) {
+	if ( ( !gameLocal.isMultiplayer || gameLocal.gameType == GAME_COOP ) && entityDefNumber >= 0 ) {
 		const idDeclEntityDef *def = gameLocal.FindEntityDef( spawnArgs.GetString( "classname" ), false );
 		entityDefNumber = def ? def->Index() : -1;
 	}
